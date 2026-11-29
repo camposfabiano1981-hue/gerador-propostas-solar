@@ -28,9 +28,14 @@ window.App = window.App || {};
     const cv = h('canvas.anuncio-canvas', { role: 'img', 'aria-label': 'Prévia da arte do anúncio' });
     const aviso = h('p.anuncio-aviso'), navSlides = h('div.anuncio-slides', { role: 'group', 'aria-label': 'Artes do carrossel' });
     const texto = h('textarea.anuncio-texto', { rows: 14, 'aria-label': 'Texto do anúncio' });
-    const btnBaixar = h('button.btn.primario.btn-anuncio-baixar', { type: 'button', onclick: function () { baixar(false); } }, '⬇ Baixar a arte (PNG)');
+    // compartilhar direto (WhatsApp, Gmail, Instagram…) pelo menu do aparelho: as artes ficam prontas antes do toque, porque o
+    // navegador só abre o compartilhamento logo depois do toque; até 10 arquivos por vez (limite do navegador)
+    const PODE_COMPARTILHAR = !!(navigator.share && navigator.canShare && typeof File !== 'undefined'), LOTE = 10;
+    const btnComp = h('button.btn.primario.btn-anuncio-compartilhar', { type: 'button', onclick: compartilhar, hidden: !PODE_COMPARTILHAR }, '📲 Compartilhar');
+    const btnBaixar = h('button.btn.btn-anuncio-baixar', { type: 'button', onclick: function () { baixar(false); } }, '⬇ Baixar a arte (PNG)');
     const btnBaixarUma = h('button.btn.btn-anuncio-baixar-uma', { type: 'button', hidden: true, onclick: function () { baixar(true); } }, '⬇ Só esta arte (PNG)');
-    const btnComp = h('button.btn.btn-anuncio-compartilhar', { type: 'button', onclick: compartilhar, hidden: !(navigator.canShare && typeof File !== 'undefined') }, '📲 Compartilhar');
+    const btnZip = h('button.btn.pequeno.btn-anuncio-zip', { type: 'button', hidden: true, onclick: baixarZip }, '🗜 Todas num .zip');
+    const dicaEnvio = h('small.ajuda.anuncio-dica');
     const btnCopiar = h('button.btn.btn-anuncio-copiar', {
       type: 'button', onclick: function () {
         const ok = function () { UI.toast('Texto do anúncio copiado.', 'ok'); };
@@ -38,18 +43,23 @@ window.App = window.App || {};
         else { texto.select(); document.execCommand('copy'); ok(); }
       }
     }, '📋 Copiar o texto');
-    lado.appendChild(h('div.card.anuncio-previa', h('h3', 'Arte'), navSlides, h('div.anuncio-quadro', cv), aviso, h('div.barra-itens', btnBaixar, btnBaixarUma, btnComp),
+    lado.appendChild(h('div.card.anuncio-previa', h('h3', 'Arte'), navSlides, h('div.anuncio-quadro', cv), aviso, h('div.barra-itens', btnComp, btnBaixar, btnBaixarUma, btnZip), dicaEnvio,
       h('small.ajuda', 'Com a foto de uma obra sua, a arte fica como as que você aprovou. No Gerenciador de Anúncios, use a imagem e cole o texto abaixo em "Texto principal".')));
     lado.appendChild(h('div.card', h('h3', 'Texto do anúncio'), texto, h('div.barra-itens', btnCopiar),
       h('small.ajuda', 'O texto acompanha os dados da arte; ajuste à vontade antes de copiar.')));
 
-    let rec = null, tDes = null, tSalvar = null, versao = 0, slide = 0;
+    let rec = null, tDes = null, tSalvar = null, versao = 0, slide = 0, recVer = 0;
+    let pronto = null, preparo = null, tPrep = null, lote = 0;   // as artes prontas (PNG) para compartilhar e baixar
     function navegar(total) {
       navSlides.replaceChildren();
       navSlides.hidden = total < 2;
-      btnBaixar.textContent = total > 1 ? '⬇ Baixar o carrossel (' + total + ' artes, .zip)' : '⬇ Baixar a arte (PNG)';
-      btnComp.textContent = total > 1 ? '📲 Compartilhar as ' + total + ' artes' : '📲 Compartilhar';
-      btnBaixarUma.hidden = total < 2;
+      btnBaixar.textContent = total > 1 ? '⬇ Baixar as ' + total + ' artes (PNG)' : '⬇ Baixar a arte (PNG)';
+      btnBaixarUma.hidden = total < 2; btnZip.hidden = total < 2;
+      botaoCompartilhar();
+      dicaEnvio.textContent = PODE_COMPARTILHAR
+        ? (total > 1 ? 'Compartilhar envia as ' + total + ' artes juntas (PNG) para o WhatsApp, o Gmail, o Instagram… e o texto vai junto (no WhatsApp, como legenda). ' : 'Compartilhar envia a arte (PNG) para o WhatsApp, o Gmail, o Instagram… com o texto. ') +
+          (total > LOTE ? 'O aparelho aceita até ' + LOTE + ' arquivos por vez: as restantes vão num segundo toque.' : '')
+        : 'Neste navegador não há o compartilhamento direto: baixe as artes (PNG) e anexe no WhatsApp Web ou no Gmail. No celular, o botão 📲 Compartilhar envia direto.';
       if (total < 2) return;
       const ks = A.kitsDoAnuncio(st);
       navSlides.appendChild(h('button.btn.pequeno', { type: 'button', 'aria-label': 'Arte anterior', disabled: slide === 0, onclick: function () { slide--; desenharArte(); } }, '◀'));
@@ -64,6 +74,7 @@ window.App = window.App || {};
       const v = ++versao;
       if (!rec) { aviso.textContent = 'Preparando a arte…'; rec = await A.recursos(st, ctx.empresa, projetos); }
       if (v !== versao) return;
+      clearTimeout(tPrep); tPrep = setTimeout(function () { preparar().catch(function (e) { console.error(e); }); }, 700);
       const total = A.slides(st);
       slide = Math.max(0, Math.min(slide, total - 1));
       A.desenhar(cv, st, rec, slide);
@@ -86,36 +97,79 @@ window.App = window.App || {};
       aviso.textContent = falta.length ? '⚠ ' + falta.join('; ') + '.' : '';
     }
     function mudou(remontar, novaFoto) {
-      if (novaFoto) rec = null;
+      if (novaFoto) { rec = null; recVer++; }
       clearTimeout(tDes); tDes = setTimeout(desenharArte, 120);
       clearTimeout(tSalvar); tSalvar = setTimeout(function () { S.salvarConfig('anuncios', U.clone(st)); }, 600);
       if (remontar) montar();
     }
-    // as artes (todas do carrossel, ou só a da prévia) como arquivos PNG
-    async function arquivos(soEsta) {
-      await desenharArte();
-      const total = A.slides(st);
-      if (total < 2 || soEsta) return [new File([await A.png(cv)], A.nomeArquivo(st, slide, soEsta ? 1 : total), { type: 'image/png' })];
-      const c2 = document.createElement('canvas'), fs = [];
-      for (let i = 0; i < total; i++) { A.desenhar(c2, st, rec, i); fs.push(new File([await A.png(c2)], A.nomeArquivo(st, i, total), { type: 'image/png' })); }
+    // as artes como arquivos PNG (todas do carrossel), preparadas logo depois de cada mudança e guardadas até a próxima
+    const chave = function () { return JSON.stringify(st) + '|' + recVer; };
+    async function preparar() {
+      const c = chave();
+      if (pronto && pronto.chave === c) return pronto.arquivos;
+      if (preparo && preparo.chave === c) return preparo.p;
+      const p = (async function () {
+        if (!rec) await desenharArte();
+        const total = A.slides(st), c2 = document.createElement('canvas'), fs = [];
+        for (let i = 0; i < total; i++) { A.desenhar(c2, st, rec, i); fs.push(new File([await A.png(c2)], A.nomeArquivo(st, i, total), { type: 'image/png' })); }
+        return fs;
+      })();
+      preparo = { chave: c, p: p };
+      const fs = await p;
+      if (chave() === c) { pronto = { chave: c, arquivos: fs }; lote = 0; botaoCompartilhar(); }
       return fs;
+    }
+    const prontas = function () { return pronto && pronto.chave === chave() ? pronto.arquivos : null; };
+    function botaoCompartilhar() {
+      const fs = prontas(), total = A.slides(st);
+      btnComp.disabled = false;
+      if (!fs) { btnComp.textContent = total > 1 ? '📲 Compartilhar as ' + total + ' artes' : '📲 Compartilhar'; return; }
+      const n = fs.length, ini = lote * LOTE, fim = Math.min(n, ini + LOTE);
+      btnComp.textContent = n <= 1 ? '📲 Compartilhar' : n <= LOTE ? '📲 Compartilhar as ' + n + ' artes'
+        : ini === 0 ? '📲 Compartilhar as artes 1 a ' + fim + ' (de ' + n + ')' : '📲 Compartilhar as restantes (' + (ini + 1 === fim ? fim : (ini + 1) + ' a ' + fim) + ')';
+    }
+    // compartilhar: sem esperar nada antes de abrir o menu do aparelho (o navegador exige o toque recente)
+    function compartilhar() {
+      const fs = prontas();
+      if (!fs) {
+        btnComp.disabled = true; btnComp.textContent = '⏳ Preparando as artes…';
+        preparar().then(function () { botaoCompartilhar(); UI.toast('Artes prontas: toque em Compartilhar.', 'ok'); }, function (e) { botaoCompartilhar(); UI.toast(e.message, 'erro'); });
+        return;
+      }
+      const parte = fs.slice(lote * LOTE, lote * LOTE + LOTE), dados = { files: parte };
+      if (lote === 0 && texto.value) dados.text = texto.value;
+      if (!navigator.canShare(dados)) {
+        if (dados.text && navigator.canShare({ files: parte })) delete dados.text;
+        else { baixarArquivos(parte); UI.toast('Este aparelho não compartilha essas imagens direto: as artes foram baixadas (PNG).', 'info'); return; }
+      }
+      navigator.share(dados).then(function () {
+        if ((lote + 1) * LOTE < fs.length) { lote++; botaoCompartilhar(); UI.toast('Enviadas as artes ' + (lote * LOTE - LOTE + 1) + ' a ' + lote * LOTE + '. Toque de novo para as restantes.', 'ok'); }
+        else { lote = 0; botaoCompartilhar(); }
+      }, function (e) {
+        if (!e || e.name === 'AbortError') return;
+        if (e.name === 'NotAllowedError') UI.toast('O aparelho não liberou o compartilhamento: toque em Compartilhar de novo.', 'info');
+        else UI.toast('Não foi possível compartilhar: ' + e.message, 'erro');
+      });
+    }
+    // baixar cada arte em PNG (o navegador pode pedir para permitir vários downloads)
+    async function baixarArquivos(fs) {
+      for (let i = 0; i < fs.length; i++) { U.download(fs[i], fs[i].name); if (i < fs.length - 1) await new Promise(function (ok) { setTimeout(ok, 350); }); }
     }
     async function baixar(soEsta) {
       try {
-        const fs = await arquivos(soEsta);
-        if (fs.length === 1) { U.download(fs[0], fs[0].name); UI.toast('Arte baixada: ' + fs[0].name, 'ok'); return; }
-        const z = new App.Zip();
-        for (const f of fs) z.add(f.name, new Uint8Array(await f.arrayBuffer()));
-        U.download(await z.gerar('application/zip'), A.nomeCarrossel(st));
-        UI.toast('Carrossel baixado: ' + fs.length + ' artes em ' + A.nomeCarrossel(st) + ' (no Instagram, poste as ' + fs.length + ' juntas, na ordem).', 'ok');
+        if (soEsta) { await desenharArte(); const nome = A.nomeArquivo(st, slide, 1); U.download(await A.png(cv), nome); UI.toast('Arte baixada: ' + nome, 'ok'); return; }
+        const fs = await preparar();
+        await baixarArquivos(fs);
+        UI.toast(fs.length > 1 ? fs.length + ' artes baixadas (PNG, numeradas na ordem do carrossel).' : 'Arte baixada: ' + fs[0].name, 'ok');
       } catch (e) { UI.toast(e.message, 'erro'); }
     }
-    async function compartilhar() {
+    async function baixarZip() {
       try {
-        const fs = await arquivos(false);
-        if (navigator.canShare && navigator.canShare({ files: fs })) await navigator.share({ files: fs, text: texto.value });
-        else { fs.forEach(function (f) { U.download(f, f.name); }); UI.toast('Este aparelho não compartilha imagens direto: as artes foram baixadas.', 'info'); }
-      } catch (e) { if (e && e.name !== 'AbortError') UI.toast(e.message, 'erro'); }
+        const fs = await preparar(), z = new App.Zip();
+        for (const f of fs) z.add(f.name, new Uint8Array(await f.arrayBuffer()));
+        U.download(await z.gerar('application/zip'), A.nomeCarrossel(st));
+        UI.toast('Carrossel baixado: ' + fs.length + ' artes em ' + A.nomeCarrossel(st) + '.', 'ok');
+      } catch (e) { UI.toast(e.message, 'erro'); }
     }
 
     // ---------- formulário
