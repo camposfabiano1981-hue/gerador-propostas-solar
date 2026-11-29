@@ -3014,22 +3014,30 @@
     ok('brasilapi: TMA acompanha a Selic e o comparativo vem ligado por padrão', App.DEFAULTS.premissas.tmaAuto === true && App.DEFAULTS.premissas.comparativoInvest === true);
   })();
 
-  // ---------------------------------------------------------------- anúncios de kits (marketing)
+  // ---------------------------------------------------------------- anúncios (marketing)
   (function () {
     const A = App.Anuncios;
-    const st = A.estado({ modelo: 'destaque', kits: [{ nome: 'Kit 4,96 kWp', kwp: '4,96', modulos: '8 módulos de 620 W', inversor: 'Inversor de 5 kW', geracao: '630', conta: '600', preco: 12680 }] }, { telefone: '(67) 3231-0000' });
-    const T = A.textos(st);
-    ok('anúncios: textos automáticos do kit em destaque (título com destaque em dourado, subtítulo, WhatsApp da empresa)',
-      T.titulo === '*4,96 kWp* instalado' && T.subtitulo === 'Gera em média 630 kWh/mês — ideal para contas de até R$ 600' && T.whatsapp === '(67) 3231-0000' && T.tag === 'KIT SOLAR RESIDENCIAL', T);
-    const tx = A.texto(st);
-    ok('anúncios: texto do anúncio com o kit, o preço e a observação', /^☀️ Kit solar 4,96 kWp — INSTALADO/.test(tx) && /✅ 8 módulos de 620 W \+ inversor de 5 kW/.test(tx) && /💰 R\$ 12\.680 à vista ou financiado\./.test(tx) && /Valores de referência/.test(tx), tx);
+    const obra = A.estado({ modelo: 'obra', cidade: 'Corumbá', kwpObra: '4,96', economia: 531 }, { telefone: '(67) 3231-0000' });
+    const To = A.textos(obra);
+    ok('anúncios: obra entregue com a cidade, a economia e a potência (nota com asterisco)',
+      To.titulo === 'Mais uma obra entregue em Corumbá!' && To.destaque === 'R$ 531 a menos por mês na conta de luz*' && /^\*Sistema de 4,96 kWp deste cliente/.test(To.nota) && To.whatsapp === '(67) 3231-0000', To);
+    ok('anúncios: projeto realizado vira os dados da obra', JSON.stringify(A.dadosDoProjeto({ id: 'p1', cidade: 'Ladário', potenciaKwp: 6.2, economiaMes: 700.4 })) === JSON.stringify({ projetoId: 'p1', cidade: 'Ladário', kwpObra: '6,2', economia: '700' }));
+    const kit = A.estado({ modelo: 'destaque', kits: [{ nome: 'Kit 4,96 kWp', kwp: '4,96', modulos: '8 módulos de 620 W', inversor: 'Inversor de 5 kW', preco: 12680 }] });
+    const Tk = A.textos(kit), tx = A.texto(kit);
+    ok('anúncios: kit em destaque (título, preço à vista, financiado e os itens do kit)', Tk.titulo === 'Kit solar 4,96 kWp instalado' && Tk.destaque === 'R$ 12.680 à vista' && Tk.destaque2 === 'ou financiado — simule a parcela' &&
+      Tk.itens.join('|') === '8 módulos de 620 W|Inversor de 5 kW|Projeto, homologação e instalação' && /✅ 8 módulos de 620 W/.test(tx) && /Valores de referência/.test(tx), [Tk, tx]);
     const tab = A.estado({ modelo: 'tabela', validade: '2026-12-20', kits: [{ nome: 'Kit 3,1 kWp', conta: 400, preco: 9130 }, { nome: 'Kit 4,96 kWp', conta: 600, preco: 12680, destaque: true }, { nome: 'Kit 8,06 kWp', conta: 1000, preco: 20300 }, { nome: 'Kit 10 kWp', preco: 1 }] });
     const tt = A.texto(tab);
     ok('anúncios: tabela com até 3 kits, o destaque e a validade', A.kitsDoAnuncio(tab).length === 3 && /⭐ Conta de até R\$ 600 → Kit 4,96 kWp — R\$ 12\.680 à vista/.test(tt) && /Condição válida até 20\/12\/2026/.test(tt) && !/10 kWp/.test(tt), tt);
-    const hib = A.estado({ modelo: 'hibrido', titulo: 'Sem luz? *Com bateria, não.*', kits: [{ kwp: '6', preco: 32900 }] });
-    ok('anúncios: híbrido com título próprio e "a partir de"', A.textos(hib).titulo === 'Sem luz? *Com bateria, não.*' && /A partir de R\$ 32\.900 à vista \(6 kWp\)/.test(A.texto(hib)) && /Autonomia conforme as cargas/.test(A.textos(hib).nota));
-    igual('anúncios: nome do arquivo', [A.nomeArquivo(st), A.nomeArquivo(Object.assign({}, tab, { formato: 'stories' }))].join(' | '), 'Anuncio - Kit 4,96 kWp - feed.png | Anuncio - Tabela de kits - stories.png');
-    ok('anúncios: estado vazio começa com um kit e os formatos do Instagram', A.estado(null).kits.length === 1 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920');
+    const hib = A.estado({ modelo: 'hibrido', kits: [{ kwp: '6', preco: 32900 }] });
+    ok('anúncios: híbrido com "a partir de" e a nota da autonomia', A.textos(hib).destaque === 'A partir de R$ 32.900 à vista' && /Autonomia conforme as cargas/.test(A.textos(hib).nota));
+    ok('anúncios: financiamento com a conta do exemplo e comércio com a cidade', A.textos(A.estado({ modelo: 'financiamento', conta: 800 })).conta === '800' &&
+      A.textos(A.estado({ modelo: 'comercio', cidade: 'Corumbá' })).destaque === 'O sol de Corumbá pode pagar boa parte dessa energia.' && A.kitsDoAnuncio(A.estado({ modelo: 'comercio' })).length === 0);
+    ok('anúncios: textos próprios valem no lugar dos do modelo', A.textos(A.estado({ modelo: 'fazenda', titulo: 'Sem diesel: *energia do sol*' })).titulo === 'Sem diesel: *energia do sol*');
+    igual('anúncios: nome do arquivo', [A.nomeArquivo(kit), A.nomeArquivo(Object.assign({}, tab, { formato: 'stories' })), A.nomeArquivo(obra)].join(' | '),
+      'Anuncio - Kit 4,96 kWp - feed.png | Anuncio - Tabela de kits - stories.png | Anuncio - Obra entregue - feed.png');
+    ok('anúncios: 7 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 7 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
+      A.estado({ modelo: 'destaque', inclusos: 'A\nB' }).itens === 'A\nB' && A.estado({ modelo: 'xyz' }).modelo === 'obra');
   })();
 
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
