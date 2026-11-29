@@ -79,7 +79,7 @@ window.App = window.App || {};
   A.novoKit = function () { return { kitId: '', nome: '', kwp: '', modulos: '', inversor: '', geracao: '', conta: '', preco: '', destaque: false }; };
   A.padrao = function (empresa) {
     return { modelo: 'obra', formato: 'feed', kits: [A.novoKit()], titulo: '', subtitulo: '', destaque: '', itens: '', chamada: '', nota: '',
-      whatsapp: (empresa && empresa.telefone) || '', whatsapp2: '', local: '', mostrarPreco: true, precoRotulo: '',
+      whatsapp: (empresa && empresa.telefone) || '', whatsapp2: '', local: '', mostrarPreco: true, precoRotulo: '', mostrarEquip: true,
       marcasSlide: false, marcasPos: 'fim', marcasTitulo: '', marcasFrase: '', marcas: marcasPadrao(),
       codigo: '', campanhaCanal: 'instagram', linkNoTexto: false, validade: '', cidade: (empresa && empresa.cidade) || '', uf: (empresa && empresa.uf) || '',
       economia: '', kwpObra: '', conta: '650',
@@ -193,7 +193,7 @@ window.App = window.App || {};
     const cid = String(st.cidade || '').trim(), uf = String(st.uf || '').trim();
     const dados = {
       cidade: cid || 'sua cidade', kwp: m.v === 'obra' ? kwpTxt(st.kwpObra) : kwpTxt(k.kwp), economia: A.reais(st.economia),
-      preco: A.reais(k.preco), conta: A.reais(st.conta), modulos: k.modulos || '', inversor: k.inversor || '', uf: uf,
+      preco: A.reais(k.preco), conta: A.reais(st.conta), modulos: k.modulos || '', inversor: k.inversor || '', bateria: k.bateria || '', uf: uf,
       geracao: n(k.geracao) > 0 ? A.reais(k.geracao) : '', regiao: cid ? cid + (uf ? '-' + uf : '') : ''
     };
     const troca = function (s) { return String(s || '').replace(/\{(\w+)\}/g, function (_, c) { return dados[c] != null ? dados[c] : ''; }); };
@@ -207,10 +207,13 @@ window.App = window.App || {};
     if (!String(st.local || '').trim() && !cid) local = '';
     // kit solar em kWh/mês: o preço à vista do kit (o informado no kit), quando "mostrar o preço" está marcado
     const preco = m.tpl === 'geracao' && st.mostrarPreco !== false && n(k.preco) > 0 ? A.reais(k.preco) : '';
+    // equipamentos do kit (módulos, inversor e bateria): selos no kit em kWh/mês e a composição no quadro do híbrido
+    const equip = st.mostrarEquip !== false && (m.tpl === 'geracao' || m.v === 'hibrido') ? [k.modulos, k.inversor, k.bateria].map(function (x) { return String(x || '').trim(); }).filter(Boolean) : [];
     if (preco && !String(st.nota || '').trim()) nota = P.notaPreco;
     if (m.v === 'obra' && !String(st.nota || '').trim() && !(n(st.kwpObra) > 0)) nota = '*A economia varia conforme o consumo e o telhado.';
     return {
-      titulo: t('titulo'), subtitulo: t('subtitulo'), destaque: destaque, destaque2: m.v === 'destaque' && n(k.preco) > 0 ? troca(P.destaque2) : '',
+      titulo: t('titulo'), subtitulo: t('subtitulo'), destaque: destaque,
+      destaque2: m.v === 'destaque' && n(k.preco) > 0 ? troca(P.destaque2) : (m.v === 'hibrido' && equip.length ? equip.map(function (x) { return x.replace(/ /g, '\u00a0'); }).join(' · ') : ''), equip: equip,
       itens: itens, chamada: t('chamada'), nota: nota, validade: st.validade ? 'Condição válida até ' + U.dataBR(st.validade) : '',
       preco: preco, precoRotulo: preco ? t('precoRotulo') : '',
       whatsapp: String(st.whatsapp || '').trim(), whatsapp2: m.tpl === 'geracao' ? String(st.whatsapp2 || '').trim() : '', conta: dados.conta,
@@ -237,9 +240,10 @@ window.App = window.App || {};
       kk.forEach(function (x, j) {
         const Tj = A.textos(st, j), nome = nomeKit(x);
         const pr = Tj.preco ? 'R$ ' + Tj.preco + (Tj.precoRotulo ? ' ' + Tj.precoRotulo : '') : '';
-        if (varios) { if (Tj.numero || pr) L.push('🔹 ' + [Tj.numero ? Tj.numero + ' kWh/mês' : '', nome, pr].filter(Boolean).join(' — ')); }
+        if (varios) { if (Tj.numero || pr) L.push('🔹 ' + [Tj.numero ? Tj.numero + ' kWh/mês' : '', [nome, Tj.equip.length ? '(' + Tj.equip.join(' + ') + ')' : ''].filter(Boolean).join(' '), pr].filter(Boolean).join(' — ')); }
         else {
           if (Tj.numero) L.push('⚡ ' + limpo(T.subtitulo) + ': ' + Tj.numero + ' kWh/mês' + (nome ? ' (' + nome + ')' : '') + '.');
+          if (Tj.equip.length) L.push('🔧 ' + Tj.equip.join(' + ') + '.');
           if (pr) L.push('💰 ' + pr + '.');
         }
       });
@@ -684,7 +688,7 @@ window.App = window.App || {};
     o.tTit = caber(g, T.titulo, wT, { tam: (stories ? 88 : 80) * k, peso: 800, marcar: true }, 3);
     o.hTit = paragrafo(g, T.titulo, 0, 0, wT, { tam: o.tTit, peso: 800, lh: 1.04, marcar: true }, false);
     o.tDest = T.destaque ? caber(g, T.destaque, wD, { tam: (stories ? 70 : 64) * k, peso: 800 }, 3) : 0;
-    o.hDest = T.destaque ? paragrafo(g, T.destaque, 0, 0, wD, { tam: o.tDest, peso: 800, lh: 1.04 }, false) + (T.destaque2 ? 40 * k : 0) : 0;
+    o.hDest = T.destaque ? paragrafo(g, T.destaque, 0, 0, wD, { tam: o.tDest, peso: 800, lh: 1.04 }, false) + (T.destaque2 ? 6 * k + paragrafo(g, T.destaque2, 0, 0, wD, { tam: 28 * k, peso: 700, lh: 1.15 }, false) : 0) : 0;
     o.tIt = (stories ? 34 : 30) * k;
     o.hIt = T.itens.reduce(function (a, s) { return a + Math.max(paragrafo(g, s, 0, 0, wI, { tam: o.tIt, peso: 700, lh: 1.25 }, false), 68 * k) + 20 * k; }, 0);
     o.hBot = (stories ? 120 : 130) * k;
@@ -811,9 +815,16 @@ window.App = window.App || {};
       let ty = y + hCard * 0.12;
       const tN = Math.min(46, hCard * 0.2);
       ty += paragrafo(g, k.nome || ('Kit ' + kwpTxt(k.kwp) + ' kWp'), xt, ty, lt, { tam: tN, peso: 800, cor: C.marinho, lh: 1.05 }, true) + 6;
-      const dados = [k.modulos ? '▦ ' + k.modulos : '', n(k.geracao) > 0 ? '⚡ ≈ ' + U.fmt(n(k.geracao), 0) + ' kWh/mês' : '', n(k.conta) > 0 ? 'Conta de até R$ ' + A.reais(k.conta) : ''].filter(Boolean);
+      // módulos e inversor numa linha só ("5 módulos de 620 W + inversor de 3 kW"), que diminui se não couber
+      const curto = function (x) { return String(x || '').trim().replace(/ de (?=[\d])/g, ' '); };   // "5 módulos de 620 W" → "5 módulos 620 W"
+      const inv = curto(k.inversor), mods = curto(k.modulos);
+      const equip = [mods, inv && mods ? inv.charAt(0).toLowerCase() + inv.slice(1) : inv].filter(Boolean).join(' + ');
+      const dados = [equip ? '▦ ' + equip : '', n(k.geracao) > 0 ? '⚡ ≈ ' + U.fmt(n(k.geracao), 0) + ' kWh/mês' : '', n(k.conta) > 0 ? 'Conta de até R$ ' + A.reais(k.conta) : ''].filter(Boolean);
       const tD = Math.min(28, (y + hCard - hCard * 0.1 - ty) / Math.max(1, dados.length) / 1.28);
-      dados.forEach(function (s, j) { paragrafo(g, s, xt, ty + j * tD * 1.28, lt, { tam: tD, peso: j === dados.length - 1 && n(k.conta) > 0 ? 800 : 600, cor: j === dados.length - 1 && n(k.conta) > 0 ? C.azul2 : '#2A3550', lh: 1.1 }, true); });
+      dados.forEach(function (s, j) {
+        const conta = j === dados.length - 1 && n(k.conta) > 0, t = equip && j === 0 ? Math.min(tD, caberLinha(g, s, lt, tD, 600)) : tD;
+        paragrafo(g, s, xt, ty + j * tD * 1.28 + (tD - t) * 0.5, lt, { tam: t, peso: conta ? 800 : 600, cor: conta ? C.azul2 : '#2A3550', lh: 1.1 }, true);
+      });
       if (n(k.preco) > 0) {
         const v = A.reais(k.preco);
         let t = Math.min(80, hCard * 0.4);
@@ -949,6 +960,21 @@ window.App = window.App || {};
     } else if (tipo === 'escudo') {
       g.stroke(new Path2D('M0 -21 L17 -14 L17 0 C17 11 9 18 0 22 C-9 18 -17 11 -17 0 L-17 -14 Z'));
       g.beginPath(); g.moveTo(-8, 0); g.lineTo(-2, 6); g.lineTo(9, -6); g.stroke();
+    } else if (tipo === 'modulo') {
+      // módulo: retângulo inclinado com a grade das células
+      g.beginPath(); g.moveTo(-19, 15); g.lineTo(-11, -17); g.lineTo(19, -17); g.lineTo(11, 15); g.closePath(); g.stroke();
+      g.lineWidth = 2.4;
+      [-6, 4].forEach(function (yy) { g.beginPath(); g.moveTo(-18 + (15 - yy) * 0.25 + 1, yy); g.lineTo(12 + (15 - yy) * 0.25, yy); g.stroke(); });
+      [-1, 9].forEach(function (xx) { g.beginPath(); g.moveTo(xx - 8, 15); g.lineTo(xx, -17); g.stroke(); });
+    } else if (tipo === 'inversor') {
+      // inversor: caixa com o visor e o raio
+      rr(g, -16, -19, 32, 38, 5); g.stroke();
+      g.lineWidth = 2.4; rr(g, -9, -12, 18, 9, 2); g.stroke();
+      g.beginPath(); g.moveTo(2, 1); g.lineTo(-4, 9); g.lineTo(1, 9); g.lineTo(-3, 15); g.stroke();
+    } else if (tipo === 'bateria') {
+      rr(g, -18, -11, 33, 22, 4); g.stroke();
+      g.fillRect(16, -5, 4, 10);
+      g.fillRect(-13, -6, 8, 12); g.fillRect(-3, -6, 8, 12);
     } else if (tipo === 'pino') {
       g.fill(new Path2D('M0 22 C-5 14 -16 3 -16 -6 A16 16 0 1 1 16 -6 C16 3 5 14 0 22 Z'));
       g.fillStyle = G.azul; g.beginPath(); g.arc(0, -6, 6, 0, Math.PI * 2); g.fill();
@@ -1084,19 +1110,43 @@ window.App = window.App || {};
     desenharBase(g, W, M, k, b, ac);
   }
 
+  // selos dos equipamentos: ícone + texto em cápsulas com borda azul-clara, centralizados numa linha
+  function selosEquip(g, W, lista, y, h, k) {
+    const tipo = function (s) { return /bateria/i.test(s) ? 'bateria' : (/inversor/i.test(s) ? 'inversor' : 'modulo'); };
+    let t = 31 * k;
+    const ic = 34 * k, pad = 18 * k, gap = 14 * k;
+    const larg = function () { g.font = fonte(600, t); return lista.reduce(function (a, s) { return a + ic + 10 * k + g.measureText(s).width + 2 * pad; }, 0) + (lista.length - 1) * gap; };
+    while (larg() > W - 70 && t > 18) t -= 1;
+    let x = W / 2 - larg() / 2;
+    lista.forEach(function (s) {
+      g.font = fonte(600, t);
+      const w = ic + 10 * k + g.measureText(s).width + 2 * pad;
+      g.save(); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 10; g.shadowOffsetY = 3;
+      g.fillStyle = 'rgba(1,32,80,.82)'; rr(g, x, y, w, h, h / 2); g.fill(); g.restore();
+      g.strokeStyle = G.ciano; g.lineWidth = 2 * k; rr(g, x, y, w, h, h / 2); g.stroke();
+      icone(g, tipo(s), x + pad + ic / 2, y + h / 2, ic, '#FFFFFF');
+      g.font = fonte(600, t); g.fillStyle = '#FFFFFF'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      g.fillText(s, x + pad + ic + 10 * k, y + h / 2 + 0.36 * t);
+      x += w + gap;
+    });
+  }
+
   function desenharGeracao(g, W, H, st, T, rec, stories) {
     const k = stories ? 1.1 : 1, hH = stories ? 300 : 150, cx = W / 2, branco = '#FFFFFF';
     fundoAzul(g, W, H, hH, hH + 330 * k, 620 * k);   // a luz fica atrás do número
 
     // bloco de cima: título, filete azul, linha de cima, número, kWh/mês e a frase
     const tit = T.titulo.replace(/\*/g, ''), num = T.numero || '—';
-    const kp = T.preco ? 0.93 : 1;   // com o preço, título e número um pouco menores para a foto continuar grande
+    // com o preço e os equipamentos, título e número um pouco menores para a foto continuar grande
+    const kp = (T.preco ? 0.93 : 1) * (T.equip && T.equip.length ? 0.94 : 1);
     const tTit = caberLinha(g, tit, W - 120, 137 * k * kp, 800), tSub = T.subtitulo ? caberLinha(g, T.subtitulo, W - 140, 40 * k, 600) : 0;
     const tNum = caberLinha(g, num, W - 160, 210 * k * kp, 800), tUni = 66 * k, tFra = T.destaque ? caberLinha(g, T.destaque, W - 110, 36 * k, 600) : 0;
     const bTit = hH + (stories ? 70 : 38) * k + 0.72 * tTit, yFilete = bTit + 22 * k;
     const bSub = tSub ? yFilete + 21 * k + 0.72 * tSub : yFilete + 7 * k;
     const bNum = bSub + 24 * k + 0.72 * tNum, bUni = bNum + 4 * k + 0.72 * tUni, bFra = tFra ? bUni + 14 * k + 0.72 * tFra : bUni;
-    const bandaTopo = bFra + 12 * k;
+    // equipamentos do kit (módulos, inversor e bateria) em selos logo abaixo da frase
+    const hEq = T.equip && T.equip.length ? 58 * k : 0, yEq = bFra + 18 * k;
+    const bandaTopo = (hEq ? yEq + hEq : bFra) + 12 * k;
     // bloco de baixo (de baixo para cima): observação, régua, WhatsApp, botão, local e serviços
     const base = planoBase(g, W, H, T, k, stories), yBot = base.yBot;
     const tLin = 33 * k, bLocal = yBot - 21 * k, bServ = (T.local ? bLocal - 52 * k : bLocal);
@@ -1143,6 +1193,7 @@ window.App = window.App || {};
     g.font = fonte(800, tUni); g.fillText('kWh/mês', cx, bUni);
     if (tFra) { g.font = fonte(600, tFra); g.fillText(T.destaque, cx, bFra); }
     g.restore();
+    if (hEq) selosEquip(g, W, T.equip, yEq, hEq, k);
 
     // serviços com ícones, separados por filetes azuis
     if (its.length) {

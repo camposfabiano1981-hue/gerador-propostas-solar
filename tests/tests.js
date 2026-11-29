@@ -3073,6 +3073,12 @@
     igual('anúncios: código e nome do anúncio para o link do WhatsApp', [A.codigoSugerido(Object.assign({}, ger, { kits: [ger.kits[1]] })), A.nomeCampanha(Object.assign({}, ger, { kits: [ger.kits[1]] })), A.codigoSugerido(ger), A.nomeCampanha(ger),
       A.codigoSugerido(kit), A.nomeCampanha(kit), A.codigoSugerido(obra), A.nomeCampanha(A.estado({ modelo: 'marcas' }))].join(' | '),
       'KIT700 | Kit solar 700 kWh | KITSKWH | Kit solar | KIT496 | Kit solar 4,96 kWp | OBRA | Marcas que trabalhamos');
+    const geq = A.estado({ modelo: 'geracao', kits: [{ nome: 'Kit 5,58 kWp', geracao: 700, modulos: '9 módulos de 620 W', inversor: 'Inversor de 5 kW' }] });
+    const heq = A.estado({ modelo: 'hibrido', kits: [{ kwp: '4,96', preco: 32900, modulos: '8 módulos de 620 W', inversor: 'Inversor híbrido de 5 kW', bateria: 'Bateria de 5 kWh' }] });
+    ok('anúncios: equipamentos do kit nas artes (selos no kWh/mês, composição no híbrido) e a opção de esconder', A.textos(geq).equip.join('|') === '9 módulos de 620 W|Inversor de 5 kW' &&
+      A.textos(Object.assign({}, geq, { mostrarEquip: false })).equip.length === 0 && A.textos(heq).destaque2.replace(/\u00a0/g, ' ') === '8 módulos de 620 W · Inversor híbrido de 5 kW · Bateria de 5 kWh' &&
+      A.textos(Object.assign({}, heq, { mostrarEquip: false })).destaque2 === '' && A.textos(kit).equip.length === 0 && /🔧 9 módulos de 620 W \+ Inversor de 5 kW\./.test(A.texto(geq)) &&
+      /Kit 5,58 kWp \(9 módulos de 620 W \+ Inversor de 5 kW\)/.test(A.texto(Object.assign({}, geq, { kits: geq.kits.concat([{ nome: 'Kit 8 kWp', geracao: 1000 }]) }))), [A.textos(geq).equip, A.texto(geq)]);
     ok('anúncios: ícones dos serviços pelo nome', ['Projeto', 'Instalação', 'Homologação', 'Garantia de 25 anos', 'Monitoramento'].map(A.iconeDoServico).join() === 'doc,engrenagem,escudo,escudo,ok');
     ok('anúncios: 9 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 9 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
       A.estado({ modelo: 'destaque', inclusos: 'A\nB' }).itens === 'A\nB' && A.estado({ modelo: 'xyz' }).modelo === 'obra');

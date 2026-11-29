@@ -375,6 +375,8 @@ window.App = window.App || {};
           { k: 'itens', label: 'Serviços com ícone (até 3, um por linha)', type: 'textarea', rows: 3, placeholder: vazio.itens.join('\n'), cls: 'span2' },
           { k: 'local', label: 'Região de atendimento', placeholder: vazio.local || 'Corumbá-MS e região', cls: 'span2' },
           { k: 'mostrarPreco', label: 'Mostrar o preço na arte (o "Preço à vista" de cada kit, acima)', type: 'checkbox', cls: 'span2' },
+          { k: 'mostrarEquip', label: 'Mostrar os equipamentos do kit (quantidade de módulos, potência do inversor e a bateria, se houver)', type: 'checkbox', cls: 'span2',
+            help: 'Saem dos campos "Módulos" e "Inversor" de cada kit, acima: ajuste o texto lá se quiser.' },
           { k: 'precoRotulo', label: 'Texto depois do preço', placeholder: 'à vista' }, { k: 'validade', label: 'Condição válida até (vai na observação)', type: 'date' },
           { k: 'chamada', label: 'Botão (chamada)', placeholder: vazio.chamada }, { k: 'whatsapp', label: 'WhatsApp', placeholder: '(67) 99999-0000' },
           { k: 'whatsapp2', label: '2º WhatsApp (opcional)', placeholder: '(67) 99999-0000' },
@@ -385,6 +387,7 @@ window.App = window.App || {};
       }
       if (m.tpl === 'comparativo') defs.push({ k: 'subtitulo', label: 'Subtítulo', placeholder: vazio.subtitulo, cls: 'span2' });
       if (m.tpl === 'painel') defs.push({ k: 'destaque', label: 'Quadro de destaque (dourado)', placeholder: vazio.destaque, cls: 'span2' });
+      if (m.v === 'hibrido') defs.push({ k: 'mostrarEquip', label: 'Mostrar a composição do kit no quadro de destaque (módulos, inversor e bateria)', type: 'checkbox', cls: 'span2' });
       if (m.tpl !== 'comparativo') defs.push({ k: 'itens', label: m.tpl === 'tabela' ? 'Faixa (o que está incluso)' : 'Itens com ✓ (um por linha)', type: 'textarea', rows: 3, placeholder: vazio.itens.join('\n'), cls: 'span2' });
       defs.push({ k: 'chamada', label: 'Botão (chamada)', placeholder: vazio.chamada }, { k: 'whatsapp', label: 'WhatsApp no rodapé', placeholder: '(67) 99999-0000' },
         { k: 'validade', label: 'Condição válida até', type: 'date' }, { k: 'nota', label: 'Observação (rodapé)', type: 'textarea', rows: 2, placeholder: vazio.nota, cls: 'span2' });
