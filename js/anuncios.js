@@ -37,7 +37,8 @@ window.App = window.App || {};
   // textos de cada modelo ({cidade}, {kwp}, {economia}, {preco}, {conta} vêm dos dados); em branco na tela = estes
   const PADROES = {
     geracao: { titulo: 'KIT SOLAR', subtitulo: 'Geração média estimada', destaque: 'O próximo passo para a sua energia.', itens: 'Projeto\nInstalação\nHomologação',
-      local: '{regiao} e região', chamada: 'Solicite seu orçamento', nota: 'Geração sujeita ao dimensionamento, ao local e ao clima. Imagem ilustrativa.' },
+      local: '{regiao} e região', chamada: 'Solicite seu orçamento', nota: 'Geração sujeita ao dimensionamento, ao local e ao clima. Imagem ilustrativa.',
+      notaPreco: 'Preço de referência, sujeito a vistoria técnica. Geração conforme o dimensionamento, o local e o clima. Imagem ilustrativa.', precoRotulo: 'à vista' },
     obra: { titulo: 'Mais uma obra entregue em {cidade}!', destaque: 'R$ {economia} a menos por mês na conta de luz*',
       itens: 'Projeto e homologação com a distribuidora\nInstalação com equipe técnica local\nGeração acompanhada pelo celular',
       chamada: 'Simule sua economia pelo WhatsApp', nota: '*Sistema de {kwp} kWp deste cliente. A economia varia conforme o consumo e o telhado.' },
@@ -66,7 +67,7 @@ window.App = window.App || {};
   A.novoKit = function () { return { kitId: '', nome: '', kwp: '', modulos: '', inversor: '', geracao: '', conta: '', preco: '', destaque: false }; };
   A.padrao = function (empresa) {
     return { modelo: 'obra', formato: 'feed', kits: [A.novoKit()], titulo: '', subtitulo: '', destaque: '', itens: '', chamada: '', nota: '',
-      whatsapp: (empresa && empresa.telefone) || '', whatsapp2: '', local: '', validade: '', cidade: (empresa && empresa.cidade) || '', uf: (empresa && empresa.uf) || '',
+      whatsapp: (empresa && empresa.telefone) || '', whatsapp2: '', local: '', mostrarPreco: true, precoRotulo: '', validade: '', cidade: (empresa && empresa.cidade) || '', uf: (empresa && empresa.uf) || '',
       economia: '', kwpObra: '', conta: '650',
       projetoId: '', fotoN: 1, fotoId: '' };
   };
@@ -155,10 +156,14 @@ window.App = window.App || {};
     const itens = t('itens').split('\n').map(function (s) { return s.trim(); }).filter(Boolean).concat(m.v === 'destaque' && k.bateria ? [k.bateria] : []);
     let nota = t('nota'), local = t('local');
     if (!String(st.local || '').trim() && !cid) local = '';
+    // kit solar em kWh/mês: o preço à vista do kit (o informado no kit), quando "mostrar o preço" está marcado
+    const preco = m.tpl === 'geracao' && st.mostrarPreco !== false && n(k.preco) > 0 ? A.reais(k.preco) : '';
+    if (preco && !String(st.nota || '').trim()) nota = P.notaPreco;
     if (m.v === 'obra' && !String(st.nota || '').trim() && !(n(st.kwpObra) > 0)) nota = '*A economia varia conforme o consumo e o telhado.';
     return {
       titulo: t('titulo'), subtitulo: t('subtitulo'), destaque: destaque, destaque2: m.v === 'destaque' && n(k.preco) > 0 ? troca(P.destaque2) : '',
-      itens: itens, chamada: t('chamada'), nota: nota, validade: st.validade && m.tpl !== 'geracao' ? 'Condição válida até ' + U.dataBR(st.validade) : '',
+      itens: itens, chamada: t('chamada'), nota: nota, validade: st.validade ? 'Condição válida até ' + U.dataBR(st.validade) : '',
+      preco: preco, precoRotulo: preco ? t('precoRotulo') : '',
       whatsapp: String(st.whatsapp || '').trim(), whatsapp2: m.tpl === 'geracao' ? String(st.whatsapp2 || '').trim() : '', conta: dados.conta,
       numero: dados.geracao, local: m.tpl === 'geracao' ? local : '', kit: k
     };
@@ -175,7 +180,12 @@ window.App = window.App || {};
       L.push('☀️ ' + limpo(T.titulo) + (varios ? ': escolha a geração que combina com o seu consumo.' : ''), '');
       kk.forEach(function (x, j) {
         const Tj = A.textos(st, j), nome = nomeKit(x);
-        if (Tj.numero) L.push(varios ? '🔹 ' + Tj.numero + ' kWh/mês' + (nome ? ' — ' + nome : '') : '⚡ ' + limpo(T.subtitulo) + ': ' + Tj.numero + ' kWh/mês' + (nome ? ' (' + nome + ')' : '') + '.');
+        const pr = Tj.preco ? 'R$ ' + Tj.preco + (Tj.precoRotulo ? ' ' + Tj.precoRotulo : '') : '';
+        if (varios) { if (Tj.numero || pr) L.push('🔹 ' + [Tj.numero ? Tj.numero + ' kWh/mês' : '', nome, pr].filter(Boolean).join(' — ')); }
+        else {
+          if (Tj.numero) L.push('⚡ ' + limpo(T.subtitulo) + ': ' + Tj.numero + ' kWh/mês' + (nome ? ' (' + nome + ')' : '') + '.');
+          if (pr) L.push('💰 ' + pr + '.');
+        }
       });
       if (!varios && T.destaque) L.push(limpo(T.destaque));
       L.push('');
@@ -904,19 +914,23 @@ window.App = window.App || {};
 
     // bloco de cima: título, filete azul, linha de cima, número, kWh/mês e a frase
     const tit = T.titulo.replace(/\*/g, ''), num = T.numero || '—';
-    const tTit = caberLinha(g, tit, W - 120, 137 * k, 800), tSub = T.subtitulo ? caberLinha(g, T.subtitulo, W - 140, 40 * k, 600) : 0;
-    const tNum = caberLinha(g, num, W - 160, 210 * k, 800), tUni = 66 * k, tFra = T.destaque ? caberLinha(g, T.destaque, W - 110, 36 * k, 600) : 0;
+    const kp = T.preco ? 0.93 : 1;   // com o preço, título e número um pouco menores para a foto continuar grande
+    const tTit = caberLinha(g, tit, W - 120, 137 * k * kp, 800), tSub = T.subtitulo ? caberLinha(g, T.subtitulo, W - 140, 40 * k, 600) : 0;
+    const tNum = caberLinha(g, num, W - 160, 210 * k * kp, 800), tUni = 66 * k, tFra = T.destaque ? caberLinha(g, T.destaque, W - 110, 36 * k, 600) : 0;
     const bTit = hH + (stories ? 70 : 38) * k + 0.72 * tTit, yFilete = bTit + 22 * k;
     const bSub = tSub ? yFilete + 21 * k + 0.72 * tSub : yFilete + 7 * k;
     const bNum = bSub + 24 * k + 0.72 * tNum, bUni = bNum + 4 * k + 0.72 * tUni, bFra = tFra ? bUni + 14 * k + 0.72 * tFra : bUni;
     const bandaTopo = bFra + 12 * k;
     // bloco de baixo (de baixo para cima): observação, régua, WhatsApp, botão, local e serviços
+    if (T.validade) T = Object.assign({}, T, { nota: T.validade + '. ' + T.nota });
     const larNota = W - 150, hNota = T.nota ? paragrafo(g, T.nota, 0, 0, larNota, { tam: 22 * k, peso: 500, lh: 1.4, italico: true }, false) : 0;
     const yNota = H - (stories ? 200 : 26 * k) - hNota, yRegua = yNota - 16 * k;
     const zaps = [T.whatsapp, T.whatsapp2].filter(Boolean), cZap = yRegua - 48 * k;
     const hBot = 87 * k, yBot = (zaps.length ? cZap - 45 * k : yRegua - 30 * k) - hBot;
     const tLin = 33 * k, bLocal = yBot - 21 * k, bServ = (T.local ? bLocal - 52 * k : bLocal);
-    const its = T.itens.slice(0, 4), bandaFim = its.length ? bServ - 0.72 * tLin - 28 * k : (T.local ? bLocal - 0.72 * tLin - 28 * k : yBot - 24 * k);
+    const its = T.itens.slice(0, 4), fimBase = its.length ? bServ - 0.72 * tLin - 28 * k : (T.local ? bLocal - 0.72 * tLin - 28 * k : yBot - 24 * k);
+    // o preço: etiqueta azul com borda laranja, metade sobre a parte de baixo da foto
+    const hPreco = T.preco ? 100 * k : 0, yPreco = fimBase + 6 * k - hPreco, bandaFim = T.preco ? yPreco + hPreco * 0.55 : fimBase;
 
     // a foto (ou a cena) no meio, sumindo no azul em cima e embaixo
     const bandaH = Math.max(120, bandaFim - bandaTopo), r0 = Math.round(bandaTopo - 0.45 * bandaH), r1 = Math.round(bandaFim + 0.25 * bandaH);
@@ -1010,7 +1024,21 @@ window.App = window.App || {};
         x += 2 * rZ + 14 * k + g.measureText(z).width + gap;
       });
     }
-    // régua azul e a observação em itálico
+    // etiqueta do preço
+    if (T.preco) {
+      const partes = [{ t: 'R$', p: 800, f: 42, c: G.laranja1 }, { t: T.preco, p: 800, f: 70, c: branco }].concat(T.precoRotulo ? [{ t: T.precoRotulo, p: 600, f: 32, c: branco }] : []);
+      let kz = k;
+      const larg = function () { return partes.reduce(function (a, q) { g.font = fonte(q.p, q.f * kz); return a + g.measureText(q.t).width; }, 0) + (partes.length - 1) * 14 * kz; };
+      while (larg() > W - 220 && kz > 0.5) kz -= 0.03;
+      const wP = Math.max(460 * k, larg() + 96 * k), xP = cx - wP / 2;
+      g.save(); sombra('rgba(0,0,0,.5)', 24, 8); g.fillStyle = 'rgba(1,32,80,.94)'; rr(g, xP, yPreco, wP, hPreco, hPreco / 2); g.fill(); g.restore();
+      g.strokeStyle = G.laranja; g.lineWidth = 4 * k; rr(g, xP, yPreco, wP, hPreco, hPreco / 2); g.stroke();
+      let x = cx - larg() / 2;
+      const base = yPreco + hPreco / 2 + 0.36 * 70 * kz;
+      g.textAlign = 'left';
+      partes.forEach(function (q) { g.font = fonte(q.p, q.f * kz); g.fillStyle = q.c; g.fillText(q.t, x, base); x += g.measureText(q.t).width + 14 * kz; });
+    }
+    // régua azul e a observação em itálico (com a validade, quando há)
     g.fillStyle = G.ciano; g.fillRect(53, yRegua, W - 106, 3 * k);
     if (T.nota) paragrafo(g, T.nota, (W - larNota) / 2, yNota, larNota, { tam: 22 * k, peso: 500, lh: 1.4, italico: true, cor: 'rgba(255,255,255,.92)', alinhar: 'centro' }, true);
   }

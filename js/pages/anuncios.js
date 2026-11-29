@@ -73,7 +73,10 @@ window.App = window.App || {};
       if (st.modelo === 'tabela' && ks.length < 2) falta.push('a tabela pede 2 ou 3 kits');
       if ((st.modelo === 'destaque' || st.modelo === 'tabela') && ks.some(function (k) { return !(U.num(k.preco) > 0); })) falta.push('informe o preço à vista');
       if (st.modelo === 'obra' && !(U.num(st.economia) > 0)) falta.push('informe a economia por mês da obra');
-      if (st.modelo === 'geracao') ks.forEach(function (k, i) { if (!(U.num(k.geracao) > 0)) falta.push('informe a geração (kWh/mês) do kit ' + (i + 1)); });
+      if (st.modelo === 'geracao') ks.forEach(function (k, i) {
+        if (!(U.num(k.geracao) > 0)) falta.push('informe a geração (kWh/mês) do kit ' + (i + 1));
+        if (st.mostrarPreco !== false && !(U.num(k.preco) > 0)) falta.push('informe o preço à vista do kit ' + (i + 1) + ' (ou desmarque "Mostrar o preço")');
+      });
       if (m.tpl === 'painel' && !rec.foto) falta.push('sem foto: entrou a ilustração — escolha um projeto realizado ou envie uma foto');
       aviso.textContent = falta.length ? '⚠ ' + falta.join('; ') + '.' : '';
     }
@@ -132,7 +135,7 @@ window.App = window.App || {};
         { k: 'geracao', label: 'Geração média' + (st.modelo === 'geracao' ? ' (o número grande)' : ''), type: 'number', suffix: 'kWh/mês',
           help: st.modelo === 'geracao' && doCad ? 'Calculada pela localidade e as premissas: arredonde se quiser (ex.: 700).' : '' },
         { k: 'conta', label: 'Conta de luz de até', type: 'money' },
-        { k: 'preco', label: 'Preço à vista' + (st.modelo === 'hibrido' ? ' (opcional: "a partir de")' : ''), type: 'money',
+        { k: 'preco', label: 'Preço à vista' + (st.modelo === 'hibrido' ? ' (opcional: "a partir de")' : st.modelo === 'geracao' ? ' (sai na arte)' : ''), type: 'money',
           help: doCad ? 'Sugerido pela fórmula da proposta (kit + instalação + margem): ajuste se quiser.' : '' }
       ].concat(multi ? [{ k: 'destaque', label: 'Destacar como "Mais escolhido"', type: 'checkbox' }] : []), k, function () { mudou(false); }, 2);
       const acoes = h('div.barra-itens',
@@ -217,6 +220,8 @@ window.App = window.App || {};
           { k: 'destaque', label: 'Frase abaixo do número', placeholder: PADROES_FRASE, cls: 'span2', help: 'Pode usar {kwp}, {modulos}, {inversor} ou {preco}: em cada arte do carrossel entra o do kit.' },
           { k: 'itens', label: 'Serviços com ícone (até 3, um por linha)', type: 'textarea', rows: 3, placeholder: vazio.itens.join('\n'), cls: 'span2' },
           { k: 'local', label: 'Região de atendimento', placeholder: vazio.local || 'Corumbá-MS e região', cls: 'span2' },
+          { k: 'mostrarPreco', label: 'Mostrar o preço na arte (o "Preço à vista" de cada kit, acima)', type: 'checkbox', cls: 'span2' },
+          { k: 'precoRotulo', label: 'Texto depois do preço', placeholder: 'à vista' }, { k: 'validade', label: 'Condição válida até (vai na observação)', type: 'date' },
           { k: 'chamada', label: 'Botão (chamada)', placeholder: vazio.chamada }, { k: 'whatsapp', label: 'WhatsApp', placeholder: '(67) 99999-0000' },
           { k: 'whatsapp2', label: '2º WhatsApp (opcional)', placeholder: '(67) 99999-0000' },
           { k: 'nota', label: 'Observação (rodapé)', type: 'textarea', rows: 2, placeholder: vazio.nota, cls: 'span2' });

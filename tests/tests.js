@@ -3050,6 +3050,12 @@
     const doze = A.estado({ modelo: 'destaque', kits: Array.from({ length: 12 }, function (_, i) { return { nome: 'Kit ' + (i + 1), preco: 1000 * (i + 1) }; }) });
     ok('anúncios: kit em destaque em carrossel (até 10 artes), tabela segue com 3 e obra com 1', A.slides(doze) === 10 && A.textos(doze, 4).destaque === 'R$ 5.000 à vista' &&
       A.slides(tab) === 1 && A.slides(obra) === 1 && /arraste para o lado/.test(A.texto(doze)) && /🔹 Kit 2 — R\$ 2\.000 à vista/.test(A.texto(doze)));
+    const gp = A.estado(Object.assign({}, ger, { validade: '2026-12-20', kits: ger.kits.map(function (x, i) { return Object.assign({}, x, { preco: [8900, 13500, 0][i] }); }) }));
+    const P1 = A.textos(gp, 1), tgp = A.texto(gp);
+    ok('anúncios: kit solar em kWh/mês com o preço escolhido no kit, a nota do preço e a validade', P1.preco === '13.500' && P1.precoRotulo === 'à vista' && /^Preço de referência/.test(P1.nota) &&
+      A.textos(gp, 2).preco === '' && P1.validade === 'Condição válida até 20/12/2026' && /🔹 700 kWh\/mês — Kit 5,58 kWp — R\$ 13\.500 à vista/.test(tgp) && /⏳ Condição válida até 20\/12\/2026/.test(tgp), [P1, tgp]);
+    ok('anúncios: preço escondido ("mostrar o preço" desmarcado) e texto próprio depois do preço', A.textos(Object.assign({}, gp, { mostrarPreco: false }), 1).preco === '' &&
+      !/R\$/.test(A.texto(Object.assign({}, gp, { mostrarPreco: false }))) && A.textos(Object.assign({}, gp, { precoRotulo: 'à vista ou 10x' }), 1).precoRotulo === 'à vista ou 10x');
     ok('anúncios: ícones dos serviços pelo nome', ['Projeto', 'Instalação', 'Homologação', 'Garantia de 25 anos', 'Monitoramento'].map(A.iconeDoServico).join() === 'doc,engrenagem,escudo,escudo,ok');
     ok('anúncios: 8 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 8 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
       A.estado({ modelo: 'destaque', inclusos: 'A\nB' }).itens === 'A\nB' && A.estado({ modelo: 'xyz' }).modelo === 'obra');
