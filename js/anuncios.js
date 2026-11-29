@@ -26,15 +26,36 @@ window.App = window.App || {};
     { v: 'fazenda', t: 'Fazenda — off-grid e híbrido (sem diesel)', tpl: 'painel', cena: 'fazenda', kits: 0 },
     { v: 'marcas', t: 'Marcas que trabalhamos (inversores e módulos, com os logotipos)', tpl: 'marcas', kits: 0 }
   ];
-  /** Marcas que a empresa trabalha (arte das marcas): as do padrão; o logotipo de cada uma é enviado na tela. */
-  A.MARCAS_PADRAO = { inversores: ['Sungrow', 'Huawei', 'Sofar', 'GoodWe', 'Solis', 'Solplanet'], modulos: ['JinkoSolar', 'DMEGC', 'Ronma', 'OSDA', 'Trina Solar', 'JA Solar'] };
+  /**
+   * Marcas que a empresa trabalha (arte das marcas), já com o logotipo de cada uma (assets/marcas). Um logotipo enviado na tela
+   * (fotoId) vale no lugar do que vem pronto (logo).
+   */
+  const LOGOS = 'assets/marcas/';
+  A.MARCAS_PADRAO = {
+    inversores: [['Huawei', 'huawei'], ['Sungrow', 'sungrow'], ['Solplanet', 'solplanet'], ['Solis', 'solis'], ['SOFAR', 'sofar'], ['GoodWe', 'goodwe']],
+    modulos: [['Hanersun', 'hanersun'], ['Osda', 'osda'], ['DMEGC', 'dmegc'], ['JA Solar', 'ja-solar'], ['Ronma', 'ronma'], ['Trina Solar', 'trina-solar']]
+  };
+  // a lista do padrão da versão anterior (sem logotipos): quem não mexeu nela passa a ter a lista nova, com os logotipos
+  const MARCAS_ANTIGAS = { inversores: 'Sungrow|Huawei|Sofar|GoodWe|Solis|Solplanet', modulos: 'JinkoSolar|DMEGC|Ronma|OSDA|Trina Solar|JA Solar' };
   A.MAX_MARCAS = 8;
   const GRUPOS_MARCAS = [{ k: 'inversores', rotulo: 'Inversores' }, { k: 'modulos', rotulo: 'Módulos fotovoltaicos' }];
   const marcasPadrao = function () {
     const o = {};
-    GRUPOS_MARCAS.forEach(function (gr) { o[gr.k] = A.MARCAS_PADRAO[gr.k].map(function (nome) { return { nome: nome, fotoId: '' }; }); });
+    GRUPOS_MARCAS.forEach(function (gr) { o[gr.k] = A.MARCAS_PADRAO[gr.k].map(function (m) { return { nome: m[0], fotoId: '', logo: LOGOS + m[1] + '.png' }; }); });
     return o;
   };
+  /** O logotipo pronto de uma marca conhecida pelo nome ("Trina" → assets/marcas/trina-solar.png), ou ''. */
+  A.logoPadrao = function (nome) {
+    const k = chaveMarca(nome);
+    if (k.length < 3) return '';
+    let achou = '';
+    GRUPOS_MARCAS.forEach(function (gr) {
+      A.MARCAS_PADRAO[gr.k].forEach(function (m) { const km = chaveMarca(m[0]); if (!achou && (km === k || (k.length >= 4 && km.indexOf(k) === 0) || k.indexOf(km) === 0)) achou = LOGOS + m[1] + '.png'; });
+    });
+    return achou;
+  };
+  /** Chave do logotipo de uma marca nos recursos da arte: o enviado (fotoId) ou o que vem pronto (logo). */
+  A.chaveLogo = function (it) { return it ? (it.fotoId || (it.logo ? 'arq:' + it.logo : '')) : ''; };
   /** Artes de um carrossel (o Instagram aceita até 20; 10 já é muito). */
   A.MAX_CARROSSEL = 10;
   A.FORMATOS = [
@@ -92,9 +113,18 @@ window.App = window.App || {};
     const st = Object.assign(A.padrao(empresa), s);
     if (!A.MODELOS.some(function (m) { return m.v === st.modelo; })) st.modelo = 'obra';
     st.kits = (Array.isArray(st.kits) && st.kits.length ? st.kits : [A.novoKit()]).map(function (k) { return Object.assign(A.novoKit(), k); });
-    const mc = st.marcas && typeof st.marcas === 'object' ? st.marcas : marcasPadrao();
+    const mc = st.marcas && typeof st.marcas === 'object' ? st.marcas : marcasPadrao(), pad = marcasPadrao();
     st.marcas = {};
-    GRUPOS_MARCAS.forEach(function (gr) { st.marcas[gr.k] = (Array.isArray(mc[gr.k]) ? mc[gr.k] : []).map(function (x) { return { nome: String((x && x.nome) || ''), fotoId: (x && x.fotoId) || '' }; }); });
+    GRUPOS_MARCAS.forEach(function (gr) {
+      const lista = Array.isArray(mc[gr.k]) ? mc[gr.k] : [];
+      // a lista antiga do padrão, sem nada enviado: vira a lista nova, já com os logotipos
+      if (lista.map(function (x) { return x && x.nome; }).join('|') === MARCAS_ANTIGAS[gr.k] && !lista.some(function (x) { return x && x.fotoId; })) { st.marcas[gr.k] = pad[gr.k]; return; }
+      st.marcas[gr.k] = lista.map(function (x) {
+        const nome = String((x && x.nome) || '');
+        // marca conhecida sem logotipo: ganha o que vem pronto (logo '' = tirado de propósito)
+        return { nome: nome, fotoId: (x && x.fotoId) || '', logo: x && typeof x.logo === 'string' ? x.logo : A.logoPadrao(nome) };
+      });
+    });
     return st;
   };
 
@@ -195,8 +225,8 @@ window.App = window.App || {};
   A.textosMarcas = function (st) {
     const m = A.modelo(st.modelo), P = PADROES.marcas, T = A.textos(st, 0), proprio = m.tpl === 'marcas';
     const lista = function (k) {
-      return ((st.marcas || {})[k] || []).filter(function (x) { return String(x.nome || '').trim() || x.fotoId; }).slice(0, A.MAX_MARCAS)
-        .map(function (x) { return { nome: String(x.nome || '').trim(), fotoId: x.fotoId || '' }; });
+      return ((st.marcas || {})[k] || []).filter(function (x) { return String(x.nome || '').trim() || x.fotoId || x.logo; }).slice(0, A.MAX_MARCAS)
+        .map(function (x) { return { nome: String(x.nome || '').trim(), fotoId: x.fotoId || '', logo: x.logo || '' }; });
     };
     return {
       titulo: String(st.marcasTitulo || '').trim() || P.titulo, subtitulo: String(st.marcasFrase || '').trim() || P.subtitulo,
@@ -368,11 +398,16 @@ window.App = window.App || {};
     // logotipos das marcas (sem o fundo liso, recortados), quando a arte das marcas entra
     const marcas = {};
     if (A.modelo(st.modelo).tpl === 'marcas' || st.marcasSlide) {
-      const ids = [];
-      GRUPOS_MARCAS.forEach(function (gr) { ((st.marcas || {})[gr.k] || []).forEach(function (x) { if (x.fotoId) ids.push(x.fotoId); }); });
-      for (const id of ids) {
-        try { const f = App.Fotos && await App.Fotos.obter(id); if (f && f.dataURL) marcas[id] = await A.logoLimpo(f.dataURL); } catch (e) { /* sem o logotipo: sai o nome */ }
-      }
+      const itens = [];
+      GRUPOS_MARCAS.forEach(function (gr) { ((st.marcas || {})[gr.k] || []).forEach(function (x) { if (A.chaveLogo(x)) itens.push(x); }); });
+      await Promise.all(itens.map(async function (x) {
+        try {
+          let src = '';
+          if (x.fotoId) { const f = App.Fotos && await App.Fotos.obter(x.fotoId); src = f && f.dataURL ? f.dataURL : ''; }
+          else src = x.logo;
+          if (src) marcas[A.chaveLogo(x)] = await A.logoLimpo(src);
+        } catch (e) { /* sem o logotipo: sai o nome */ }
+      }));
     }
     return { logo: logo, foto: foto, marcas: marcas };
   };
@@ -1118,7 +1153,7 @@ window.App = window.App || {};
         const lin = Math.floor(i / L.cols), col = i % L.cols, naLinha = Math.min(L.cols, gr.itens.length - lin * L.cols);
         const x0 = mx + (W - 2 * mx - (naLinha * wC + (naLinha - 1) * gapC)) / 2 + col * (wC + gapC), y0 = y + lin * (hC + gapC);
         g.save(); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 16; g.shadowOffsetY = 5; g.fillStyle = branco; rr(g, x0, y0, wC, hC, 18 * k); g.fill(); g.restore();
-        const lg = it.fotoId && rec.marcas ? rec.marcas[it.fotoId] : null;
+        const lg = rec.marcas ? rec.marcas[A.chaveLogo(it)] : null;
         if (lg) {
           const pw = wC - 40 * k, ph = hC - 30 * k, kl = Math.min(pw / lg.width, ph / lg.height), lw = lg.width * kl, lh = lg.height * kl;
           g.drawImage(lg, x0 + (wC - lw) / 2, y0 + (hC - lh) / 2, lw, lh);

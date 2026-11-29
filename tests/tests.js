@@ -3061,14 +3061,21 @@
       A.slide(Object.assign({}, gm, { marcasPos: 'inicio' }), 0).marcas && A.slide(Object.assign({}, gm, { marcasPos: 'inicio' }), 1).kit === 0 && A.indiceDoKit(Object.assign({}, gm, { marcasPos: 'inicio' }), 2) === 3 &&
       A.nomeArquivo(gm, 3, 4) === 'Anuncio - 04 - Marcas - feed.png' && A.nomeArquivo(gm, 1, 4) === 'Anuncio - 02 - Kit solar 700 kWh - feed.png');
     const M = A.textosMarcas(gm);
-    ok('anúncios: marcas do padrão (inversores e módulos) e a linha das marcas no texto do carrossel', M.grupos[0].itens.map(function (x) { return x.nome; }).join() === 'Sungrow,Huawei,Sofar,GoodWe,Solis,Solplanet' &&
-      M.grupos[1].itens.map(function (x) { return x.nome; }).join() === 'JinkoSolar,DMEGC,Ronma,OSDA,Trina Solar,JA Solar' && M.titulo === 'Marcas que *trabalhamos*' && M.whatsapp2 === '(67) 3231-0001' &&
-      /🏷️ Marcas que trabalhamos — inversores: Sungrow, Huawei, Sofar, GoodWe, Solis e Solplanet; módulos fotovoltaicos: JinkoSolar, DMEGC, Ronma, OSDA, Trina Solar e JA Solar\./.test(A.texto(gm)), [M, A.texto(gm)]);
+    ok('anúncios: marcas do padrão (inversores e módulos) e a linha das marcas no texto do carrossel', M.grupos[0].itens.map(function (x) { return x.nome; }).join() === 'Huawei,Sungrow,Solplanet,Solis,SOFAR,GoodWe' &&
+      M.grupos[1].itens.map(function (x) { return x.nome; }).join() === 'Hanersun,Osda,DMEGC,JA Solar,Ronma,Trina Solar' &&
+      M.grupos.every(function (gr) { return gr.itens.every(function (x) { return /^assets\/marcas\/[a-z-]+\.png$/.test(x.logo) && A.chaveLogo(x) === 'arq:' + x.logo; }); }) && M.titulo === 'Marcas que *trabalhamos*' && M.whatsapp2 === '(67) 3231-0001' &&
+      /🏷️ Marcas que trabalhamos — inversores: Huawei, Sungrow, Solplanet, Solis, SOFAR e GoodWe; módulos fotovoltaicos: Hanersun, Osda, DMEGC, JA Solar, Ronma e Trina Solar\./.test(A.texto(gm)), [M, A.texto(gm)]);
     const so = A.estado({ modelo: 'marcas', whatsapp: '(67) 3231-0000', marcas: { inversores: [{ nome: 'Marca A', fotoId: 'foto-1' }, { nome: '' }], modulos: [] } });
     const tso = A.texto(so);
     ok('anúncios: modelo "Marcas que trabalhamos" sozinho (uma arte, marcas vazias fora, grupo vazio fora do texto)', A.slides(so) === 1 && A.slide(so, 0).marcas && A.nomeArquivo(so) === 'Anuncio - Marcas - feed.png' &&
       A.textosMarcas(so).grupos[0].itens.length === 1 && A.textosMarcas(so).grupos[0].itens[0].fotoId === 'foto-1' && /⚡ Inversores: Marca A\./.test(tso) && !/Módulos/.test(tso) &&
       /Solicite seu orçamento pelo WhatsApp \(67\) 3231-0000/.test(tso) && /logotipos pertencem aos respectivos fabricantes/.test(tso), tso);
+    const antiga = A.estado({ marcas: { inversores: ['Sungrow', 'Huawei', 'Sofar', 'GoodWe', 'Solis', 'Solplanet'].map(function (n) { return { nome: n, fotoId: '' }; }),
+      modulos: ['JinkoSolar', 'DMEGC', 'Ronma', 'OSDA', 'Trina Solar', 'JA Solar'].map(function (n) { return { nome: n, fotoId: '' }; }) } }).marcas;
+    const mexida = A.estado({ marcas: { inversores: [{ nome: 'Huawei', fotoId: 'foto-1' }, { nome: 'Fronius' }, { nome: 'Sungrow', logo: '' }], modulos: [{ nome: 'JinkoSolar' }, { nome: 'trina' }] } }).marcas;
+    ok('anúncios: logotipos prontos — a lista antiga vira a nova; a lista mexida guarda o enviado e o tirado de propósito', antiga.modulos.map(function (x) { return x.nome; }).join() === 'Hanersun,Osda,DMEGC,JA Solar,Ronma,Trina Solar' &&
+      antiga.inversores[0].logo === 'assets/marcas/huawei.png' && mexida.inversores[0].fotoId === 'foto-1' && mexida.inversores[0].logo === 'assets/marcas/huawei.png' && A.chaveLogo(mexida.inversores[0]) === 'foto-1' &&
+      mexida.inversores[1].logo === '' && mexida.inversores[2].logo === '' && mexida.modulos[0].logo === '' && mexida.modulos[1].logo === 'assets/marcas/trina-solar.png', [antiga, mexida]);
     ok('anúncios: configuração antiga ganha as marcas do padrão', A.estado({ modelo: 'geracao' }).marcas.modulos.length === 6 && A.estado({ marcas: { inversores: [{ nome: 'X' }] } }).marcas.modulos.length === 0);
     igual('anúncios: código e nome do anúncio para o link do WhatsApp', [A.codigoSugerido(Object.assign({}, ger, { kits: [ger.kits[1]] })), A.nomeCampanha(Object.assign({}, ger, { kits: [ger.kits[1]] })), A.codigoSugerido(ger), A.nomeCampanha(ger),
       A.codigoSugerido(kit), A.nomeCampanha(kit), A.codigoSugerido(obra), A.nomeCampanha(A.estado({ modelo: 'marcas' }))].join(' | '),
@@ -3081,7 +3088,7 @@
       /Kit 5,58 kWp \(9 módulos de 620 W \+ Inversor de 5 kW\)/.test(A.texto(Object.assign({}, geq, { kits: geq.kits.concat([{ nome: 'Kit 8 kWp', geracao: 1000 }]) }))), [A.textos(geq).equip, A.texto(geq)]);
     const lm = A.estado({ modelo: 'marcas' }).marcas, todas = lm.inversores.concat(lm.modulos);
     igual('anúncios: logotipo reconhecido pela marca no nome do arquivo', ['huawei.png', 'Logo_SUNGROW-transparente.png', 'ja-solar.png', 'trina.png', 'DMEGC Solar logo.jpg', 'solis.png', 'solplanet.png', 'hanersun-logo.png', 'x.png']
-      .map(function (f) { const m = A.marcaDoArquivo(todas, f); return m ? m.nome : '—'; }).join('|'), 'Huawei|Sungrow|JA Solar|Trina Solar|DMEGC|Solis|Solplanet|—|—');
+      .map(function (f) { const m = A.marcaDoArquivo(todas, f); return m ? m.nome : '—'; }).join('|'), 'Huawei|Sungrow|JA Solar|Trina Solar|DMEGC|Solis|Solplanet|Hanersun|—');
     igual('anúncios: nome da marca nova pelo arquivo', [A.nomeDoArquivo('hanersun-logo.png'), A.nomeDoArquivo('canadian_solar.PNG')].join('|'), 'Hanersun|Canadian Solar');
     ok('anúncios: ícones dos serviços pelo nome', ['Projeto', 'Instalação', 'Homologação', 'Garantia de 25 anos', 'Monitoramento'].map(A.iconeDoServico).join() === 'doc,engrenagem,escudo,escudo,ok');
     ok('anúncios: 9 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 9 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
