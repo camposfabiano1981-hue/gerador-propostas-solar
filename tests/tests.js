@@ -3014,5 +3014,23 @@
     ok('brasilapi: TMA acompanha a Selic e o comparativo vem ligado por padrão', App.DEFAULTS.premissas.tmaAuto === true && App.DEFAULTS.premissas.comparativoInvest === true);
   })();
 
+  // ---------------------------------------------------------------- anúncios de kits (marketing)
+  (function () {
+    const A = App.Anuncios;
+    const st = A.estado({ modelo: 'destaque', kits: [{ nome: 'Kit 4,96 kWp', kwp: '4,96', modulos: '8 módulos de 620 W', inversor: 'Inversor de 5 kW', geracao: '630', conta: '600', preco: 12680 }] }, { telefone: '(67) 3231-0000' });
+    const T = A.textos(st);
+    ok('anúncios: textos automáticos do kit em destaque (título com destaque em dourado, subtítulo, WhatsApp da empresa)',
+      T.titulo === '*4,96 kWp* instalado' && T.subtitulo === 'Gera em média 630 kWh/mês — ideal para contas de até R$ 600' && T.whatsapp === '(67) 3231-0000' && T.tag === 'KIT SOLAR RESIDENCIAL', T);
+    const tx = A.texto(st);
+    ok('anúncios: texto do anúncio com o kit, o preço e a observação', /^☀️ Kit solar 4,96 kWp — INSTALADO/.test(tx) && /✅ 8 módulos de 620 W \+ inversor de 5 kW/.test(tx) && /💰 R\$ 12\.680 à vista ou financiado\./.test(tx) && /Valores de referência/.test(tx), tx);
+    const tab = A.estado({ modelo: 'tabela', validade: '2026-12-20', kits: [{ nome: 'Kit 3,1 kWp', conta: 400, preco: 9130 }, { nome: 'Kit 4,96 kWp', conta: 600, preco: 12680, destaque: true }, { nome: 'Kit 8,06 kWp', conta: 1000, preco: 20300 }, { nome: 'Kit 10 kWp', preco: 1 }] });
+    const tt = A.texto(tab);
+    ok('anúncios: tabela com até 3 kits, o destaque e a validade', A.kitsDoAnuncio(tab).length === 3 && /⭐ Conta de até R\$ 600 → Kit 4,96 kWp — R\$ 12\.680 à vista/.test(tt) && /Condição válida até 20\/12\/2026/.test(tt) && !/10 kWp/.test(tt), tt);
+    const hib = A.estado({ modelo: 'hibrido', titulo: 'Sem luz? *Com bateria, não.*', kits: [{ kwp: '6', preco: 32900 }] });
+    ok('anúncios: híbrido com título próprio e "a partir de"', A.textos(hib).titulo === 'Sem luz? *Com bateria, não.*' && /A partir de R\$ 32\.900 à vista \(6 kWp\)/.test(A.texto(hib)) && /Autonomia conforme as cargas/.test(A.textos(hib).nota));
+    igual('anúncios: nome do arquivo', [A.nomeArquivo(st), A.nomeArquivo(Object.assign({}, tab, { formato: 'stories' }))].join(' | '), 'Anuncio - Kit 4,96 kWp - feed.png | Anuncio - Tabela de kits - stories.png');
+    ok('anúncios: estado vazio começa com um kit e os formatos do Instagram', A.estado(null).kits.length === 1 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920');
+  })();
+
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
 })();
