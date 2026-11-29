@@ -3079,6 +3079,10 @@
       A.textos(Object.assign({}, geq, { mostrarEquip: false })).equip.length === 0 && A.textos(heq).destaque2.replace(/\u00a0/g, ' ') === '8 módulos de 620 W · Inversor híbrido de 5 kW · Bateria de 5 kWh' &&
       A.textos(Object.assign({}, heq, { mostrarEquip: false })).destaque2 === '' && A.textos(kit).equip.length === 0 && /🔧 9 módulos de 620 W \+ Inversor de 5 kW\./.test(A.texto(geq)) &&
       /Kit 5,58 kWp \(9 módulos de 620 W \+ Inversor de 5 kW\)/.test(A.texto(Object.assign({}, geq, { kits: geq.kits.concat([{ nome: 'Kit 8 kWp', geracao: 1000 }]) }))), [A.textos(geq).equip, A.texto(geq)]);
+    const lm = A.estado({ modelo: 'marcas' }).marcas, todas = lm.inversores.concat(lm.modulos);
+    igual('anúncios: logotipo reconhecido pela marca no nome do arquivo', ['huawei.png', 'Logo_SUNGROW-transparente.png', 'ja-solar.png', 'trina.png', 'DMEGC Solar logo.jpg', 'solis.png', 'solplanet.png', 'hanersun-logo.png', 'x.png']
+      .map(function (f) { const m = A.marcaDoArquivo(todas, f); return m ? m.nome : '—'; }).join('|'), 'Huawei|Sungrow|JA Solar|Trina Solar|DMEGC|Solis|Solplanet|—|—');
+    igual('anúncios: nome da marca nova pelo arquivo', [A.nomeDoArquivo('hanersun-logo.png'), A.nomeDoArquivo('canadian_solar.PNG')].join('|'), 'Hanersun|Canadian Solar');
     ok('anúncios: ícones dos serviços pelo nome', ['Projeto', 'Instalação', 'Homologação', 'Garantia de 25 anos', 'Monitoramento'].map(A.iconeDoServico).join() === 'doc,engrenagem,escudo,escudo,ok');
     ok('anúncios: 9 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 9 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
       A.estado({ modelo: 'destaque', inclusos: 'A\nB' }).itens === 'A\nB' && A.estado({ modelo: 'xyz' }).modelo === 'obra');

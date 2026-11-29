@@ -225,7 +225,28 @@ window.App = window.App || {};
             it.fotoId ? h('button.btn.pequeno', { type: 'button', onclick: function () { it.fotoId = ''; mudou(true, true); } }, 'Tirar logo') : null,
             h('button.btn.pequeno.perigo', { type: 'button', 'aria-label': 'Remover ' + (it.nome || 'marca'), onclick: function () { lista.splice(i, 1); mudou(true, true); } }, '✕')));
         });
-        if (lista.length < A.MAX_MARCAS) box.appendChild(h('button.btn.pequeno', { type: 'button', onclick: function () { lista.push({ nome: '', fotoId: '' }); mudou(true); } }, '+ Adicionar marca'));
+        // vários logotipos de uma vez: a marca pelo nome do arquivo; arquivo de marca que não está na lista vira marca nova
+        const varios = h('input', { type: 'file', accept: 'image/*', multiple: true, 'aria-label': 'Vários logotipos de ' + titulo, 'data-logos': k });
+        varios.addEventListener('change', async function () {
+          const arqs = Array.from(varios.files || []);
+          if (!arqs.length) return;
+          let feitos = 0, novos = 0, fora = 0;
+          for (const f of arqs) {
+            let it = A.marcaDoArquivo(lista, f.name);
+            if (!it) {
+              if (lista.length >= A.MAX_MARCAS) { fora++; continue; }
+              it = { nome: A.nomeDoArquivo(f.name), fotoId: '' }; lista.push(it); novos++;
+            }
+            try { const ft = await App.Fotos.preparar(f, 900, 260000); it.fotoId = await App.Fotos.salvar(ft); feitos++; }
+            catch (e) { UI.toast('Não foi possível usar ' + f.name + ': ' + e.message, 'erro'); }
+          }
+          UI.toast(feitos + (feitos === 1 ? ' logotipo enviado' : ' logotipos enviados') + (novos ? ' (' + novos + (novos === 1 ? ' marca nova' : ' marcas novas') + ')' : '') +
+            (fora ? '; ' + fora + ' ficaram de fora (até ' + A.MAX_MARCAS + ' marcas por grupo)' : '') + '.', fora ? 'info' : 'ok', 6000);
+          mudou(true, true);
+        });
+        box.appendChild(h('div.barra-itens',
+          lista.length < A.MAX_MARCAS ? h('button.btn.pequeno', { type: 'button', onclick: function () { lista.push({ nome: '', fotoId: '' }); mudou(true); } }, '+ Adicionar marca') : null,
+          h('label.btn.pequeno.marca-enviar.marca-varios', '🗂 Enviar vários logos', varios)));
         return box;
       };
       const vaz = A.textosMarcas(Object.assign({}, st, { marcasTitulo: '', marcasFrase: '' }));
@@ -235,7 +256,8 @@ window.App = window.App || {};
       ], st, function (k) { if (k === 'marcasSlide' && st.marcasSlide) slide = A.indiceDoKit(st, 0) === 1 ? 0 : A.slides(st) - 1; mudou(true, true); }, 2) : null;
       const mostrar = m.tpl === 'marcas' || st.marcasSlide;
       return h('div.card', h('h3', 'Marcas que trabalhamos'), opcoes,
-        mostrar ? h('p.ajuda-sec', 'Envie o logotipo de cada marca (PNG ou JPG, de preferência com fundo branco ou transparente — os distribuidores e os fabricantes fornecem no material de divulgação). Sem o logotipo, a arte mostra o nome da marca.') : null,
+        mostrar ? h('p.ajuda-sec', 'Envie o logotipo de cada marca (PNG ou JPG, de preferência com fundo branco ou transparente — os distribuidores e os fabricantes fornecem no material de divulgação). Sem o logotipo, a arte mostra o nome da marca. ',
+          'Com "🗂 Enviar vários logos" você escolhe todos os arquivos do grupo de uma vez: a marca é reconhecida pelo nome do arquivo (ex.: huawei.png, trina-solar.png); arquivo de marca que não está na lista vira marca nova.') : null,
         mostrar ? UI.grade([{ k: 'marcasTitulo', label: 'Título da arte das marcas', placeholder: vaz.titulo, cls: 'span2' }, { k: 'marcasFrase', label: 'Frase', placeholder: vaz.subtitulo, cls: 'span2' }], st, function () { mudou(false); }, 2) : null,
         mostrar ? h('div.marcas-grupos', grupo('inversores', 'Inversores'), grupo('modulos', 'Módulos (placas)')) : null);
     }

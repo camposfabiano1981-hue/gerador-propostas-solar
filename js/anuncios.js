@@ -169,6 +169,28 @@ window.App = window.App || {};
   /** Posição no carrossel da arte do kit `j` (a das marcas no começo empurra uma casa). */
   A.indiceDoKit = function (st, j) { return A.modelo(st.modelo).carrossel && st.marcasSlide && st.marcasPos === 'inicio' ? j + 1 : j; };
   const juntar = function (l) { return l.length > 1 ? l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1] : (l[0] || ''); };
+  // nome de arquivo ou de marca reduzido às letras e números ("Logo_Trina-Solar.png" → "trinasolar")
+  const chaveMarca = function (s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\.[a-z0-9]{2,5}$/, '')
+      .replace(/(logotipo|logomarca|logo|marca|transparente|colorido|oficial|fundo|png|jpg)/g, ' ').replace(/[^a-z0-9]/g, '');
+  };
+  /** A marca da lista que corresponde ao arquivo do logotipo ("huawei-logo.png" → Huawei; "trina.png" → Trina Solar), ou null. */
+  A.marcaDoArquivo = function (lista, arquivo) {
+    const f = chaveMarca(arquivo);
+    if (f.length < 2) return null;
+    const ks = (lista || []).map(function (m) { return chaveMarca(m.nome); });
+    let i = ks.findIndex(function (k) { return k && k === f; });
+    if (i < 0) i = ks.findIndex(function (k) { return k.length >= 3 && f.indexOf(k) >= 0; });
+    if (i < 0) i = ks.findIndex(function (k) { return f.length >= 4 && k.indexOf(f) >= 0; });
+    return i >= 0 ? lista[i] : null;
+  };
+  /** Nome de uma marca nova pelo arquivo ("hanersun-logo.png" → "Hanersun"). */
+  A.nomeDoArquivo = function (arquivo) {
+    const b = String(arquivo || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_-]+/g, ' ')
+      .replace(/(logotipo|logomarca|logo|transparente|colorido|oficial)/gi, ' ').replace(/\s+/g, ' ').trim();
+    return b.split(' ').map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ') || 'Marca';
+  };
+
   /** Textos e marcas da arte das marcas (inversores e módulos, com os logotipos). */
   A.textosMarcas = function (st) {
     const m = A.modelo(st.modelo), P = PADROES.marcas, T = A.textos(st, 0), proprio = m.tpl === 'marcas';
