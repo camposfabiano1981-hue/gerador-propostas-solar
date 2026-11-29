@@ -19,6 +19,9 @@ window.App = window.App || {};
     const kitsCad = S.list('kits').filter(function (k) { return k.ativo !== false; })
       .sort(function (a, b) { return (App.Kit.potencia(a, ctx.equipamentos) || 0) - (App.Kit.potencia(b, ctx.equipamentos) || 0); });
     const projetos = S.list('projetos').filter(function (p) { return (p.foto1 && p.foto1.dataURL) || (p.foto2 && p.foto2.dataURL); });
+    // conta de luz que cada kit atende: geração × tarifa (preenchida sozinha enquanto não for digitada)
+    const tarifaRef = A.tarifaReferencia(ctx, st.cidade, st.uf);
+    st.kits.forEach(function (k) { if (!k.contaManual && !(U.num(k.conta) > 0) && U.num(k.geracao) > 0) k.conta = A.contaPelaGeracao(k.geracao, tarifaRef); });
 
     cont.appendChild(UI.cabecalho('Anúncios', 'Arte e texto para o Instagram, o Facebook e o WhatsApp, no padrão da empresa: escolha o modelo, a foto e os dados, confira e baixe.'));
     const form = h('div.anuncios-form'), lado = h('div.anuncios-lado');
@@ -194,10 +197,19 @@ window.App = window.App || {};
         { k: 'inversor', label: 'Inversor', placeholder: 'Inversor de 5 kW' },
         { k: 'geracao', label: 'Geração média' + (st.modelo === 'geracao' ? ' (o número grande)' : ''), type: 'number', suffix: 'kWh/mês',
           help: st.modelo === 'geracao' && doCad ? 'Calculada pela localidade e as premissas: arredonde se quiser (ex.: 700).' : '' },
-        { k: 'conta', label: 'Conta de luz de até', type: 'money' },
+        { k: 'conta', label: 'Conta de luz de até', type: 'money',
+          help: tarifaRef > 0 ? (k.contaManual ? 'Digitada por você. Apague para voltar ao cálculo.' : 'Calculada: geração × tarifa de ' + U.brl(tarifaRef).replace(/,(\d\d)$/, ',$1') + '/kWh, arredondada a R$ 50. Pode ajustar.') : '' },
         { k: 'preco', label: 'Preço à vista' + (st.modelo === 'hibrido' ? ' (opcional: "a partir de")' : st.modelo === 'geracao' ? ' (sai na arte)' : ''), type: 'money',
           help: doCad ? 'Sugerido pela fórmula da proposta (kit + instalação + margem): ajuste se quiser.' : '' }
-      ].concat(multi ? [{ k: 'destaque', label: 'Destacar como "Mais escolhido"', type: 'checkbox' }] : []), k, function () { mudou(false); }, 2);
+      ].concat(multi ? [{ k: 'destaque', label: 'Destacar como "Mais escolhido"', type: 'checkbox' }] : []), k, function (campo) {
+        if (campo === 'geracao' && !k.contaManual) {
+          k.conta = A.contaPelaGeracao(k.geracao, tarifaRef);
+          const ic = grade.querySelector('[data-k="conta"]');
+          if (ic) ic.value = k.conta ? String(k.conta) : '';
+        }
+        if (campo === 'conta') k.contaManual = String(k.conta == null ? '' : k.conta).trim() !== '';
+        mudou(false);
+      }, 2);
       const acoes = h('div.barra-itens',
         doCad ? h('button.btn.pequeno', { type: 'button', onclick: function () { Object.assign(k, A.dadosDoKit(doCad, ctx)); mudou(true); } }, '↻ Recalcular pelo kit') : null,
         (multi && st.kits.length > 2) || (carrossel && st.kits.length > 1) ? h('button.btn.pequeno.perigo', { type: 'button', onclick: function () { st.kits.splice(i, 1); mudou(true); } }, 'Remover') : null,
@@ -403,6 +415,8 @@ window.App = window.App || {};
           { k: 'itens', label: 'Serviços com ícone (até 3, um por linha)', type: 'textarea', rows: 3, placeholder: vazio.itens.join('\n'), cls: 'span2' },
           { k: 'local', label: 'Região de atendimento', placeholder: vazio.local || 'Corumbá-MS e região', cls: 'span2' },
           { k: 'mostrarPreco', label: 'Mostrar o preço na arte (o "Preço à vista" de cada kit, acima)', type: 'checkbox', cls: 'span2' },
+          { k: 'mostrarConta', label: 'Mostrar a conta de luz que o kit atende ("Para conta de luz de até R$ …/mês", abaixo do kWh/mês)', type: 'checkbox', cls: 'span2',
+            help: 'Sai do campo "Conta de luz de até" de cada kit, calculado pela geração e a tarifa. Com a frase do modelo em branco, a conta entra no lugar dela.' },
           { k: 'mostrarEquip', label: 'Mostrar os equipamentos do kit (quantidade de módulos, potência do inversor e a bateria, se houver)', type: 'checkbox', cls: 'span2',
             help: 'Saem dos campos "Módulos" e "Inversor" de cada kit, acima: ajuste o texto lá se quiser.' },
           { k: 'precoRotulo', label: 'Texto depois do preço', placeholder: 'à vista' }, { k: 'validade', label: 'Condição válida até (vai na observação)', type: 'date' },

@@ -3090,6 +3090,13 @@
     igual('anúncios: logotipo reconhecido pela marca no nome do arquivo', ['huawei.png', 'Logo_SUNGROW-transparente.png', 'ja-solar.png', 'trina.png', 'DMEGC Solar logo.jpg', 'solis.png', 'solplanet.png', 'hanersun-logo.png', 'x.png']
       .map(function (f) { const m = A.marcaDoArquivo(todas, f); return m ? m.nome : '—'; }).join('|'), 'Huawei|Sungrow|JA Solar|Trina Solar|DMEGC|Solis|Solplanet|Hanersun|—');
     igual('anúncios: nome da marca nova pelo arquivo', [A.nomeDoArquivo('hanersun-logo.png'), A.nomeDoArquivo('canadian_solar.PNG')].join('|'), 'Hanersun|Canadian Solar');
+    const tRef = A.tarifaReferencia(ctx);
+    const gcon = A.estado({ modelo: 'geracao', kits: [{ nome: 'Kit 6 kWp', geracao: 750, conta: A.contaPelaGeracao(750, tRef) }] });
+    const Tc = A.textos(gcon);
+    ok('anúncios: conta de luz pela geração × tarifa (arredondada a R$ 50) e na arte do kWh/mês', tRef > 0.5 && tRef < 2 && A.contaPelaGeracao(750, 0.98) === '750' && A.contaPelaGeracao(0, 0.98) === '' &&
+      A.contaPelaGeracao(310, 1.06) === '350' && Tc.contaKit === String(Math.round(750 * tRef / 50) * 50).replace(/\B(?=(\d{3})+(?!\d))/g, '.') && Tc.destaque === '' &&
+      A.textos(Object.assign({}, gcon, { destaque: 'Economia garantida' })).destaque === 'Economia garantida' && A.textos(Object.assign({}, gcon, { mostrarConta: false })).contaKit === '' &&
+      A.textos(Object.assign({}, gcon, { mostrarConta: false })).destaque === 'O próximo passo para a sua energia.' && /💡 Para conta de luz de até R\$ [\d.]+\/mês\./.test(A.texto(gcon)), [tRef, Tc.contaKit, A.texto(gcon)]);
     ok('anúncios: ícones dos serviços pelo nome', ['Projeto', 'Instalação', 'Homologação', 'Garantia de 25 anos', 'Monitoramento'].map(A.iconeDoServico).join() === 'doc,engrenagem,escudo,escudo,ok');
     ok('anúncios: 9 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 9 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
       A.estado({ modelo: 'destaque', inclusos: 'A\nB' }).itens === 'A\nB' && A.estado({ modelo: 'xyz' }).modelo === 'obra');

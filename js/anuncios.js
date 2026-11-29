@@ -97,10 +97,10 @@ window.App = window.App || {};
 
   /* ------------------------------------------------------------ dados */
 
-  A.novoKit = function () { return { kitId: '', nome: '', kwp: '', modulos: '', inversor: '', geracao: '', conta: '', preco: '', destaque: false }; };
+  A.novoKit = function () { return { kitId: '', nome: '', kwp: '', modulos: '', inversor: '', geracao: '', conta: '', contaManual: false, preco: '', destaque: false }; };
   A.padrao = function (empresa) {
     return { modelo: 'obra', formato: 'feed', kits: [A.novoKit()], titulo: '', subtitulo: '', destaque: '', itens: '', chamada: '', nota: '',
-      whatsapp: (empresa && empresa.telefone) || '', whatsapp2: '', local: '', mostrarPreco: true, precoRotulo: '', mostrarEquip: true,
+      whatsapp: (empresa && empresa.telefone) || '', whatsapp2: '', local: '', mostrarPreco: true, precoRotulo: '', mostrarEquip: true, mostrarConta: true,
       marcasSlide: false, marcasPos: 'fim', marcasTitulo: '', marcasFrase: '', marcas: marcasPadrao(),
       codigo: '', campanhaCanal: 'instagram', linkNoTexto: false, validade: '', cidade: (empresa && empresa.cidade) || '', uf: (empresa && empresa.uf) || '',
       economia: '', kwpObra: '', conta: '650',
@@ -140,7 +140,7 @@ window.App = window.App || {};
    */
   A.dadosDoKit = function (kit, ctx) {
     const Cc = App.Calc, K = App.Kit, eqs = ctx.equipamentos || [];
-    const out = { kitId: kit.id, nome: '', kwp: '', modulos: '', inversor: '', geracao: '', conta: '', preco: '' };
+    const out = { kitId: kit.id, nome: '', kwp: '', modulos: '', inversor: '', geracao: '', conta: '', contaManual: false, preco: '' };
     const porId = function (id) { return eqs.find(function (e) { return e.id === id; }) || null; };
     const item = function (tipos) {
       return (kit.itens || []).find(function (it) { const e = porId(it.equipamentoId); return tipos.indexOf(e ? e.tipo : it.tipo) >= 0 && n(it.qtd) > 0; }) || null;
@@ -169,6 +169,21 @@ window.App = window.App || {};
     out.nome = 'Kit ' + (kwp > 0 ? kwpTxt(kwp) + ' kWp' : (kit.nome || ''));
     return out;
   };
+
+  /** Tarifa de referência (R$/kWh, com os tributos) da localidade da cidade (ou a primeira cadastrada), pelo cálculo da proposta. */
+  A.tarifaReferencia = function (ctx, cidade, uf) {
+    const Cc = App.Calc;
+    if (!Cc || !ctx) return 0;
+    try {
+      const p = Cc.novaProposta(ctx), sl = function (x) { return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); };
+      const loc = cidade ? (ctx.localidades || []).find(function (l) { return sl(l.cidade) === sl(cidade) && (!uf || !l.uf || l.uf === uf); }) : null;
+      if (loc) { p.localidadeId = loc.id; if (loc.concessionariaId) p.concessionariaId = loc.concessionariaId; }
+      const r = Cc.calcular(Object.assign({}, p, { consumoMedio: 500 }), ctx);
+      return r.tarifa > 0 ? r.tarifa : 0;
+    } catch (e) { return 0; }
+  };
+  /** Conta de luz que o kit atende: geração × tarifa, arredondada a R$ 50 (a mesma conta do cadastro de kits). */
+  A.contaPelaGeracao = function (geracao, tarifa) { return n(geracao) > 0 && tarifa > 0 ? String(arred(n(geracao) * tarifa, 50)) : ''; };
 
   /** Dados de um projeto realizado para o modelo "obra entregue": cidade, potência e economia por mês. */
   A.dadosDoProjeto = function (pj) {
@@ -262,12 +277,15 @@ window.App = window.App || {};
     // equipamentos do kit (módulos, inversor e bateria): selos no kit em kWh/mês e a composição no quadro do híbrido
     const equip = st.mostrarEquip !== false && (m.tpl === 'geracao' || m.v === 'hibrido') ? [k.modulos, k.inversor, k.bateria].map(function (x) { return String(x || '').trim(); }).filter(Boolean) : [];
     if (preco && !String(st.nota || '').trim()) nota = P.notaPreco;
+    // a conta de luz que o kit atende ("Para conta de luz de até R$ 750/mês"): no lugar da frase do modelo (a frase própria continua)
+    const contaKit = m.tpl === 'geracao' && st.mostrarConta !== false && n(k.conta) > 0 ? A.reais(k.conta) : '';
+    if (contaKit && !String(st.destaque || '').trim()) destaque = '';
     if (m.v === 'obra' && !String(st.nota || '').trim() && !(n(st.kwpObra) > 0)) nota = '*A economia varia conforme o consumo e o telhado.';
     return {
       titulo: t('titulo'), subtitulo: t('subtitulo'), destaque: destaque,
       destaque2: m.v === 'destaque' && n(k.preco) > 0 ? troca(P.destaque2) : (m.v === 'hibrido' && equip.length ? equip.map(function (x) { return x.replace(/ /g, '\u00a0'); }).join(' · ') : ''), equip: equip,
       itens: itens, chamada: t('chamada'), nota: nota, validade: st.validade ? 'Condição válida até ' + U.dataBR(st.validade) : '',
-      preco: preco, precoRotulo: preco ? t('precoRotulo') : '',
+      preco: preco, precoRotulo: preco ? t('precoRotulo') : '', contaKit: contaKit,
       whatsapp: String(st.whatsapp || '').trim(), whatsapp2: m.tpl === 'geracao' ? String(st.whatsapp2 || '').trim() : '', conta: dados.conta,
       numero: dados.geracao, local: m.tpl === 'geracao' ? local : '', kit: k
     };
@@ -292,9 +310,10 @@ window.App = window.App || {};
       kk.forEach(function (x, j) {
         const Tj = A.textos(st, j), nome = nomeKit(x);
         const pr = Tj.preco ? 'R$ ' + Tj.preco + (Tj.precoRotulo ? ' ' + Tj.precoRotulo : '') : '';
-        if (varios) { if (Tj.numero || pr) L.push('🔹 ' + [Tj.numero ? Tj.numero + ' kWh/mês' : '', [nome, Tj.equip.length ? '(' + Tj.equip.join(' + ') + ')' : ''].filter(Boolean).join(' '), pr].filter(Boolean).join(' — ')); }
+        if (varios) { if (Tj.numero || pr) L.push('🔹 ' + [Tj.numero ? Tj.numero + ' kWh/mês' : '', [nome, Tj.equip.length ? '(' + Tj.equip.join(' + ') + ')' : ''].filter(Boolean).join(' '), pr, Tj.contaKit ? 'conta de até R$ ' + Tj.contaKit : ''].filter(Boolean).join(' — ')); }
         else {
           if (Tj.numero) L.push('⚡ ' + limpo(T.subtitulo) + ': ' + Tj.numero + ' kWh/mês' + (nome ? ' (' + nome + ')' : '') + '.');
+          if (Tj.contaKit) L.push('💡 Para conta de luz de até R$ ' + Tj.contaKit + '/mês.');
           if (Tj.equip.length) L.push('🔧 ' + Tj.equip.join(' + ') + '.');
           if (pr) L.push('💰 ' + pr + '.');
         }
@@ -1195,12 +1214,18 @@ window.App = window.App || {};
     // bloco de cima: título, filete azul, linha de cima, número, kWh/mês e a frase
     const tit = T.titulo.replace(/\*/g, ''), num = T.numero || '—';
     // com o preço e os equipamentos, título e número um pouco menores para a foto continuar grande
-    const kp = (T.preco ? 0.93 : 1) * (T.equip && T.equip.length ? 0.94 : 1);
+    const kp = (T.preco ? 0.93 : 1) * (T.equip && T.equip.length ? 0.94 : 1) * (T.contaKit && T.destaque ? 0.95 : 1);
     const tTit = caberLinha(g, tit, W - 120, 137 * k * kp, 800), tSub = T.subtitulo ? caberLinha(g, T.subtitulo, W - 140, 40 * k, 600) : 0;
     const tNum = caberLinha(g, num, W - 160, 210 * k * kp, 800), tUni = 66 * k, tFra = T.destaque ? caberLinha(g, T.destaque, W - 110, 36 * k, 600) : 0;
     const bTit = hH + (stories ? 70 : 38) * k + 0.72 * tTit, yFilete = bTit + 22 * k;
     const bSub = tSub ? yFilete + 21 * k + 0.72 * tSub : yFilete + 7 * k;
-    const bNum = bSub + 24 * k + 0.72 * tNum, bUni = bNum + 4 * k + 0.72 * tUni, bFra = tFra ? bUni + 14 * k + 0.72 * tFra : bUni;
+    // a conta de luz que o kit atende, em destaque, logo abaixo do kWh/mês
+    const partesConta = T.contaKit ? [{ t: 'Para conta de luz de até ', p: 600, c: branco }, { t: 'R$\u00a0' + T.contaKit, p: 800, c: G.laranja1 }, { t: '/mês', p: 600, c: branco }] : [];
+    let tCon = T.contaKit ? 38 * k : 0;
+    const largConta = function () { return partesConta.reduce(function (a, q) { g.font = fonte(q.p, tCon); return a + g.measureText(q.t).width; }, 0); };
+    while (tCon && largConta() > W - 100 && tCon > 18) tCon -= 1;
+    const bNum = bSub + 24 * k + 0.72 * tNum, bUni = bNum + 4 * k + 0.72 * tUni, bCon = tCon ? bUni + 16 * k + 0.72 * tCon : bUni;
+    const bFra = tFra ? bCon + 14 * k + 0.72 * tFra : bCon;
     // equipamentos do kit (módulos, inversor e bateria) em selos logo abaixo da frase
     const hEq = T.equip && T.equip.length ? 58 * k : 0, yEq = bFra + 18 * k;
     const bandaTopo = (hEq ? yEq + hEq : bFra) + 12 * k;
@@ -1249,6 +1274,12 @@ window.App = window.App || {};
     g.save(); sombra('rgba(0,0,0,.55)', 14, 3); g.fillStyle = branco;
     g.font = fonte(800, tUni); g.fillText('kWh/mês', cx, bUni);
     if (tFra) { g.font = fonte(600, tFra); g.fillText(T.destaque, cx, bFra); }
+    if (tCon) {
+      let xc = cx - largConta() / 2;
+      g.textAlign = 'left';
+      partesConta.forEach(function (q) { g.font = fonte(q.p, tCon); g.fillStyle = q.c; g.fillText(q.t, xc, bCon); xc += g.measureText(q.t).width; });
+      g.textAlign = 'center';
+    }
     g.restore();
     if (hEq) selosEquip(g, W, T.equip, yEq, hEq, k);
 
