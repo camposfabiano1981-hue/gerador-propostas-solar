@@ -79,7 +79,8 @@ window.App = window.App || {};
       slide = Math.max(0, Math.min(slide, total - 1));
       A.desenhar(cv, st, rec, slide);
       navegar(total);
-      texto.value = A.texto(st);
+      const lk = linkAnuncio();
+      texto.value = A.texto(st) + (st.linkNoTexto && lk ? '\n\n👉 Chame no WhatsApp: ' + lk : '');
       const m = A.modelo(st.modelo), ks = A.kitsDoAnuncio(st), falta = [];
       if (m.kits && !ks.length) falta.push('escolha um kit do cadastro ou digite os dados');
       if (st.modelo === 'tabela' && ks.length < 2) falta.push('a tabela pede 2 ou 3 kits');
@@ -238,7 +239,51 @@ window.App = window.App || {};
         mostrar ? UI.grade([{ k: 'marcasTitulo', label: 'Título da arte das marcas', placeholder: vaz.titulo, cls: 'span2' }, { k: 'marcasFrase', label: 'Frase', placeholder: vaz.subtitulo, cls: 'span2' }], st, function () { mudou(false); }, 2) : null,
         mostrar ? h('div.marcas-grupos', grupo('inversores', 'Inversores'), grupo('modulos', 'Módulos (placas)')) : null);
     }
+    // link do WhatsApp com o código do anúncio: o lead chega com a origem (Leads › Campanhas e o relatório por anúncio)
+    const campanhaAnuncio = function () {
+      const LD = App.Leads;
+      return { codigo: LD.codigo(st.codigo) || A.codigoSugerido(st), nome: A.nomeCampanha(st), canal: st.campanhaCanal || 'instagram' };
+    };
+    const zapAnuncio = function () { return String(st.whatsapp || '').trim() || (ctx.empresa && (ctx.empresa.whatsapp || ctx.empresa.telefone)) || ''; };
+    function linkAnuncio() { return App.Leads ? App.Leads.linkCampanha(campanhaAnuncio(), zapAnuncio()) : ''; }
+    function cartaoLink() {
+      const LD = App.Leads;
+      if (!LD) return null;
+      const saida = h('div.campanha-previa');
+      const pintar = function () {
+        const c = campanhaAnuncio(), link = LD.linkCampanha(c, zapAnuncio());
+        saida.replaceChildren(h('small.ajuda', 'Mensagem que o cliente envia: '), h('em.msg-anuncio', LD.mensagemCampanha(c)),
+          link ? h('code.link-anuncio', link) : h('p.anuncio-aviso', '⚠ Informe o WhatsApp (nos textos da arte ou em Configurações › Empresa) para gerar o link.'));
+      };
+      const grade = UI.grade([
+        { k: 'codigo', label: 'Código do anúncio', placeholder: A.codigoSugerido(st), help: 'Em branco, vale o sugerido. Letras e números, sem espaço.' },
+        { k: 'campanhaCanal', label: 'Onde vai rodar', type: 'select', options: LD.ORIGENS.map(function (o) { return { v: o.id, t: o.t }; }) },
+        { k: 'linkNoTexto', label: 'Incluir o link no texto do anúncio (Facebook, WhatsApp, Google — no Instagram o link não abre na legenda)', type: 'checkbox', cls: 'span2' }
+      ], st, function (k) { if (k === 'codigo') st.codigo = LD.codigo(st.codigo); pintar(); mudou(false); }, 2);
+      pintar();
+      return h('div.card.anuncio-link', h('h3', '🔗 Link do WhatsApp com código'),
+        h('p.ajuda-sec', 'Quem toca no link manda uma mensagem com o código do anúncio: o lead chega com a origem e o relatório de Leads mostra qual anúncio vende. ',
+          'No anúncio "Clique para o WhatsApp" do Facebook/Instagram, use a mensagem abaixo como mensagem inicial; nos Stories, use o link na figurinha de link.'),
+        grade, saida,
+        h('div.barra-itens',
+          h('button.btn.pequeno.btn-copiar-link-anuncio', { type: 'button', onclick: function () {
+            const link = linkAnuncio();
+            if (!link) { UI.toast('Informe o WhatsApp para gerar o link.', 'erro'); return; }
+            if (App.copiarTexto) App.copiarTexto(link, 'Link do anúncio copiado.'); else UI.toast(link, 'info', 9000);
+          } }, '📋 Copiar o link'),
+          h('button.btn.pequeno.btn-salvar-campanha', { type: 'button', onclick: function () {
+            const c = campanhaAnuncio(), S2 = App.Store;
+            if (S2.list('campanhas').some(function (x) { return LD.codigo(x.codigo) === c.codigo; })) { UI.toast('A campanha ' + c.codigo + ' já está em Leads › Campanhas (lá você informa o valor investido).', 'info', 6000); return; }
+            S2.save('campanhas', LD.novaCampanha(c));
+            UI.toast('Campanha ' + c.codigo + ' criada em Leads › Campanhas: informe lá o valor investido.', 'ok', 6000);
+          } }, '📈 Salvar como campanha')));
+    }
     function montar() {
+      montarForm();
+      const cl = cartaoLink();
+      if (cl) form.appendChild(cl);
+    }
+    function montarForm() {
       form.replaceChildren();
       const m = A.modelo(st.modelo);
       if (m.tpl === 'marcas') {

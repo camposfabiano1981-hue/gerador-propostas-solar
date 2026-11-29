@@ -80,7 +80,8 @@ window.App = window.App || {};
   A.padrao = function (empresa) {
     return { modelo: 'obra', formato: 'feed', kits: [A.novoKit()], titulo: '', subtitulo: '', destaque: '', itens: '', chamada: '', nota: '',
       whatsapp: (empresa && empresa.telefone) || '', whatsapp2: '', local: '', mostrarPreco: true, precoRotulo: '',
-      marcasSlide: false, marcasPos: 'fim', marcasTitulo: '', marcasFrase: '', marcas: marcasPadrao(), validade: '', cidade: (empresa && empresa.cidade) || '', uf: (empresa && empresa.uf) || '',
+      marcasSlide: false, marcasPos: 'fim', marcasTitulo: '', marcasFrase: '', marcas: marcasPadrao(),
+      codigo: '', campanhaCanal: 'instagram', linkNoTexto: false, validade: '', cidade: (empresa && empresa.cidade) || '', uf: (empresa && empresa.uf) || '',
       economia: '', kwpObra: '', conta: '650',
       projetoId: '', fotoN: 1, fotoId: '' };
   };
@@ -1215,6 +1216,22 @@ window.App = window.App || {};
     if (sl.marcas) base = 'Marcas';
     const num = total > 1 ? String((i || 0) + 1).padStart(2, '0') + ' - ' : '';
     return limparNome('Anuncio - ' + num + base + ' - ' + (st.formato === 'stories' ? 'stories' : 'feed') + '.png');
+  };
+  /** Código sugerido para o anúncio (o cliente manda no WhatsApp e o lead chega com a origem): KIT700, KIT496, OBRA, MARCAS… */
+  A.codigoSugerido = function (st) {
+    const m = A.modelo(st.modelo), ks = A.kitsDoAnuncio(st), k = ks[0];
+    const dig = function (v) { return String(v || '').replace(/\D/g, ''); };
+    if (m.v === 'geracao') return ks.length > 1 ? 'KITSKWH' : 'KIT' + (dig(k && Math.round(n(k.geracao))) || 'SOLAR');
+    if (m.v === 'destaque') return ks.length > 1 ? 'KITS' : 'KIT' + (dig(k && k.kwp) || 'SOLAR');
+    return { obra: 'OBRA', tabela: 'TABELA', hibrido: 'HIBRIDO', financiamento: 'FINANC', comercio: 'COMERCIO', fazenda: 'FAZENDA', marcas: 'MARCAS' }[m.v] || 'ANUNCIO';
+  };
+  /** Nome curto do anúncio para a mensagem do cliente e a campanha ("Kit solar 700 kWh", "Obra entregue", "Marcas que trabalhamos"). */
+  A.nomeCampanha = function (st) {
+    const m = A.modelo(st.modelo), ks = A.kitsDoAnuncio(st), k = ks[0];
+    if (m.v === 'geracao') return 'Kit solar' + (ks.length === 1 && n(k.geracao) > 0 ? ' ' + A.reais(k.geracao) + ' kWh' : '');
+    if (m.v === 'destaque') return ks.length === 1 && n(k.kwp) > 0 ? 'Kit solar ' + kwpTxt(k.kwp) + ' kWp' : 'Kits solares';
+    return { obra: 'Obra entregue', tabela: 'Tabela de kits solares', hibrido: 'Kit híbrido com bateria', financiamento: 'Financiamento solar', comercio: 'Energia solar para o comércio',
+      fazenda: 'Energia solar na fazenda', marcas: 'Marcas que trabalhamos' }[m.v] || 'Energia solar';
   };
   /** Nome do pacote do carrossel: "Anuncio - Carrossel Kit solar - feed.zip". */
   A.nomeCarrossel = function (st) {

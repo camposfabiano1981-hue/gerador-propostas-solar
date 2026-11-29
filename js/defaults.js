@@ -361,6 +361,10 @@ window.App = window.App || {};
     envioProposta: 'Olá, {cliente}! 👋\n\nSegue a sua proposta de energia solar nº {numero}, válida até {validade}.\n\n📄 Abra pelo link: {link}\n\nQualquer dúvida, é só responder esta mensagem.\n{empresa}',
     envioAvulsa: 'Olá, {cliente}! 👋\n\nSegue a proposta de serviços nº {numero}, válida até {validade}.\n\n📄 Abra pelo link: {link}\n\nQualquer dúvida, é só responder esta mensagem.\n{empresa}',
     envioOS: 'Olá, {cliente}! 👋\n\nSegue a ordem de serviço nº {numero} ({tipo}{situacao}).\n\n📄 Abra pelo link: {link}\n\nQualquer dúvida, é só responder esta mensagem.\n{empresa}',
+    // leads (botão 📲 da ficha do lead): {cliente} (primeiro nome) {empresa} {vendedor} {conta} {kwp} {economia} {preco} {visita}
+    leadContato: 'Olá, {cliente}! 👋 Aqui é {vendedor}, da {empresa}. Recebi o seu contato sobre energia solar.\n\nPara eu simular a sua economia, pode me mandar uma foto da sua última conta de luz? ☀️',
+    leadRetorno: 'Olá, {cliente}! Tudo bem? Aqui é {vendedor}, da {empresa}.\n\nPassando para saber se ficou alguma dúvida sobre a energia solar. Para uma conta como a sua, um sistema de {kwp} kWp pode economizar cerca de R$ {economia} por mês.\n\nPosso agendar uma visita técnica sem custo?',
+    leadVisita: 'Olá, {cliente}! 👋 Confirmando a visita técnica da {empresa} no dia {visita}.\n\nSe precisar mudar o horário, é só responder esta mensagem.',
     termoInstalacao: 'Declaro que recebi da {empresaCurta} o sistema de energia solar descrito neste relatório, instalado e em funcionamento, e que fui orientado(a) sobre o uso, o acompanhamento da geração pelo aplicativo e os cuidados de manutenção.',
     passoNaProposta: false, // linha do tempo fora da proposta por enquanto (liga em Configurações › Textos padrão)
     passoIntro: 'Da aprovação da proposta ao sistema gerando energia: veja como conduzimos cada etapa e os prazos estimados.',

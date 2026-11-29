@@ -3070,9 +3070,85 @@
       A.textosMarcas(so).grupos[0].itens.length === 1 && A.textosMarcas(so).grupos[0].itens[0].fotoId === 'foto-1' && /⚡ Inversores: Marca A\./.test(tso) && !/Módulos/.test(tso) &&
       /Solicite seu orçamento pelo WhatsApp \(67\) 3231-0000/.test(tso) && /logotipos pertencem aos respectivos fabricantes/.test(tso), tso);
     ok('anúncios: configuração antiga ganha as marcas do padrão', A.estado({ modelo: 'geracao' }).marcas.modulos.length === 6 && A.estado({ marcas: { inversores: [{ nome: 'X' }] } }).marcas.modulos.length === 0);
+    igual('anúncios: código e nome do anúncio para o link do WhatsApp', [A.codigoSugerido(Object.assign({}, ger, { kits: [ger.kits[1]] })), A.nomeCampanha(Object.assign({}, ger, { kits: [ger.kits[1]] })), A.codigoSugerido(ger), A.nomeCampanha(ger),
+      A.codigoSugerido(kit), A.nomeCampanha(kit), A.codigoSugerido(obra), A.nomeCampanha(A.estado({ modelo: 'marcas' }))].join(' | '),
+      'KIT700 | Kit solar 700 kWh | KITSKWH | Kit solar | KIT496 | Kit solar 4,96 kWp | OBRA | Marcas que trabalhamos');
     ok('anúncios: ícones dos serviços pelo nome', ['Projeto', 'Instalação', 'Homologação', 'Garantia de 25 anos', 'Monitoramento'].map(A.iconeDoServico).join() === 'doc,engrenagem,escudo,escudo,ok');
     ok('anúncios: 9 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 9 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
       A.estado({ modelo: 'destaque', inclusos: 'A\nB' }).itens === 'A\nB' && A.estado({ modelo: 'xyz' }).modelo === 'obra');
+  })();
+
+  // ---------------------------------------------------------------- leads (vendas)
+  (function () {
+    const L = App.Leads;
+    igual('leads: WhatsApp normalizado e formatado', [L.fone('(67) 99999-0000'), L.fone('+55 67 3231-0000'), L.fone('p:+5567988881234'), L.fone('123'), L.formatarFone('67999990000'), L.formatarFone('556732310000')].join('|'),
+      '5567999990000|556732310000|5567988881234||(67) 99999-0000|(67) 3231-0000');
+    igual('leads: código do anúncio na mensagem do cliente', [L.codigoDe('Olá! Vi o anúncio "Kit" (código KIT700) e quero'), L.codigoDe('cód. kit-496'), L.codigoDe('[OBRA] oi'), L.codigoDe('#marcas'), L.codigoDe('oi, quanto custa?')].join('|'),
+      'KIT700|KIT-496|OBRA|MARCAS|');
+    const camps = [{ codigo: 'KIT700', canal: 'instagram', nome: 'Kit 700' }];
+    const r1 = L.receber([], { nome: 'Cliente Teste', whatsapp: '(67) 98888-1234', conta: 'R$ 450,00', mensagem: 'Olá! Vi o anúncio (código KIT700)' }, { campanhas: camps, por: 'Ana', agora: '2026-11-20T10:00:00.000Z' });
+    ok('leads: lead novo com a origem e o código pela mensagem', r1.novo && r1.lead.fone === '5567988881234' && r1.lead.whatsapp === '(67) 98888-1234' && r1.lead.campanha === 'KIT700' &&
+      r1.lead.origem === 'instagram' && r1.lead.conta === '450' && r1.lead.etapa === 'novo' && r1.lead.historico.length === 1 && /anúncio KIT700/.test(r1.lead.historico[0].texto), r1.lead);
+    const r2 = L.receber([r1.lead], { whatsapp: '67988881234', cidade: 'Corumbá', nome: 'Outro Nome', mensagem: 'oi de novo', robo: { resumo: 'Quer 700 kWh', precisaHumano: true } }, { canal: 'robo', agora: '2026-11-21T10:00:00.000Z' });
+    ok('leads: o mesmo WhatsApp em aberto não duplica (completa o vazio, mantém o nome e anota)', !r2.novo && r2.lead.id === r1.lead.id && r2.lead.cidade === 'Corumbá' && r2.lead.nome === 'Cliente Teste' &&
+      r2.lead.historico.length === 2 && r2.lead.historico[1].tipo === 'robo' && /robô do WhatsApp/.test(r2.lead.historico[1].texto) && r2.lead.robo.precisaHumano === true, r2.lead);
+    ok('leads: lead fechado com o mesmo WhatsApp vira lead novo; robô sem origem = WhatsApp', L.receber([L.novo({ id: 'x', fone: '5567988881234', etapa: 'perdido' })], { whatsapp: '67988881234' }).novo === true &&
+      L.receber([], { whatsapp: '67977775678' }, { canal: 'robo' }).lead.origem === 'whatsapp' && L.receber([], { whatsapp: '67977775678' }, { canal: 'robo' }).lead.nome === 'Contato (67) 97777-5678');
+    const lp = L.novo({ id: 'a', nome: 'A', etapa: 'contato', proximoContato: '2026-12-01' });
+    L.mudarEtapa(lp, 'perdido', { motivo: 'Preço', por: 'Ana' });
+    ok('leads: perdido com o motivo, sem próximo contato e no histórico', lp.etapa === 'perdido' && lp.motivoPerda === 'Preço' && lp.proximoContato === '' && /Perdido \(Preço\)/.test(lp.historico[0].texto));
+    const ac = L.acompanhar([
+      L.novo({ id: 'r', etapa: 'contato', robo: { precisaHumano: true }, criadoEm: '2026-11-29' }),
+      L.novo({ id: 'b', etapa: 'contato', proximoContato: '2026-11-27', criadoEm: '2026-11-01' }),
+      L.novo({ id: 'c', etapa: 'visita', proximoContato: '2026-11-29', criadoEm: '2026-11-01' }),
+      L.novo({ id: 'd', etapa: 'novo', criadoEm: '2026-11-25T08:00:00Z' }),
+      L.novo({ id: 'e', etapa: 'novo', criadoEm: '2026-11-29T08:00:00Z' }),
+      L.novo({ id: 'f', etapa: 'contato', criadoEm: '2026-11-01', atualizadoEm: '2026-11-10T00:00:00Z' }),
+      L.novo({ id: 'g', etapa: 'ganho', proximoContato: '2026-11-01' })
+    ], '2026-11-29');
+    igual('leads: o que acompanhar hoje (ordem e motivos)', ac.map(function (x) { return x.lead.id + ':' + x.motivo; }).join(' | '),
+      'r:🤖 Pediu um atendente | b:⚠ Retorno atrasado 2 dias | d:⚠ Novo, sem resposta há 4 dias | c:📞 Retornar hoje | e:✨ Novo: responda logo | f:💤 Parado há 19 dias');
+    const ld = L.novo({ id: 'p1', nome: 'P', etapa: 'contato' });
+    L.ligarProposta(ld, { id: 'prop1', numero: '2026-001', clienteId: 'cli1' }, 'Ana');
+    const sinc = L.sincronizar([ld, L.novo({ id: 'p2', propostaId: 'prop2', etapa: 'proposta' }), L.novo({ id: 'p3', propostaId: 'prop3', etapa: 'contato' })],
+      [{ id: 'prop1', status: 'aprovada', numero: '2026-001' }, { id: 'prop2', status: 'recusada' }, { id: 'prop3', status: 'rascunho' }]);
+    ok('leads: proposta ligada leva à etapa Proposta; aprovada → ganho, recusada → perdido, rascunho não muda', ld.propostaId === 'prop1' && ld.clienteId === 'cli1' && ld.etapa === 'proposta' &&
+      sinc.length === 2 && sinc[0].etapa === 'ganho' && sinc[1].etapa === 'perdido' && sinc[1].motivoPerda === 'Proposta recusada', sinc);
+    const cli = L.paraCliente(L.novo({ nome: 'Fulano', whatsapp: '(67) 98888-1234', cidade: 'Corumbá', uf: 'MS', origem: 'instagram', campanha: 'KIT700' }));
+    ok('leads: cliente pelo lead e cliente já cadastrado pelo WhatsApp', cli.nome === 'Fulano' && cli.telefone === '(67) 98888-1234' && /Instagram · anúncio KIT700/.test(cli.observacoes) &&
+      L.clienteDoLead(L.novo({ fone: '5567988881234' }), [{ id: 'c9', telefone: '67 98888-1234' }]).id === 'c9');
+    // planilha da Meta: UTF-16 com tabulação
+    const csv = 'id\tcreated_time\tad_name\tcampaign_name\tplatform\tqual_o_valor_médio_da_sua_conta_de_luz?\ttem_telhado_próprio?\tfull_name\tphone_number\tcity\n' +
+      'l:1\t2026-11-20T10:00:00-0400\tKit 700 nov\tSolar\tig\tR$ 450\tsim\tMaria Teste\tp:+5567988881234\tCorumbá\n' +
+      'l:2\t2026-11-21T11:00:00-0400\tKit 700 nov\tSolar\tfb\tacima_de_r$_800\tnão\tJoão Teste\tp:+5567977775678\tLadário\n';
+    const buf = new Uint8Array(2 + csv.length * 2);
+    buf[0] = 0xFF; buf[1] = 0xFE;
+    for (let i = 0; i < csv.length; i++) { const c = csv.charCodeAt(i); buf[2 + 2 * i] = c & 255; buf[3 + 2 * i] = c >> 8; }
+    const linhas = L.lerCSV(L.lerArquivo(buf.buffer));
+    ok('leads: planilha do Facebook/Instagram (UTF-16, tabulação, perguntas na observação)', linhas.length === 2 && linhas[0].nome === 'Maria Teste' && linhas[0].whatsapp === '+5567988881234' &&
+      linhas[0].origem === 'instagram' && linhas[0].campanha === 'KIT700NOV' && linhas[0].conta === 'R$ 450' && linhas[0].obs === 'tem telhado próprio: sim' && linhas[1].origem === 'facebook' &&
+      linhas[1].cidade === 'Ladário' && /^2026-11-20T14:00/.test(linhas[0].criadoEm) && L.receber([], linhas[1], { canal: 'planilha' }).lead.conta === '800', linhas);
+    ok('leads: planilha simples com ponto e vírgula', L.lerCSV('Nome;Telefone;Cidade\n"Ana, a vizinha";(67) 99999-0000;Corumbá\n')[0].nome === 'Ana, a vizinha');
+    const R = L.relatorio([
+      L.novo({ id: '1', origem: 'instagram', campanha: 'KIT700', etapa: 'ganho', propostaId: 'v1', criadoEm: '2026-11-02T10:00:00Z', etapaEm: '2026-11-12' }),
+      L.novo({ id: '2', origem: 'instagram', campanha: 'KIT700', etapa: 'perdido', motivoPerda: 'Preço', criadoEm: '2026-11-03T10:00:00Z' }),
+      L.novo({ id: '3', origem: 'indicacao', etapa: 'contato', criadoEm: '2026-11-04T10:00:00Z' }),
+      L.novo({ id: '4', origem: 'instagram', campanha: 'KIT700', etapa: 'novo', criadoEm: '2026-11-05T10:00:00Z' }),
+      L.novo({ id: '5', origem: 'facebook', etapa: 'novo', criadoEm: '2026-09-01T10:00:00Z' })
+    ], [{ codigo: 'KIT700', nome: 'Kit 700', canal: 'instagram', investido: 300, inicio: '2026-11-01' }], [{ id: 'v1', status: 'aprovada', resumo: { total: 20000 } }], { ini: '2026-11-01', fim: '2026-11-30' });
+    const ig = R.porOrigem.find(function (x) { return x.id === 'instagram'; }), k7 = R.porCampanha.find(function (x) { return x.codigo === 'KIT700'; });
+    ok('leads: relatório por origem e por anúncio (custo por lead, por venda, retorno, motivos e tempo até fechar)', R.total.leads === 4 && ig.leads === 3 && ig.ganhos === 1 && ig.vendido === 20000 &&
+      ig.investido === 300 && ig.custoLead === 100 && ig.custoVenda === 300 && Math.abs(ig.retorno - 66.667) < 0.01 && k7.leads === 3 && k7.rotulo === 'KIT700 — Kit 700' &&
+      R.motivos[0].motivo === 'Preço' && R.diasAteFechar === 10 && R.funil.find(function (f) { return f.id === 'novo'; }).n === 1, R);
+    igual('leads: link do anúncio com o código', L.linkCampanha({ codigo: 'kit700', nome: 'Kit 700' }, '(67) 3231-0000'),
+      'https://wa.me/556732310000?text=' + encodeURIComponent('Olá! Vi o anúncio "Kit 700" (código KIT700) e quero um orçamento de energia solar.'));
+    const v = L.variaveis(L.novo({ nome: 'Maria Teste', conta: '450', visitaEm: '2026-12-02T14:30', estimativa: { kwp: 3.72, economia: 380, preco: 12500 } }));
+    ok('leads: variáveis das mensagens prontas', v.cliente === 'Maria' && v.conta === '450' && v.kwp === '3,72' && v.economia === '380' && v.preco === '12.500' && v.visita === '02/12 às 14h30', v);
+    const doc = L.documentoNuvem(L.novo({ id: 'lead-1', nome: 'X', atualizadoEm: '2026-11-29T10:00:00.000Z' }));
+    ok('leads: documento da nuvem no formato do app (o robô grava assim)', doc.partes === 0 && doc.excluido === false && doc.atualizadoEm === '2026-11-29T10:00:00.000Z' && JSON.parse(doc.json).nome === 'X');
+    const est = L.estimar(L.novo({ conta: '450', cidade: ctx.localidades[0].cidade, uf: ctx.localidades[0].uf }), ctx, []);
+    ok('leads: estimativa pela conta (consumo, potência, módulos e geração; sem kit, sem preço)', est && est.consumo > 200 && est.consumo < 500 && est.kwp > 1 && est.modulos > 0 && est.geracao > 0 && est.preco === 0, est);
+    ok('leads: coleções na sincronização e no backup', App.Store.COLECOES.indexOf('leads') >= 0 && App.Store.COLECOES.indexOf('campanhas') >= 0);
   })();
 
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };

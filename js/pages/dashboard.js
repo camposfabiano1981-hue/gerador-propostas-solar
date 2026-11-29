@@ -298,9 +298,14 @@
           h('td.num', tot.n + tot.r ? U.fmt(tot.n / (tot.n + tot.r) * 100, 0) + '%' : '—'))])))));
   }
 
-  /** Para acompanhar hoje: propostas vencendo ou paradas, ordens de serviço atrasadas/urgentes e obras com etapa atrasada. */
+  /** Para acompanhar hoje: leads para responder, propostas vencendo ou paradas, OS atrasadas/urgentes e obras com etapa atrasada. */
   function hojeLista(dados, irAba) {
     const I = App.Instalacao, O = App.Ordem, hoje = U.todayISO(), itens = [];
+    (dados.leads || []).slice(0, 3).forEach(function (x) {
+      const l = x.lead, cls = x.peso === 0 ? 'critico' : (x.peso === 1 ? 'alerta' : 'neutro');
+      itens.push(h('li', { onclick: function () { UI.ir('#/lead/' + l.id); } }, h('div', h('strong', 'Lead'), ' · ' + (l.nome || '—') + (l.canal === 'robo' ? ' 🤖' : ''), h('br'),
+        h('small', [l.cidade, App.Leads.rotulo(App.Leads.ETAPAS, l.etapa)].filter(Boolean).join(' · '))), h('span.bi-chip.' + cls, x.motivo)));
+    });
     dados.acompanhar.slice(0, 4).forEach(function (x) {
       const cls = x.peso === 0 ? 'critico' : (x.peso === 1 ? 'alerta' : 'neutro'), ic = x.peso === 0 ? '⚠ ' : (x.peso === 1 ? '⏳ ' : '💤 ');
       itens.push(h('li', { onclick: function () { UI.ir('#/proposta/' + x.p.id); } }, h('div', h('strong', x.p.numero), ' · ' + (x.p.clienteNome || '—'), h('br'), h('small', x.valor ? U.brl(x.valor) : '')), h('span.bi-chip.' + cls, ic + x.motivo)));
@@ -315,7 +320,7 @@
         h('span.bi-chip.alerta', '⏳ ' + (n === 1 ? '1 etapa atrasada' : n + ' etapas atrasadas'))));
     });
     return h('section.card.dash-card.bi-card',
-      h('div.dash-card-topo', h('div', h('h3', 'Para acompanhar hoje'), h('p.dash-sub', 'Propostas vencendo ou paradas, serviços atrasados e obras com etapa atrasada')),
+      h('div.dash-card-topo', h('div', h('h3', 'Para acompanhar hoje'), h('p.dash-sub', 'Leads para responder, propostas vencendo ou paradas, serviços atrasados e obras com etapa atrasada')),
         h('button.btn.pequeno', { type: 'button', onclick: function () { irAba('comercial'); } }, 'Ver todas')),
       itens.length ? h('ul.bi-alertas', itens) : h('p.dash-vazio', '✅ Nada pendente para hoje.'));
   }
@@ -507,6 +512,8 @@
       insts.forEach(function (x) { idsInst[x.id] = 1; });
       const ordens = S.list('ordens').filter(function (o) { return !filtrando || idsInst[o.instalacaoId]; });
       const d = App.Crm.indicadores({ propostas: props, instalacoes: insts, ordens: ordens, validadePadrao: emp.validadeDias, cidadeDe: cidadeDe }, periodo);
+      // leads que pedem ação hoje (o robô pediu atendente, retorno marcado, lead novo esperando resposta)
+      if (App.Leads) { App.sincronizarLeads(); d.leads = App.Leads.acompanhar(S.list('leads')); } else d.leads = [];
       const rotPeriodo = mesEscolhido ? App.Crm.rotuloMes(mesEscolhido) : String((App.Crm.PERIODOS.find(function (p) { return p.id === periodo; }) || {}).label || '').toLowerCase();
       area.textContent = '';
       const irAba = function (id) { aba = id; gravar(CHAVE_ABA, aba); desenhar(); window.scrollTo(0, 0); };

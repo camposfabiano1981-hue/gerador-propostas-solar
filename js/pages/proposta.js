@@ -54,6 +54,16 @@
       if (sessao && sessao.perfil !== 'tecnico' && App.Nuvem && App.Nuvem.configurada()) p.vendedor = { email: sessao.email, nome: sessao.nome };
       if (qs && qs.get('cliente')) p.clienteId = qs.get('cliente');
       if (qs && (qs.get('tipo') === 'hibrido' || qs.get('tipo') === 'offgrid')) p.tipoSistema = qs.get('tipo');
+      // proposta a partir de um lead (Leads › Gerar proposta): o vínculo com o lead, o consumo, a ligação e a cidade
+      const leadQs = qs && qs.get('lead') && App.Leads ? S.get('leads', qs.get('lead')) : null;
+      if (leadQs) {
+        const LD = App.Leads, cons = LD.num(leadQs.consumo) || LD.num(leadQs.estimativa && leadQs.estimativa.consumo);
+        p.leadId = leadQs.id;
+        if (cons > 0) { p.consumoModo = 'media'; p.consumoMedio = Math.round(cons); }
+        if (leadQs.ligacao) p.ligacao = leadQs.ligacao;
+        const locL = leadQs.cidade ? ctx.localidades.find(function (l) { return U.slug(l.cidade) === U.slug(leadQs.cidade) && (!leadQs.uf || l.uf === leadQs.uf); }) : null;
+        if (locL) { p.localidadeId = locL.id; if (locL.concessionariaId) p.concessionariaId = locL.concessionariaId; }
+      }
       if (p.tipoSistema === 'hibrido') p.cargas = U.clone(D.cargasExemplo);
       if (p.tipoSistema === 'offgrid') p.cargas = U.clone(D.cargasOffgridExemplo);
     }
@@ -1432,6 +1442,11 @@
       };
       try { S.save('propostas', p); } catch (e) { UI.toast(e.message, 'erro'); return false; }
       if (seq) S.reservarNumero(seq.dia, seq.seq, seq.chave);
+      // lead de onde a proposta saiu: fica ligado a ela (e passa para a etapa "Proposta")
+      if (p.leadId && App.Leads) {
+        const ld = S.get('leads', p.leadId);
+        if (ld && ld.propostaId !== p.id) { const sess = App.Acesso.sessao(); App.Leads.ligarProposta(ld, p, sess && sess.nome); S.save('leads', ld); }
+      }
       sujo = false;
       if (novo) UI.substituirHash('#/proposta/' + p.id);
       desenhar('ident');

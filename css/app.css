@@ -188,7 +188,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .campo > label { font-size: 13px; font-weight: 600; color: var(--texto-2); }
 .campo .obrig { color: var(--vermelho); }
-.campo input[type=text], .campo input[type=date], .campo input[type=email], .campo input[type=tel], .campo input[type=password], .campo input:not([type]),
+.campo input[type=text], .campo input[type=date], .campo input[type=datetime-local], .campo input[type=email], .campo input[type=tel], .campo input[type=password], .campo input:not([type]),
 .campo select, .campo textarea {
   width: 100%; min-height: 38px; padding: 7px 10px; border: 1px solid var(--borda-forte); border-radius: 8px; background: #fff;
 }
@@ -970,3 +970,50 @@ td.num.saida { color: var(--vermelho); }
 .marca-logo { max-width: 100%; max-height: 100%; object-fit: contain; }
 .marca-enviar input[type=file] { display: none; }
 @media (max-width: 900px) { .anuncios { grid-template-columns: 1fr; } .anuncios-lado { position: static; } }
+
+/* ---------- leads: quadro por etapa, cartões, ficha e relatório */
+.leads-filtro { margin-bottom: 12px; }
+.leads-quadro { display: grid; grid-template-columns: repeat(6, minmax(168px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 8px; align-items: start; }
+.lead-col { background: #F1F5F9; border-radius: 12px; padding: 8px; min-height: 160px; border: 2px solid transparent; display: grid; gap: 8px; align-content: start; }
+.lead-col, .lead-col > *, .lead-card > * { min-width: 0; }
+.lead-card small, .lead-card-topo a { overflow-wrap: anywhere; }
+.lead-col.alvo { border-color: var(--azul); background: #E8F0FE; }
+.lead-col header { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px; font-size: 13px; }
+.lead-col-n { background: #fff; border-radius: 999px; padding: 0 8px; font-size: 12px; font-weight: 700; color: var(--texto-2); }
+.lead-col.etapa-ganho header strong { color: #15803D; }
+.lead-col.etapa-perdido header strong { color: #B91C1C; }
+.lead-vazio { color: #94A3B8; text-align: center; margin: 8px 0; }
+.lead-card { background: #fff; border: 1px solid var(--borda, #E2E8F0); border-radius: 10px; padding: 9px 10px; display: grid; gap: 4px; cursor: grab; box-shadow: 0 1px 2px rgba(15, 23, 42, .06); }
+.lead-card:active { cursor: grabbing; }
+.lead-card small { color: var(--texto-2); font-size: 12px; }
+.lead-card .bi-chip { justify-self: start; font-size: 11.5px; white-space: normal; }
+.lead-card-topo { display: flex; justify-content: space-between; gap: 6px; }
+.lead-card-topo a { font-weight: 700; color: var(--texto, #0F172A); text-decoration: none; }
+.lead-card-topo a:hover { text-decoration: underline; }
+.lead-card-acoes { display: flex; gap: 6px; align-items: center; margin-top: 2px; }
+.lead-etapa-sel { flex: 1; min-width: 0; font-size: 12px; padding: 3px 4px; }
+.lead-robo { font-size: 15px; }
+.leads-tabela tbody tr:hover { background: #F8FAFC; }
+.lead-ficha { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; align-items: start; }
+.lead-ficha .lead-historico { grid-column: 1 / -1; }
+.lead-alerta { grid-column: 1 / -1; border: 2px solid #F59E0B; background: #FFFBEB; display: grid; gap: 8px; justify-items: start; }
+.lead-salvo { display: block; color: #15803D; margin: -6px 0 10px; min-height: 16px; }
+.lead-est { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
+.lead-est li { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--borda, #E2E8F0); padding-bottom: 4px; }
+.lead-est li span { color: var(--texto-2); }
+.lead-est li strong { text-align: right; }
+.lead-hist { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.lead-hist li { display: flex; gap: 10px; align-items: flex-start; }
+.lead-hist p { margin: 0; white-space: pre-wrap; }
+.lead-hist small { color: var(--texto-2); }
+.lead-hist-ic { width: 26px; text-align: center; font-size: 16px; }
+.campanha-previa { margin-top: 10px; display: grid; gap: 4px; }
+.campanha-previa code { word-break: break-all; font-size: 12px; }
+.leads-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.leads-funil { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.leads-funil li { display: grid; grid-template-columns: 140px 1fr 40px; gap: 8px; align-items: center; }
+.leads-funil b { display: block; height: 14px; background: #118DFF; border-radius: 4px; min-width: 2px; }
+.leads-funil strong { text-align: right; }
+.leads-motivos { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.leads-motivos li { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--borda, #E2E8F0); padding-bottom: 3px; }
+@media (max-width: 900px) { .leads-quadro { grid-template-columns: repeat(6, 78vw); scroll-snap-type: x mandatory; } .lead-col { scroll-snap-align: start; } }

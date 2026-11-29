@@ -393,6 +393,15 @@
         { k: 'envioOS', label: 'Ordem de serviço', type: 'textarea', rows: 6, cls: 'span2' }
       ], tx, marcar)));
 
+    cont.appendChild(h('div.card', h('h3', 'Leads: mensagens do WhatsApp'),
+      h('p.ajuda-sec', 'Mensagens do botão 📲 da ficha do lead (Leads). Marcadores: {cliente} (primeiro nome), {vendedor} (quem está atendendo), {empresa}, ',
+        '{conta} (valor da conta de luz), {kwp}, {economia} e {preco} (da estimativa do lead) e {visita} (data e hora da visita). Uma linha cujos marcadores ficarem vazios sai da mensagem.'),
+      UI.grade([
+        { k: 'leadContato', label: 'Primeiro contato', type: 'textarea', rows: 5, cls: 'span2' },
+        { k: 'leadRetorno', label: 'Retorno (lead parado)', type: 'textarea', rows: 6, cls: 'span2' },
+        { k: 'leadVisita', label: 'Confirmação da visita técnica', type: 'textarea', rows: 4, cls: 'span2' }
+      ], tx, marcar)));
+
     cont.appendChild(h('div.card', h('h3', 'Propostas avulsas (serviços complementares)'), UI.grade([
       { k: 'avulsaApresentacao', label: 'Apresentação', type: 'textarea', rows: 3, cls: 'span2' },
       { k: 'avulsaGarantia', label: 'Garantia padrão dos serviços', type: 'textarea', rows: 2, cls: 'span2' },
