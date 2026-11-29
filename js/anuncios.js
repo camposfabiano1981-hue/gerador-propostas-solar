@@ -2,8 +2,9 @@
  * Anúncios (Marketing): a arte para o Instagram/Facebook e o texto do anúncio, no padrão das artes da empresa — foto grande, faixa
  * azul por cima da foto com o título, quadro de destaque com borda dourada, itens com ✓, botão dourado e o rodapé branco com o
  * logotipo. Modelos: obra entregue, kit em destaque, tabela de kits, kit híbrido, financiamento, comércio com refrigeração e
- * fazenda (off-grid). A foto vem dos Projetos realizados ou é enviada na hora; sem foto, entra uma cena ilustrada no mesmo
- * enquadramento. Os kits do cadastro trazem potência, módulos, inversor, geração, a conta que cobrem e o preço pela fórmula da
+ * fazenda (off-grid), e o "kit solar em kWh/mês" (cabeçalho branco com o logotipo, a geração em laranja, os serviços com ícones e os
+ * dois WhatsApp). Kit em destaque, híbrido e geração viram carrossel: uma arte por kit. A foto vem dos Projetos realizados ou é
+ * enviada na hora; sem foto, entra uma cena ilustrada no mesmo enquadramento. Os kits do cadastro trazem potência, módulos, inversor, geração, a conta que cobrem e o preço pela fórmula da
  * proposta. Formatos: feed/anúncio 4:5 (1080 × 1350) e Stories/Reels 9:16 (1080 × 1920). Desenhado no navegador (canvas).
  */
 window.App = window.App || {};
@@ -16,13 +17,16 @@ window.App = window.App || {};
 
   A.MODELOS = [
     { v: 'obra', t: 'Obra entregue (foto da obra e a economia)', tpl: 'painel', cena: 'casa', kits: 0 },
-    { v: 'destaque', t: 'Kit em destaque (um kit, com o preço)', tpl: 'painel', cena: 'casa', kits: 1 },
+    { v: 'geracao', t: 'Kit solar — geração em kWh/mês (carrossel: uma arte por kit)', tpl: 'geracao', cena: 'kit', kits: 1, carrossel: true },
+    { v: 'destaque', t: 'Kit em destaque, com o preço (carrossel: uma arte por kit)', tpl: 'painel', cena: 'casa', kits: 1, carrossel: true },
     { v: 'tabela', t: 'Tabela de kits (2 ou 3, pela conta de luz)', tpl: 'tabela', kits: 3 },
-    { v: 'hibrido', t: 'Kit híbrido com bateria (falta de luz)', tpl: 'painel', cena: 'noite', kits: 1 },
+    { v: 'hibrido', t: 'Kit híbrido com bateria (falta de luz)', tpl: 'painel', cena: 'noite', kits: 1, carrossel: true },
     { v: 'financiamento', t: 'Financiamento (conta de hoje × parcela)', tpl: 'comparativo', kits: 0 },
     { v: 'comercio', t: 'Comércio com refrigeração', tpl: 'painel', cena: 'comercio', kits: 0 },
     { v: 'fazenda', t: 'Fazenda — off-grid e híbrido (sem diesel)', tpl: 'painel', cena: 'fazenda', kits: 0 }
   ];
+  /** Artes de um carrossel (o Instagram aceita até 20; 10 já é muito). */
+  A.MAX_CARROSSEL = 10;
   A.FORMATOS = [
     { v: 'feed', t: 'Feed e anúncio — 1080 × 1350 (4:5)', w: 1080, h: 1350 },
     { v: 'stories', t: 'Stories e Reels — 1080 × 1920 (9:16)', w: 1080, h: 1920 }
@@ -32,6 +36,8 @@ window.App = window.App || {};
   const NOTA = 'Valores de referência, sujeitos a vistoria técnica e à disponibilidade. Financiamento sujeito a análise de crédito.';
   // textos de cada modelo ({cidade}, {kwp}, {economia}, {preco}, {conta} vêm dos dados); em branco na tela = estes
   const PADROES = {
+    geracao: { titulo: 'KIT SOLAR', subtitulo: 'Geração média estimada', destaque: 'O próximo passo para a sua energia.', itens: 'Projeto\nInstalação\nHomologação',
+      local: '{regiao} e região', chamada: 'Solicite seu orçamento', nota: 'Geração sujeita ao dimensionamento, ao local e ao clima. Imagem ilustrativa.' },
     obra: { titulo: 'Mais uma obra entregue em {cidade}!', destaque: 'R$ {economia} a menos por mês na conta de luz*',
       itens: 'Projeto e homologação com a distribuidora\nInstalação com equipe técnica local\nGeração acompanhada pelo celular',
       chamada: 'Simule sua economia pelo WhatsApp', nota: '*Sistema de {kwp} kWp deste cliente. A economia varia conforme o consumo e o telhado.' },
@@ -53,14 +59,15 @@ window.App = window.App || {};
       chamada: 'Fale com nossa equipe técnica', nota: 'Dimensionamento conforme as cargas e o local.' }
   };
   A.PADROES = PADROES;
-  A.modelo = function (v) { return A.MODELOS.find(function (m) { return m.v === v; }) || A.MODELOS[1]; };
+  A.modelo = function (v) { return A.MODELOS.find(function (m) { return m.v === v; }) || A.MODELOS.find(function (m) { return m.v === 'destaque'; }); };
 
   /* ------------------------------------------------------------ dados */
 
   A.novoKit = function () { return { kitId: '', nome: '', kwp: '', modulos: '', inversor: '', geracao: '', conta: '', preco: '', destaque: false }; };
   A.padrao = function (empresa) {
     return { modelo: 'obra', formato: 'feed', kits: [A.novoKit()], titulo: '', subtitulo: '', destaque: '', itens: '', chamada: '', nota: '',
-      whatsapp: (empresa && empresa.telefone) || '', validade: '', cidade: (empresa && empresa.cidade) || '', economia: '', kwpObra: '', conta: '650',
+      whatsapp: (empresa && empresa.telefone) || '', whatsapp2: '', local: '', validade: '', cidade: (empresa && empresa.cidade) || '', uf: (empresa && empresa.uf) || '',
+      economia: '', kwpObra: '', conta: '650',
       projetoId: '', fotoN: 1, fotoId: '' };
   };
   /** Estado gravado (Configurações › anuncios) completado com os padrões (inclusive o gravado na versão anterior). */
@@ -120,20 +127,24 @@ window.App = window.App || {};
     return { projetoId: pj.id, cidade: String(pj.cidade || '').trim(), kwpObra: n(pj.potenciaKwp) > 0 ? kwpTxt(pj.potenciaKwp) : '', economia: n(pj.economiaMes) > 0 ? String(Math.round(n(pj.economiaMes))) : '' };
   };
 
-  /** Os kits que entram no anúncio (preenchidos), conforme o modelo: nenhum, 1 ou até 3. */
+  /** Os kits que entram no anúncio (preenchidos), conforme o modelo: nenhum, até 3 (tabela) ou um por arte do carrossel. */
   A.kitsDoAnuncio = function (st) {
     const m = A.modelo(st.modelo);
     if (!m.kits) return [];
-    const ks = (st.kits || []).filter(function (k) { return n(k.kwp) > 0 || String(k.nome || '').trim() || n(k.preco) > 0; });
-    return ks.slice(0, m.kits);
+    const ks = (st.kits || []).filter(function (k) { return n(k.kwp) > 0 || String(k.nome || '').trim() || n(k.preco) > 0 || n(k.geracao) > 0; });
+    return ks.slice(0, m.carrossel ? A.MAX_CARROSSEL : m.kits);
   };
+  /** Quantas artes o anúncio tem: uma por kit nos modelos de carrossel; senão, uma. */
+  A.slides = function (st) { return A.modelo(st.modelo).carrossel ? Math.max(1, A.kitsDoAnuncio(st).length) : 1; };
 
-  /** Textos efetivos (os em branco = os do modelo), com os dados no lugar de {cidade}, {kwp}, {preco}… */
-  A.textos = function (st) {
-    const m = A.modelo(st.modelo), P = PADROES[m.v], k = A.kitsDoAnuncio(st)[0] || A.novoKit();
+  /** Textos efetivos da arte `i` (os em branco = os do modelo), com os dados no lugar de {cidade}, {kwp}, {preco}, {geracao}… */
+  A.textos = function (st, i) {
+    const m = A.modelo(st.modelo), P = PADROES[m.v], k = A.kitsDoAnuncio(st)[i || 0] || A.novoKit();
+    const cid = String(st.cidade || '').trim(), uf = String(st.uf || '').trim();
     const dados = {
-      cidade: String(st.cidade || '').trim() || 'sua cidade', kwp: m.v === 'obra' ? kwpTxt(st.kwpObra) : kwpTxt(k.kwp), economia: A.reais(st.economia),
-      preco: A.reais(k.preco), conta: A.reais(st.conta), modulos: k.modulos || '', inversor: k.inversor || ''
+      cidade: cid || 'sua cidade', kwp: m.v === 'obra' ? kwpTxt(st.kwpObra) : kwpTxt(k.kwp), economia: A.reais(st.economia),
+      preco: A.reais(k.preco), conta: A.reais(st.conta), modulos: k.modulos || '', inversor: k.inversor || '', uf: uf,
+      geracao: n(k.geracao) > 0 ? A.reais(k.geracao) : '', regiao: cid ? cid + (uf ? '-' + uf : '') : ''
     };
     const troca = function (s) { return String(s || '').replace(/\{(\w+)\}/g, function (_, c) { return dados[c] != null ? dados[c] : ''; }); };
     const t = function (campo, padrao) { return troca(String(st[campo] || '').trim() || (padrao != null ? padrao : P[campo]) || ''); };
@@ -142,12 +153,14 @@ window.App = window.App || {};
     if (m.v === 'obra' && !String(st.destaque || '').trim() && !(n(st.economia) > 0)) destaque = 'Energia solar com economia todos os meses';
     if (m.v === 'destaque' && !String(st.destaque || '').trim() && !(n(k.preco) > 0)) destaque = 'Peça o preço do seu kit';
     const itens = t('itens').split('\n').map(function (s) { return s.trim(); }).filter(Boolean).concat(m.v === 'destaque' && k.bateria ? [k.bateria] : []);
-    let nota = t('nota');
+    let nota = t('nota'), local = t('local');
+    if (!String(st.local || '').trim() && !cid) local = '';
     if (m.v === 'obra' && !String(st.nota || '').trim() && !(n(st.kwpObra) > 0)) nota = '*A economia varia conforme o consumo e o telhado.';
     return {
       titulo: t('titulo'), subtitulo: t('subtitulo'), destaque: destaque, destaque2: m.v === 'destaque' && n(k.preco) > 0 ? troca(P.destaque2) : '',
-      itens: itens, chamada: t('chamada'), nota: nota, validade: st.validade ? 'Condição válida até ' + U.dataBR(st.validade) : '',
-      whatsapp: String(st.whatsapp || '').trim(), conta: dados.conta
+      itens: itens, chamada: t('chamada'), nota: nota, validade: st.validade && m.tpl !== 'geracao' ? 'Condição válida até ' + U.dataBR(st.validade) : '',
+      whatsapp: String(st.whatsapp || '').trim(), whatsapp2: m.tpl === 'geracao' ? String(st.whatsapp2 || '').trim() : '', conta: dados.conta,
+      numero: dados.geracao, local: m.tpl === 'geracao' ? local : '', kit: k
     };
   };
 
@@ -155,8 +168,27 @@ window.App = window.App || {};
   A.texto = function (st) {
     const m = A.modelo(st.modelo), T = A.textos(st), ks = A.kitsDoAnuncio(st), k = ks[0] || A.novoKit(), L = [];
     const limpo = function (s) { return String(s || '').replace(/\*/g, '').replace(/\s+([!?.])/g, '$1'); };
-    const zap = T.whatsapp ? ' ' + T.whatsapp : '';
-    if (m.v === 'tabela') {
+    const zap = T.whatsapp || T.whatsapp2 ? ' ' + [T.whatsapp, T.whatsapp2].filter(Boolean).join(' ou ') : '';
+    const nomeKit = function (x) { return x.nome || (n(x.kwp) > 0 ? 'Kit ' + kwpTxt(x.kwp) + ' kWp' : ''); };
+    if (m.v === 'geracao') {
+      const kk = ks.length ? ks : [k], varios = kk.length > 1;
+      L.push('☀️ ' + limpo(T.titulo) + (varios ? ': escolha a geração que combina com o seu consumo.' : ''), '');
+      kk.forEach(function (x, j) {
+        const Tj = A.textos(st, j), nome = nomeKit(x);
+        if (Tj.numero) L.push(varios ? '🔹 ' + Tj.numero + ' kWh/mês' + (nome ? ' — ' + nome : '') : '⚡ ' + limpo(T.subtitulo) + ': ' + Tj.numero + ' kWh/mês' + (nome ? ' (' + nome + ')' : '') + '.');
+      });
+      if (!varios && T.destaque) L.push(limpo(T.destaque));
+      L.push('');
+      T.itens.forEach(function (s) { L.push('✅ ' + s); });
+      if (T.local) L.push('📍 ' + T.local);
+      L.push('', '📲 ' + limpo(T.chamada) + (zap ? ' pelo WhatsApp' + zap : '') + '.');
+    } else if (m.carrossel && ks.length > 1) {
+      L.push(m.v === 'hibrido' ? '⚡ ' + limpo(T.titulo) : '☀️ Kits solares instalados: arraste para o lado e veja as opções.', '');
+      ks.forEach(function (x) {
+        L.push('🔹 ' + nomeKit(x) + (n(x.preco) > 0 ? ' — R$ ' + A.reais(x.preco) + ' à vista' : '') + (n(x.geracao) > 0 ? ' · geração de ' + A.reais(x.geracao) + ' kWh/mês' : ''));
+      });
+      L.push('', '✅ Projeto, homologação e instalação', '✅ Financiamento: simulamos a parcela', '', '📲 ' + limpo(T.chamada) + zap + '.');
+    } else if (m.v === 'tabela') {
       L.push('Qual kit solar combina com a sua conta de luz? ☀️', '');
       ks.forEach(function (x) {
         L.push((x.destaque ? '⭐ ' : '🔹 ') + (n(x.conta) > 0 ? 'Conta de até R$ ' + A.reais(x.conta) + ' → ' : '') + (x.nome || ('Kit ' + kwpTxt(x.kwp) + ' kWp')) +
@@ -274,7 +306,7 @@ window.App = window.App || {};
   }
   /** Parágrafo (com *destaques*): mede (desenhar = false) ou desenha a partir de y (topo). Devolve a altura. */
   function paragrafo(g, s, x, y, larg, o, desenhar) {
-    g.font = fonte(o.peso || 500, o.tam);
+    g.font = (o.italico ? 'italic ' : '') + fonte(o.peso || 500, o.tam);
     const lh = o.tam * (o.lh || 1.2), ls = linhasRicas(g, trechos(s, o.cor || C.branco, o.destaque || C.ouro2, o.marcar), larg);
     if (desenhar) {
       g.textBaseline = 'alphabetic';
@@ -740,28 +772,281 @@ window.App = window.App || {};
     rodape(g, W, H, hR, rec.logo, T, true);
   }
 
+  /* ------------------------------------------------------------ modelo "geração" (kit solar em kWh/mês, também em carrossel) */
+
+  const G = { laranja: '#FD7901', laranja1: '#FF8E1E', laranja2: '#F26C00', azulTopo: '#012050', azul: '#01245A', azulBase: '#011940', ciano: '#00B4F7', papel: '#F8F9F9' };
+
+  function caberLinha(g, s, larg, tam, peso) {
+    let t = tam;
+    g.font = fonte(peso, t);
+    while (t > 14 && g.measureText(s).width > larg) { t -= 2; g.font = fonte(peso, t); }
+    return t;
+  }
+  const lerp = function (a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+  function quad(g, q) { g.beginPath(); g.moveTo(q[0][0], q[0][1]); for (let i = 1; i < q.length; i++) g.lineTo(q[i][0], q[i][1]); g.closePath(); }
+  // módulo fotovoltaico em perspectiva (q: cantos a partir do alto à esquerda, em sentido horário): células, reflexo e moldura
+  function modulo(g, q, cols, lins, o) {
+    o = o || {};
+    g.save(); quad(g, q);
+    const gr = g.createLinearGradient(q[0][0], q[0][1], q[2][0], q[2][1]);
+    gr.addColorStop(0, o.c0 || '#2A4B8E'); gr.addColorStop(0.5, o.c1 || '#15306A'); gr.addColorStop(1, o.c2 || '#0B1C44');
+    g.fillStyle = gr; g.fill(); g.clip();
+    g.strokeStyle = o.grade || 'rgba(205,220,245,.5)'; g.lineWidth = o.lg || 1.6;
+    for (let i = 1; i < cols; i++) { const a = lerp(q[0], q[1], i / cols), b = lerp(q[3], q[2], i / cols); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+    for (let j = 1; j < lins; j++) { const a = lerp(q[0], q[3], j / lins), b = lerp(q[1], q[2], j / lins); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+    if (o.brilho) {
+      const b = o.brilho, rg = g.createRadialGradient(b[0], b[1], 4, b[0], b[1], b[2]);
+      rg.addColorStop(0, 'rgba(255,196,120,.9)'); rg.addColorStop(0.3, 'rgba(255,140,60,.42)'); rg.addColorStop(1, 'rgba(255,140,60,0)');
+      g.fillStyle = rg; g.fillRect(b[0] - b[2], b[1] - b[2], 2 * b[2], 2 * b[2]);
+    }
+    g.restore();
+    if (o.moldura) { g.save(); quad(g, q); g.strokeStyle = o.moldura; g.lineWidth = o.lm || 5; g.lineJoin = 'round'; g.stroke(); g.restore(); }
+  }
+  // cena sem foto: entardecer, telhados com módulos ao fundo e, na frente, dois módulos e o inversor (desenho em 1080 × 320)
+  function cenaKit(g, W, y0, y1, bandaTopo, bandaFim) {
+    const s = Math.min(1.12, (bandaFim - bandaTopo) / 320), tx = (W - 1080 * s) / 2, ty = bandaFim - 320 * s;
+    const hz = ty + 200 * s, f = function (y) { return Math.max(0, Math.min(1, (y - y0) / (y1 - y0))); };
+    const ceu = g.createLinearGradient(0, y0, 0, y1);
+    ceu.addColorStop(0, '#0A2A63'); ceu.addColorStop(f(hz - 170 * s), '#1C3C78'); ceu.addColorStop(f(hz - 60 * s), '#6A5A7A');
+    ceu.addColorStop(f(hz), '#E8893C'); ceu.addColorStop(f(hz + 30 * s), '#5A3B37'); ceu.addColorStop(1, '#141C30');
+    g.fillStyle = ceu; g.fillRect(0, y0, W, y1 - y0);
+    const sol = g.createRadialGradient(W * 0.46, hz, 6, W * 0.46, hz, 300 * s);
+    sol.addColorStop(0, 'rgba(255,214,140,.95)'); sol.addColorStop(0.25, 'rgba(255,150,70,.55)'); sol.addColorStop(1, 'rgba(255,130,60,0)');
+    g.fillStyle = sol; g.fillRect(0, y0, W, y1 - y0);
+    g.save(); g.translate(tx, ty); g.scale(s, s);
+    // árvores à esquerda
+    g.fillStyle = '#0C1828';
+    [[10, 196, 70, 46], [95, 186, 60, 52], [165, 200, 55, 34], [-40, 205, 60, 30]].forEach(function (e) { g.beginPath(); g.ellipse(e[0], e[1], e[2], e[3], 0, 0, Math.PI * 2); g.fill(); });
+    // casa à direita: parede, janela acesa e beiral
+    const pw = g.createLinearGradient(880, 40, 1140, 200); pw.addColorStop(0, '#5A4438'); pw.addColorStop(1, '#2E2422');
+    P(g, 'M870 52 L1160 84 L1160 205 L870 196 Z', pw);
+    const jan = g.createLinearGradient(0, 96, 0, 160); jan.addColorStop(0, '#FFC27A'); jan.addColorStop(1, '#D9752E');
+    g.fillStyle = jan; g.fillRect(955, 96, 120, 58); g.fillStyle = 'rgba(60,40,30,.8)'; g.fillRect(1012, 96, 5, 58);
+    g.strokeStyle = '#15151C'; g.lineWidth = 20; g.lineCap = 'round'; g.beginPath(); g.moveTo(850, 40); g.lineTo(1170, 76); g.stroke();
+    // chão / telhado da frente e os módulos ao fundo
+    const ch = g.createLinearGradient(0, 200, 0, 330); ch.addColorStop(0, '#2A3047'); ch.addColorStop(1, '#0E1528');
+    P(g, 'M-80 214 L1160 196 L1160 360 L-80 360 Z', ch);
+    modulo(g, [[-60, 222], [232, 210], [246, 292], [-60, 306]], 8, 3, { c0: '#22427E', c1: '#142B5C', c2: '#0C1B3C', brilho: [200, 214, 150], grade: 'rgba(190,205,235,.35)', lg: 1.2 });
+    modulo(g, [[862, 206], [1160, 190], [1160, 300], [842, 318]], 8, 3, { c0: '#22427E', c1: '#142B5C', c2: '#0C1B3C', brilho: [880, 206, 170], grade: 'rgba(190,205,235,.35)', lg: 1.2 });
+    // sombra dos produtos
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.ellipse(520, 318, 400, 20, 0, 0, Math.PI * 2); g.fill();
+    // dois módulos em pé
+    const frente = [[231, -3], [481, 40], [544, 305], [279, 314]];
+    const tras = frente.map(function (p) { return [p[0] - 62, p[1] + 11]; });
+    modulo(g, tras, 6, 10, { c0: '#1D3A75', c1: '#11285A', c2: '#0A1838', moldura: '#8D99AC', lm: 5 });
+    P(g, 'M223 -1 L231 -3 L279 314 L270 316 Z', '#6E7A8E');
+    modulo(g, frente, 6, 10, { brilho: [455, 58, 260], moldura: '#C9D2DE', lm: 6 });
+    // inversor: lateral com aletas, frente prateada, faixa azul com o filete laranja, visor e conectores
+    const lat = g.createLinearGradient(842, 0, 890, 0); lat.addColorStop(0, '#3E4654'); lat.addColorStop(1, '#1D2129');
+    P(g, 'M836 6 L888 24 L888 258 L836 270 Z', lat);
+    g.strokeStyle = '#161A20'; g.lineWidth = 3;
+    for (let xx = 848; xx < 886; xx += 8) { g.beginPath(); g.moveTo(xx, 14 + (xx - 836) * 0.35); g.lineTo(xx, 262 - (xx - 836) * 0.2); g.stroke(); }
+    g.save(); rr(g, 587, -3, 255, 274, 20);
+    const fr = g.createLinearGradient(587, -3, 842, 271); fr.addColorStop(0, '#F7F9FB'); fr.addColorStop(0.55, '#D7DCE3'); fr.addColorStop(1, '#AEB6C2');
+    g.fillStyle = fr; g.fill(); g.clip();
+    P(g, 'M560 214 Q700 200 870 162 L870 300 L560 300 Z', '#22305C');
+    g.strokeStyle = G.laranja; g.lineWidth = 7; g.beginPath(); g.moveTo(560, 210); g.quadraticCurveTo(700, 196, 870, 158); g.stroke();
+    g.restore();
+    g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2; rr(g, 589, -1, 251, 270, 19); g.stroke();
+    rr(g, 664, 110, 94, 46, 9); g.fillStyle = '#0D1116'; g.fill(); g.strokeStyle = '#3A424D'; g.lineWidth = 3; g.stroke();
+    g.strokeStyle = '#3DDC5F'; g.lineWidth = 3; g.lineCap = 'round';
+    g.beginPath(); g.arc(685, 134, 9, -Math.PI * 0.3, Math.PI * 1.3); g.stroke(); g.beginPath(); g.moveTo(685, 122); g.lineTo(685, 132); g.stroke();
+    g.fillStyle = '#3DDC5F'; for (let b = 0; b < 5; b++) g.fillRect(704 + b * 9, 146 - (5 + b * 4), 6, 5 + b * 4);
+    g.fillStyle = '#8E97A3'; [[603, 13], [826, 13], [603, 255], [826, 255]].forEach(function (c) { g.beginPath(); g.arc(c[0], c[1], 4.5, 0, Math.PI * 2); g.fill(); });
+    g.fillStyle = '#14171C'; [622, 644, 666, 760, 782, 804].forEach(function (x) { rr(g, x, 268, 15, 30, 4); g.fill(); });
+    g.restore();
+  }
+  // ícones dos serviços (traço branco) e o pino do local (laranja)
+  function icone(g, tipo, cx, cy, tam, cor) {
+    g.save(); g.translate(cx, cy); g.scale(tam / 48, tam / 48);
+    g.strokeStyle = cor; g.fillStyle = cor; g.lineWidth = 3.6; g.lineJoin = 'round'; g.lineCap = 'round';
+    if (tipo === 'doc') {
+      rr(g, -16, -21, 32, 42, 5); g.stroke();
+      [-10, -2, 6].forEach(function (y, i) { g.beginPath(); g.moveTo(-8, y); g.lineTo(i === 2 ? 3 : 8, y); g.stroke(); });
+    } else if (tipo === 'engrenagem') {
+      g.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        [[15, a - 0.3], [21, a - 0.16], [21, a + 0.16], [15, a + 0.3]].forEach(function (p, j) { const x = p[0] * Math.cos(p[1]), y = p[0] * Math.sin(p[1]); if (!i && !j) g.moveTo(x, y); else g.lineTo(x, y); });
+      }
+      g.closePath(); g.stroke(); g.beginPath(); g.arc(0, 0, 7, 0, Math.PI * 2); g.stroke();
+    } else if (tipo === 'escudo') {
+      g.stroke(new Path2D('M0 -21 L17 -14 L17 0 C17 11 9 18 0 22 C-9 18 -17 11 -17 0 L-17 -14 Z'));
+      g.beginPath(); g.moveTo(-8, 0); g.lineTo(-2, 6); g.lineTo(9, -6); g.stroke();
+    } else if (tipo === 'pino') {
+      g.fill(new Path2D('M0 22 C-5 14 -16 3 -16 -6 A16 16 0 1 1 16 -6 C16 3 5 14 0 22 Z'));
+      g.fillStyle = G.azul; g.beginPath(); g.arc(0, -6, 6, 0, Math.PI * 2); g.fill();
+    } else {
+      g.beginPath(); g.arc(0, 0, 19, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(-8, 0); g.lineTo(-2, 6); g.lineTo(9, -6); g.stroke();
+    }
+    g.restore();
+  }
+  A.iconeDoServico = function (s) {
+    const t = String(s || '').toLowerCase();
+    return /projet|engenh|dimension|estudo/.test(t) ? 'doc' : /instala|montag|manuten|equipe/.test(t) ? 'engrenagem' : /homolog|garant|segur|aprova|distribuidora/.test(t) ? 'escudo' : 'ok';
+  };
+  // ícone do WhatsApp: círculo verde com o balão branco
+  function zapRedondo(g, cx, cy, r) {
+    g.save(); g.fillStyle = '#25D366'; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = r * 0.07; g.stroke(); g.restore();
+    const t = r * 1.36; icZap(g, cx - t / 2, cy - t * 15.8 / 32, t, '#FFFFFF');
+  }
+
+  function desenharGeracao(g, W, H, st, T, rec, stories) {
+    const k = stories ? 1.1 : 1, hH = stories ? 300 : 150, cx = W / 2, branco = '#FFFFFF';
+    // fundo azul com uma luz atrás do número
+    const fd = g.createLinearGradient(0, hH, 0, H); fd.addColorStop(0, G.azulTopo); fd.addColorStop(0.5, G.azul); fd.addColorStop(1, G.azulBase);
+    g.fillStyle = fd; g.fillRect(0, 0, W, H);
+    const yLuz = hH + 330 * k, luz = g.createRadialGradient(cx, yLuz, 20, cx, yLuz, 620 * k);
+    luz.addColorStop(0, 'rgba(40,96,190,.45)'); luz.addColorStop(1, 'rgba(40,96,190,0)');
+    g.fillStyle = luz; g.fillRect(0, hH, W, H - hH);
+
+    // bloco de cima: título, filete azul, linha de cima, número, kWh/mês e a frase
+    const tit = T.titulo.replace(/\*/g, ''), num = T.numero || '—';
+    const tTit = caberLinha(g, tit, W - 120, 137 * k, 800), tSub = T.subtitulo ? caberLinha(g, T.subtitulo, W - 140, 40 * k, 600) : 0;
+    const tNum = caberLinha(g, num, W - 160, 210 * k, 800), tUni = 66 * k, tFra = T.destaque ? caberLinha(g, T.destaque, W - 110, 36 * k, 600) : 0;
+    const bTit = hH + (stories ? 70 : 38) * k + 0.72 * tTit, yFilete = bTit + 22 * k;
+    const bSub = tSub ? yFilete + 21 * k + 0.72 * tSub : yFilete + 7 * k;
+    const bNum = bSub + 24 * k + 0.72 * tNum, bUni = bNum + 4 * k + 0.72 * tUni, bFra = tFra ? bUni + 14 * k + 0.72 * tFra : bUni;
+    const bandaTopo = bFra + 12 * k;
+    // bloco de baixo (de baixo para cima): observação, régua, WhatsApp, botão, local e serviços
+    const larNota = W - 150, hNota = T.nota ? paragrafo(g, T.nota, 0, 0, larNota, { tam: 22 * k, peso: 500, lh: 1.4, italico: true }, false) : 0;
+    const yNota = H - (stories ? 200 : 26 * k) - hNota, yRegua = yNota - 16 * k;
+    const zaps = [T.whatsapp, T.whatsapp2].filter(Boolean), cZap = yRegua - 48 * k;
+    const hBot = 87 * k, yBot = (zaps.length ? cZap - 45 * k : yRegua - 30 * k) - hBot;
+    const tLin = 33 * k, bLocal = yBot - 21 * k, bServ = (T.local ? bLocal - 52 * k : bLocal);
+    const its = T.itens.slice(0, 4), bandaFim = its.length ? bServ - 0.72 * tLin - 28 * k : (T.local ? bLocal - 0.72 * tLin - 28 * k : yBot - 24 * k);
+
+    // a foto (ou a cena) no meio, sumindo no azul em cima e embaixo
+    const bandaH = Math.max(120, bandaFim - bandaTopo), r0 = Math.round(bandaTopo - 0.45 * bandaH), r1 = Math.round(bandaFim + 0.25 * bandaH);
+    const off = document.createElement('canvas'); off.width = W; off.height = r1 - r0;
+    const o2 = off.getContext('2d');
+    // a foto cobre a largura e a faixa do meio (centrada nela), sem ampliar além disso; o que sobra some no degradê
+    let fTopo = r0, fFim = r1;
+    if (rec.foto) {
+      const im = rec.foto, kf = Math.max(W / im.naturalWidth, bandaH * 1.12 / im.naturalHeight), iw = im.naturalWidth * kf, ih = im.naturalHeight * kf;
+      fTopo = Math.max(r0, (bandaTopo + bandaFim) / 2 - ih / 2); fFim = Math.min(r1, fTopo + ih);
+      o2.drawImage(im, (W - iw) / 2, (bandaTopo + bandaFim) / 2 - ih / 2 - r0, iw, ih);
+    } else cenaKit(o2, W, 0, r1 - r0, bandaTopo - r0, bandaFim - r0);
+    o2.globalCompositeOperation = 'destination-in';
+    const ms = o2.createLinearGradient(0, 0, 0, r1 - r0), fr = function (y) { return Math.max(0, Math.min(1, (y - r0) / (r1 - r0))); };
+    const t0 = fr(fTopo), t1 = fr(Math.max(fTopo + 70, bandaTopo + 0.1 * bandaH)), b1 = fr(fFim), b0 = fr(Math.min(fFim - 70, bandaFim - 0.12 * bandaH));
+    ms.addColorStop(0, 'rgba(0,0,0,0)'); ms.addColorStop(t0, 'rgba(0,0,0,0)'); ms.addColorStop(t0 + (t1 - t0) * 0.45, 'rgba(0,0,0,.22)'); ms.addColorStop(t0 + (t1 - t0) * 0.8, 'rgba(0,0,0,.7)');
+    ms.addColorStop(t1, 'rgba(0,0,0,1)'); ms.addColorStop(Math.max(t1, b0), 'rgba(0,0,0,1)'); ms.addColorStop(Math.max(t1, b0 + (b1 - b0) * 0.45), 'rgba(0,0,0,.5)');
+    ms.addColorStop(Math.max(t1, b1), 'rgba(0,0,0,0)'); ms.addColorStop(1, 'rgba(0,0,0,0)');
+    o2.fillStyle = ms; o2.fillRect(0, 0, W, r1 - r0);
+    g.drawImage(off, 0, r0);
+
+    // cabeçalho branco com o logotipo e o filete laranja
+    g.fillStyle = G.papel; g.fillRect(0, 0, W, hH);
+    if (rec.logo) {
+      const lh0 = hH * (stories ? 0.5 : 0.74), k2 = Math.min(W * 0.62 / rec.logo.width, lh0 / rec.logo.height), lw = rec.logo.width * k2, lh = rec.logo.height * k2;
+      g.drawImage(rec.logo, cx - lw / 2, stories ? hH - lh - 26 : (hH - lh) / 2, lw, lh);
+    }
+    const sb = g.createLinearGradient(0, hH, 0, hH + 26); sb.addColorStop(0, 'rgba(0,0,0,.35)'); sb.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = sb; g.fillRect(0, hH, W, 26);
+    g.fillStyle = G.laranja; g.fillRect(0, hH - 3, W, 6);
+
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    const sombra = function (cor, blur, dy) { g.shadowColor = cor; g.shadowBlur = blur; g.shadowOffsetY = dy || 0; };
+    // título com brilho
+    g.save(); g.font = fonte(800, tTit); g.fillStyle = branco;
+    sombra('rgba(130,185,255,.5)', 34); g.fillText(tit, cx, bTit); sombra('rgba(0,0,0,.4)', 10, 3); g.fillText(tit, cx, bTit); g.restore();
+    g.fillStyle = G.ciano; rr(g, cx - 131 * k, yFilete, 262 * k, 7 * k, 3.5 * k); g.fill();
+    g.save(); sombra('rgba(0,0,0,.45)', 10, 2); g.fillStyle = branco;
+    if (tSub) { g.font = fonte(600, tSub); g.fillText(T.subtitulo, cx, bSub); }
+    g.restore();
+    // número laranja
+    g.save(); g.font = fonte(800, tNum);
+    const gn = g.createLinearGradient(0, bNum - 0.72 * tNum, 0, bNum); gn.addColorStop(0, G.laranja1); gn.addColorStop(1, G.laranja2);
+    g.fillStyle = gn; sombra('rgba(0,0,0,.45)', 22, 6); g.fillText(num, cx, bNum); g.restore();
+    g.save(); sombra('rgba(0,0,0,.55)', 14, 3); g.fillStyle = branco;
+    g.font = fonte(800, tUni); g.fillText('kWh/mês', cx, bUni);
+    if (tFra) { g.font = fonte(600, tFra); g.fillText(T.destaque, cx, bFra); }
+    g.restore();
+
+    // serviços com ícones, separados por filetes azuis
+    if (its.length) {
+      const ic = 46 * k, esp = 16 * k, sep = 32 * k;
+      let tS = tLin;
+      const larg = function () { g.font = fonte(600, tS); return its.reduce(function (a, s2) { return a + ic + esp + g.measureText(s2).width; }, 0) + (its.length - 1) * (2 * sep + 3 * k); };
+      while (larg() > W - 70 && tS > 18) tS -= 1;
+      let x = cx - larg() / 2;
+      const yc = bServ - 0.36 * tS;
+      g.save(); sombra('rgba(0,0,0,.5)', 10, 2);
+      its.forEach(function (s2, i) {
+        if (i) { g.fillStyle = G.ciano; g.fillRect(x + sep, yc - 26 * k, 3 * k, 52 * k); x += 2 * sep + 3 * k; }
+        icone(g, A.iconeDoServico(s2), x + ic / 2, yc, ic, branco);
+        g.font = fonte(600, tS); g.fillStyle = branco; g.textAlign = 'left'; g.fillText(s2, x + ic + esp, bServ);
+        x += ic + esp + g.measureText(s2).width;
+      });
+      g.restore();
+    }
+    // local
+    if (T.local) {
+      const tL = caberLinha(g, T.local, W - 160, tLin, 600), ip = 40 * k, lw = ip + 14 * k + g.measureText(T.local).width, x = cx - lw / 2;
+      g.save(); sombra('rgba(0,0,0,.5)', 10, 2);
+      icone(g, 'pino', x + ip / 2, bLocal - 0.36 * tL, ip, G.laranja);
+      g.font = fonte(600, tL); g.fillStyle = branco; g.textAlign = 'left'; g.fillText(T.local, x + ip + 14 * k, bLocal); g.restore();
+    }
+    // botão laranja
+    const xB = 108, wB = W - 216, cham = T.chamada.toLocaleUpperCase('pt-BR');
+    g.save(); sombra('rgba(0,0,0,.4)', 22, 7);
+    const gb = g.createLinearGradient(0, yBot, 0, yBot + hBot); gb.addColorStop(0, G.laranja1); gb.addColorStop(1, G.laranja2);
+    g.fillStyle = gb; rr(g, xB, yBot, wB, hBot, 28 * k); g.fill(); g.restore();
+    const tC = caberLinha(g, cham, wB - 70, 50 * k, 800);
+    g.save(); sombra('rgba(120,40,0,.35)', 4, 2); g.font = fonte(800, tC); g.fillStyle = branco; g.textAlign = 'center'; g.fillText(cham, cx, yBot + hBot / 2 + 0.36 * tC); g.restore();
+    // WhatsApp (um ou dois)
+    if (zaps.length) {
+      const rZ = 29 * k, gap = 70 * k;
+      let tZ = 48 * k;
+      const larg = function () { g.font = fonte(700, tZ); return zaps.reduce(function (a, z) { return a + 2 * rZ + 14 * k + g.measureText(z).width; }, 0) + (zaps.length - 1) * gap; };
+      while (larg() > W - 60 && tZ > 20) tZ -= 1;
+      let x = cx - larg() / 2;
+      zaps.forEach(function (z) {
+        zapRedondo(g, x + rZ, cZap, rZ);
+        g.font = fonte(700, tZ); g.fillStyle = branco; g.textAlign = 'left'; g.fillText(z, x + 2 * rZ + 14 * k, cZap + 0.36 * tZ);
+        x += 2 * rZ + 14 * k + g.measureText(z).width + gap;
+      });
+    }
+    // régua azul e a observação em itálico
+    g.fillStyle = G.ciano; g.fillRect(53, yRegua, W - 106, 3 * k);
+    if (T.nota) paragrafo(g, T.nota, (W - larNota) / 2, yNota, larNota, { tam: 22 * k, peso: 500, lh: 1.4, italico: true, cor: 'rgba(255,255,255,.92)', alinhar: 'centro' }, true);
+  }
+
   /* ------------------------------------------------------------ desenho */
 
-  /** Desenha a arte no canvas (já com a largura e a altura do formato). rec: {logo, foto} de A.recursos. */
-  A.desenhar = function (cv, st, rec) {
+  /** Desenha a arte `i` (a do i-ésimo kit, no carrossel) no canvas, já com a largura e a altura do formato. rec: {logo, foto} de A.recursos. */
+  A.desenhar = function (cv, st, rec, i) {
     rec = rec || {};
     const F = A.FORMATOS.find(function (f) { return f.v === st.formato; }) || A.FORMATOS[0];
     cv.width = F.w; cv.height = F.h;
-    const g = cv.getContext('2d'), m = A.modelo(st.modelo), T = A.textos(st), stories = F.v === 'stories';
+    const g = cv.getContext('2d'), m = A.modelo(st.modelo), T = A.textos(st, i), stories = F.v === 'stories';
     g.clearRect(0, 0, F.w, F.h);
     if (m.tpl === 'tabela') desenharTabela(g, F.w, F.h, st, T, rec, stories);
     else if (m.tpl === 'comparativo') desenharComparativo(g, F.w, F.h, st, T, rec, stories);
+    else if (m.tpl === 'geracao') desenharGeracao(g, F.w, F.h, st, T, rec, stories);
     else desenharPainel(g, F.w, F.h, st, T, rec, stories);
   };
 
   /** PNG da arte (Blob). */
   A.png = function (cv) { return new Promise(function (res, rej) { cv.toBlob(function (b) { if (b) res(b); else rej(new Error('Não foi possível gerar a imagem.')); }, 'image/png'); }); };
 
-  /** Nome do arquivo: "Anuncio - Kit 4,96 kWp - feed.png". */
-  A.nomeArquivo = function (st) {
-    const ks = A.kitsDoAnuncio(st), nomes = { obra: 'Obra entregue', tabela: 'Tabela de kits', hibrido: 'Kit hibrido', financiamento: 'Financiamento', comercio: 'Comercio', fazenda: 'Fazenda' };
-    const base = nomes[st.modelo] || ((ks[0] && ks[0].nome) || 'Kit');
-    return ('Anuncio - ' + base + ' - ' + (st.formato === 'stories' ? 'stories' : 'feed') + '.png').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]/g, '');
+  const limparNome = function (s) { return s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\\/:*?"<>|]/g, ''); };
+  const NOMES = { obra: 'Obra entregue', tabela: 'Tabela de kits', hibrido: 'Kit hibrido', financiamento: 'Financiamento', comercio: 'Comercio', fazenda: 'Fazenda', geracao: 'Kit solar', destaque: 'Kit' };
+  /** Nome do arquivo da arte `i`: "Anuncio - Kit 4,96 kWp - feed.png"; no carrossel, numerado ("Anuncio - 02 - Kit solar 700 kWh - feed.png"). */
+  A.nomeArquivo = function (st, i, total) {
+    const ks = A.kitsDoAnuncio(st), m = A.modelo(st.modelo), k = ks[i || 0];
+    let base = m.carrossel || !NOMES[m.v] ? ((k && k.nome) || NOMES[m.v]) : NOMES[m.v];
+    if (m.v === 'geracao') { const T = A.textos(st, i); base = 'Kit solar' + (T.numero ? ' ' + T.numero + ' kWh' : ''); }
+    if (m.v === 'hibrido') base = 'Kit hibrido' + (total > 1 && k && k.nome ? ' ' + k.nome.replace(/^Kit /, '') : '');
+    const num = total > 1 ? String((i || 0) + 1).padStart(2, '0') + ' - ' : '';
+    return limparNome('Anuncio - ' + num + base + ' - ' + (st.formato === 'stories' ? 'stories' : 'feed') + '.png');
+  };
+  /** Nome do pacote do carrossel: "Anuncio - Carrossel Kit solar - feed.zip". */
+  A.nomeCarrossel = function (st) {
+    return limparNome('Anuncio - Carrossel ' + (NOMES[st.modelo] || 'Kits') + ' - ' + (st.formato === 'stories' ? 'stories' : 'feed') + '.zip');
   };
 
   App.Anuncios = A;

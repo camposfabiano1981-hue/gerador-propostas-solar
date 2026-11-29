@@ -3036,7 +3036,22 @@
     ok('anúncios: textos próprios valem no lugar dos do modelo', A.textos(A.estado({ modelo: 'fazenda', titulo: 'Sem diesel: *energia do sol*' })).titulo === 'Sem diesel: *energia do sol*');
     igual('anúncios: nome do arquivo', [A.nomeArquivo(kit), A.nomeArquivo(Object.assign({}, tab, { formato: 'stories' })), A.nomeArquivo(obra)].join(' | '),
       'Anuncio - Kit 4,96 kWp - feed.png | Anuncio - Tabela de kits - stories.png | Anuncio - Obra entregue - feed.png');
-    ok('anúncios: 7 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 7 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
+    const ger = A.estado({ modelo: 'geracao', cidade: 'Corumbá', uf: 'MS', whatsapp: '(67) 3231-0000', whatsapp2: '(67) 3231-0001',
+      kits: [{ nome: 'Kit 2,48 kWp', kwp: '2,48', geracao: 300 }, { nome: 'Kit 5,58 kWp', kwp: '5,58', geracao: 700 }, { nome: 'Kit 9,3 kWp', kwp: '9,3', geracao: 1160 }] });
+    const G0 = A.textos(ger, 0), G2 = A.textos(ger, 2), tg = A.texto(ger);
+    ok('anúncios: kit solar em kWh/mês (título, número, serviços, região e os dois WhatsApp)', G0.titulo === 'KIT SOLAR' && G0.subtitulo === 'Geração média estimada' && G0.numero === '300' &&
+      G2.numero === '1.160' && G0.itens.join('|') === 'Projeto|Instalação|Homologação' && G0.local === 'Corumbá-MS e região' && G0.whatsapp2 === '(67) 3231-0001' && G0.validade === '', [G0, G2]);
+    ok('anúncios: carrossel com uma arte por kit e o texto com todas as gerações', A.slides(ger) === 3 && /^☀️ KIT SOLAR: escolha a geração/.test(tg) && /🔹 700 kWh\/mês — Kit 5,58 kWp/.test(tg) &&
+      /🔹 1\.160 kWh\/mês/.test(tg) && /WhatsApp \(67\) 3231-0000 ou \(67\) 3231-0001\./.test(tg) && /📍 Corumbá-MS e região/.test(tg), tg);
+    ok('anúncios: frase com os dados de cada kit ({kwp}) e região em branco sem a cidade', A.textos(Object.assign({}, ger, { destaque: 'Kit de {kwp} kWp' }), 1).destaque === 'Kit de 5,58 kWp' &&
+      A.textos(A.estado({ modelo: 'geracao' }, {})).local === '' && A.textos(Object.assign({}, ger, { local: 'Pantanal' })).local === 'Pantanal');
+    igual('anúncios: nomes das artes do carrossel e do .zip', [A.nomeArquivo(ger, 1, 3), A.nomeArquivo(ger, 2, 1), A.nomeCarrossel(ger)].join(' | '),
+      'Anuncio - 02 - Kit solar 700 kWh - feed.png | Anuncio - Kit solar 1.160 kWh - feed.png | Anuncio - Carrossel Kit solar - feed.zip');
+    const doze = A.estado({ modelo: 'destaque', kits: Array.from({ length: 12 }, function (_, i) { return { nome: 'Kit ' + (i + 1), preco: 1000 * (i + 1) }; }) });
+    ok('anúncios: kit em destaque em carrossel (até 10 artes), tabela segue com 3 e obra com 1', A.slides(doze) === 10 && A.textos(doze, 4).destaque === 'R$ 5.000 à vista' &&
+      A.slides(tab) === 1 && A.slides(obra) === 1 && /arraste para o lado/.test(A.texto(doze)) && /🔹 Kit 2 — R\$ 2\.000 à vista/.test(A.texto(doze)));
+    ok('anúncios: ícones dos serviços pelo nome', ['Projeto', 'Instalação', 'Homologação', 'Garantia de 25 anos', 'Monitoramento'].map(A.iconeDoServico).join() === 'doc,engrenagem,escudo,escudo,ok');
+    ok('anúncios: 8 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 8 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
       A.estado({ modelo: 'destaque', inclusos: 'A\nB' }).itens === 'A\nB' && A.estado({ modelo: 'xyz' }).modelo === 'obra');
   })();
 

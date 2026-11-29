@@ -1,6 +1,7 @@
 /*
  * Marketing › Anúncios: escolha o modelo e o formato, a foto (de um projeto realizado ou enviada), os kits (do cadastro ou
  * digitados) e os textos; a arte sai no padrão das artes da empresa e o texto do anúncio vem junto. Baixar, compartilhar e copiar.
+ * Nos modelos de carrossel, cada kit vira uma arte: a prévia navega entre elas e o download sai num .zip com todas.
  * A configuração fica gravada (a próxima vez abre igual).
  */
 window.App = window.App || {};
@@ -9,6 +10,7 @@ window.App = window.App || {};
   'use strict';
 
   const U = App.U, h = U.h;
+  const PADROES_FRASE = 'O próximo passo para a sua energia.';
 
   App.UI.rota('/anuncios', function (cont) {
     const UI = App.UI, S = App.Store, A = App.Anuncios;
@@ -24,9 +26,10 @@ window.App = window.App || {};
 
     // ---------- prévia, download e texto
     const cv = h('canvas.anuncio-canvas', { role: 'img', 'aria-label': 'Prévia da arte do anúncio' });
-    const aviso = h('p.anuncio-aviso');
+    const aviso = h('p.anuncio-aviso'), navSlides = h('div.anuncio-slides', { role: 'group', 'aria-label': 'Artes do carrossel' });
     const texto = h('textarea.anuncio-texto', { rows: 14, 'aria-label': 'Texto do anúncio' });
-    const btnBaixar = h('button.btn.primario.btn-anuncio-baixar', { type: 'button', onclick: baixar }, '⬇ Baixar a arte (PNG)');
+    const btnBaixar = h('button.btn.primario.btn-anuncio-baixar', { type: 'button', onclick: function () { baixar(false); } }, '⬇ Baixar a arte (PNG)');
+    const btnBaixarUma = h('button.btn.btn-anuncio-baixar-uma', { type: 'button', hidden: true, onclick: function () { baixar(true); } }, '⬇ Só esta arte (PNG)');
     const btnComp = h('button.btn.btn-anuncio-compartilhar', { type: 'button', onclick: compartilhar, hidden: !(navigator.canShare && typeof File !== 'undefined') }, '📲 Compartilhar');
     const btnCopiar = h('button.btn.btn-anuncio-copiar', {
       type: 'button', onclick: function () {
@@ -35,23 +38,42 @@ window.App = window.App || {};
         else { texto.select(); document.execCommand('copy'); ok(); }
       }
     }, '📋 Copiar o texto');
-    lado.appendChild(h('div.card.anuncio-previa', h('h3', 'Arte'), h('div.anuncio-quadro', cv), aviso, h('div.barra-itens', btnBaixar, btnComp),
+    lado.appendChild(h('div.card.anuncio-previa', h('h3', 'Arte'), navSlides, h('div.anuncio-quadro', cv), aviso, h('div.barra-itens', btnBaixar, btnBaixarUma, btnComp),
       h('small.ajuda', 'Com a foto de uma obra sua, a arte fica como as que você aprovou. No Gerenciador de Anúncios, use a imagem e cole o texto abaixo em "Texto principal".')));
     lado.appendChild(h('div.card', h('h3', 'Texto do anúncio'), texto, h('div.barra-itens', btnCopiar),
       h('small.ajuda', 'O texto acompanha os dados da arte; ajuste à vontade antes de copiar.')));
 
-    let rec = null, tDes = null, tSalvar = null, versao = 0;
+    let rec = null, tDes = null, tSalvar = null, versao = 0, slide = 0;
+    function navegar(total) {
+      navSlides.replaceChildren();
+      navSlides.hidden = total < 2;
+      btnBaixar.textContent = total > 1 ? '⬇ Baixar o carrossel (' + total + ' artes, .zip)' : '⬇ Baixar a arte (PNG)';
+      btnComp.textContent = total > 1 ? '📲 Compartilhar as ' + total + ' artes' : '📲 Compartilhar';
+      btnBaixarUma.hidden = total < 2;
+      if (total < 2) return;
+      const ks = A.kitsDoAnuncio(st);
+      navSlides.appendChild(h('button.btn.pequeno', { type: 'button', 'aria-label': 'Arte anterior', disabled: slide === 0, onclick: function () { slide--; desenharArte(); } }, '◀'));
+      ks.forEach(function (k, i) {
+        const T = A.textos(st, i), rot = st.modelo === 'geracao' ? (T.numero ? T.numero + ' kWh' : 'kit ' + (i + 1)) : (k.nome || 'kit ' + (i + 1));
+        navSlides.appendChild(h('button.btn.pequeno' + (i === slide ? '.ativo' : ''), { type: 'button', 'aria-pressed': String(i === slide), onclick: function () { slide = i; desenharArte(); } }, (i + 1) + ' · ' + rot));
+      });
+      navSlides.appendChild(h('button.btn.pequeno', { type: 'button', 'aria-label': 'Próxima arte', disabled: slide >= total - 1, onclick: function () { slide++; desenharArte(); } }, '▶'));
+    }
     async function desenharArte() {
       const v = ++versao;
       if (!rec) { aviso.textContent = 'Preparando a arte…'; rec = await A.recursos(st, ctx.empresa, projetos); }
       if (v !== versao) return;
-      A.desenhar(cv, st, rec);
+      const total = A.slides(st);
+      slide = Math.max(0, Math.min(slide, total - 1));
+      A.desenhar(cv, st, rec, slide);
+      navegar(total);
       texto.value = A.texto(st);
       const m = A.modelo(st.modelo), ks = A.kitsDoAnuncio(st), falta = [];
       if (m.kits && !ks.length) falta.push('escolha um kit do cadastro ou digite os dados');
       if (st.modelo === 'tabela' && ks.length < 2) falta.push('a tabela pede 2 ou 3 kits');
       if ((st.modelo === 'destaque' || st.modelo === 'tabela') && ks.some(function (k) { return !(U.num(k.preco) > 0); })) falta.push('informe o preço à vista');
       if (st.modelo === 'obra' && !(U.num(st.economia) > 0)) falta.push('informe a economia por mês da obra');
+      if (st.modelo === 'geracao') ks.forEach(function (k, i) { if (!(U.num(k.geracao) > 0)) falta.push('informe a geração (kWh/mês) do kit ' + (i + 1)); });
       if (m.tpl === 'painel' && !rec.foto) falta.push('sem foto: entrou a ilustração — escolha um projeto realizado ou envie uma foto');
       aviso.textContent = falta.length ? '⚠ ' + falta.join('; ') + '.' : '';
     }
@@ -61,23 +83,38 @@ window.App = window.App || {};
       clearTimeout(tSalvar); tSalvar = setTimeout(function () { S.salvarConfig('anuncios', U.clone(st)); }, 600);
       if (remontar) montar();
     }
-    async function baixar() {
-      try { await desenharArte(); U.download(await A.png(cv), A.nomeArquivo(st)); UI.toast('Arte baixada: ' + A.nomeArquivo(st), 'ok'); } catch (e) { UI.toast(e.message, 'erro'); }
+    // as artes (todas do carrossel, ou só a da prévia) como arquivos PNG
+    async function arquivos(soEsta) {
+      await desenharArte();
+      const total = A.slides(st);
+      if (total < 2 || soEsta) return [new File([await A.png(cv)], A.nomeArquivo(st, slide, soEsta ? 1 : total), { type: 'image/png' })];
+      const c2 = document.createElement('canvas'), fs = [];
+      for (let i = 0; i < total; i++) { A.desenhar(c2, st, rec, i); fs.push(new File([await A.png(c2)], A.nomeArquivo(st, i, total), { type: 'image/png' })); }
+      return fs;
+    }
+    async function baixar(soEsta) {
+      try {
+        const fs = await arquivos(soEsta);
+        if (fs.length === 1) { U.download(fs[0], fs[0].name); UI.toast('Arte baixada: ' + fs[0].name, 'ok'); return; }
+        const z = new App.Zip();
+        for (const f of fs) z.add(f.name, new Uint8Array(await f.arrayBuffer()));
+        U.download(await z.gerar('application/zip'), A.nomeCarrossel(st));
+        UI.toast('Carrossel baixado: ' + fs.length + ' artes em ' + A.nomeCarrossel(st) + ' (no Instagram, poste as ' + fs.length + ' juntas, na ordem).', 'ok');
+      } catch (e) { UI.toast(e.message, 'erro'); }
     }
     async function compartilhar() {
       try {
-        await desenharArte();
-        const f = new File([await A.png(cv)], A.nomeArquivo(st), { type: 'image/png' });
-        if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], text: texto.value });
-        else { U.download(f, f.name); UI.toast('Este aparelho não compartilha imagens direto: a arte foi baixada.', 'info'); }
+        const fs = await arquivos(false);
+        if (navigator.canShare && navigator.canShare({ files: fs })) await navigator.share({ files: fs, text: texto.value });
+        else { fs.forEach(function (f) { U.download(f, f.name); }); UI.toast('Este aparelho não compartilha imagens direto: as artes foram baixadas.', 'info'); }
       } catch (e) { if (e && e.name !== 'AbortError') UI.toast(e.message, 'erro'); }
     }
 
     // ---------- formulário
-    function linhaKit(k, i, multi) {
+    function linhaKit(k, i, multi, carrossel) {
       const doCad = k.kitId ? kitsCad.find(function (x) { return x.id === k.kitId; }) : null;
       const sel = UI.campo({
-        k: 'kitId', label: multi ? 'Kit ' + (i + 1) + ' — do cadastro' : 'Kit do cadastro', type: 'select', cls: 'span2',
+        k: 'kitId', label: multi ? 'Kit ' + (i + 1) + ' — do cadastro' : carrossel ? 'Arte ' + (i + 1) + ' — kit do cadastro' : 'Kit do cadastro', type: 'select', cls: 'span2',
         options: [{ v: '', t: kitsCad.length ? '— digitar os dados —' : '— nenhum kit cadastrado: digite os dados —' }].concat(kitsCad.map(function (x) {
           const p = App.Kit.potencia(x, ctx.equipamentos);
           return { v: x.id, t: (x.nome || App.Kit.nomeSugerido(x, ctx.equipamentos)) + (p ? ' · ' + U.fmtSmart(p, 2) + ' kWp' : '') };
@@ -92,14 +129,16 @@ window.App = window.App || {};
         { k: 'kwp', label: 'Potência', suffix: 'kWp', placeholder: '4,96' },
         { k: 'modulos', label: 'Módulos', placeholder: '8 módulos de 620 W' },
         { k: 'inversor', label: 'Inversor', placeholder: 'Inversor de 5 kW' },
-        { k: 'geracao', label: 'Geração média', type: 'number', suffix: 'kWh/mês' },
+        { k: 'geracao', label: 'Geração média' + (st.modelo === 'geracao' ? ' (o número grande)' : ''), type: 'number', suffix: 'kWh/mês',
+          help: st.modelo === 'geracao' && doCad ? 'Calculada pela localidade e as premissas: arredonde se quiser (ex.: 700).' : '' },
         { k: 'conta', label: 'Conta de luz de até', type: 'money' },
         { k: 'preco', label: 'Preço à vista' + (st.modelo === 'hibrido' ? ' (opcional: "a partir de")' : ''), type: 'money',
           help: doCad ? 'Sugerido pela fórmula da proposta (kit + instalação + margem): ajuste se quiser.' : '' }
       ].concat(multi ? [{ k: 'destaque', label: 'Destacar como "Mais escolhido"', type: 'checkbox' }] : []), k, function () { mudou(false); }, 2);
       const acoes = h('div.barra-itens',
         doCad ? h('button.btn.pequeno', { type: 'button', onclick: function () { Object.assign(k, A.dadosDoKit(doCad, ctx)); mudou(true); } }, '↻ Recalcular pelo kit') : null,
-        multi && st.kits.length > 2 ? h('button.btn.pequeno.perigo', { type: 'button', onclick: function () { st.kits.splice(i, 1); mudou(true); } }, 'Remover') : null);
+        (multi && st.kits.length > 2) || (carrossel && st.kits.length > 1) ? h('button.btn.pequeno.perigo', { type: 'button', onclick: function () { st.kits.splice(i, 1); mudou(true); } }, 'Remover') : null,
+        carrossel && i > 0 ? h('button.btn.pequeno', { type: 'button', title: 'Passar esta arte para antes', onclick: function () { st.kits.splice(i - 1, 0, st.kits.splice(i, 1)[0]); slide = i - 1; mudou(true); } }, '↑ Antes') : null);
       return h('div.anuncio-kit', h('div.grade', sel), grade, acoes);
     }
     function montar() {
@@ -133,6 +172,7 @@ window.App = window.App || {};
         const pj = projetos.find(function (p) { return p.id === st.projetoId; });
         form.appendChild(h('div.card', h('h3', 'Foto'),
           h('p.ajuda-sec', m.tpl === 'painel' ? 'A foto grande é o que faz a arte: use uma obra sua (Projetos realizados) ou envie uma foto. Sem foto, entra uma ilustração.'
+            : m.tpl === 'geracao' ? 'A foto entra no meio da arte, entre o número e os serviços (os módulos e o inversor, ou uma obra sua). Sem foto, entra a ilustração dos módulos e do inversor.'
             : 'Neste modelo a foto entra de fundo, bem suave (opcional).'),
           h('div.grade', selProj, pj && pj.foto1 && pj.foto2 ? UI.campo({ k: 'fotoN', label: 'Qual foto do projeto', type: 'select', options: [{ v: 1, t: 'Foto 1' }, { v: 2, t: 'Foto 2' }] }, st, function () { st.fotoN = Number(st.fotoN) || 1; mudou(false, true); }) : null),
           h('div.barra-itens', h('span.ajuda', 'Ou envie uma foto: '), arq,
@@ -155,15 +195,35 @@ window.App = window.App || {};
         form.appendChild(h('div.card', h('h3', 'Dados'), UI.grade([{ k: 'cidade', label: 'Cidade (no texto)', placeholder: ctx.empresa.cidade || 'Corumbá' }], st, function () { mudou(false); }, 2)));
       }
       if (m.kits) {
-        const usados = st.kits.slice(0, m.kits), multi = m.kits > 1;
-        form.appendChild(h('div.card', h('h3', multi ? 'Kits da tabela (2 ou 3)' : 'Kit'),
+        const multi = m.kits > 1, car = !!m.carrossel, usados = st.kits.slice(0, car ? A.MAX_CARROSSEL : m.kits);
+        const todos = function () {
+          st.kits = kitsCad.slice(0, A.MAX_CARROSSEL).map(function (x) { return Object.assign(A.novoKit(), A.dadosDoKit(x, ctx)); });
+          slide = 0; mudou(true);
+        };
+        form.appendChild(h('div.card', h('h3', multi ? 'Kits da tabela (2 ou 3)' : car && usados.length > 1 ? 'Kits do carrossel — uma arte por kit' : 'Kit'),
           kitsCad.length ? null : h('p.ajuda-sec', 'Cadastre os kits em Cadastros › Kits fotovoltaicos para preencher tudo sozinho (potência, geração, conta e preço). Ou digite os dados abaixo.'),
-          usados.map(function (k, i) { return linhaKit(k, i, multi); }),
-          multi && st.kits.length < 3 ? h('button.btn.pequeno', { type: 'button', onclick: function () { st.kits.push(A.novoKit()); mudou(true); } }, '+ Adicionar o 3º kit') : null));
+          car ? h('p.ajuda-sec', 'Carrossel: adicione mais kits e cada um vira uma arte (até ' + A.MAX_CARROSSEL + '), na ordem abaixo. No Instagram, poste as artes juntas no mesmo post.') : null,
+          usados.map(function (k, i) { return linhaKit(k, i, multi, car); }),
+          h('div.barra-itens',
+            multi && st.kits.length < 3 ? h('button.btn.pequeno', { type: 'button', onclick: function () { st.kits.push(A.novoKit()); mudou(true); } }, '+ Adicionar o 3º kit') : null,
+            car && st.kits.length < A.MAX_CARROSSEL ? h('button.btn.pequeno', { type: 'button', onclick: function () { st.kits.push(A.novoKit()); slide = st.kits.length - 1; mudou(true); } }, '+ Adicionar kit (mais uma arte)') : null,
+            car && kitsCad.length > 1 ? h('button.btn.pequeno', { type: 'button', onclick: todos }, '☰ Usar todos os kits do cadastro (' + Math.min(kitsCad.length, A.MAX_CARROSSEL) + ')') : null)));
       }
       // textos (em branco = os do modelo)
-      const vazio = A.textos(Object.assign({}, st, { titulo: '', subtitulo: '', destaque: '', itens: '', chamada: '', nota: '' }));
+      const vazio = A.textos(Object.assign({}, st, { titulo: '', subtitulo: '', destaque: '', itens: '', chamada: '', nota: '', local: '' }), slide);
       const defs = [{ k: 'titulo', label: 'Título', placeholder: vazio.titulo, cls: 'span2' }];
+      if (m.tpl === 'geracao') {
+        defs.push({ k: 'subtitulo', label: 'Linha acima do número', placeholder: vazio.subtitulo, cls: 'span2' },
+          { k: 'destaque', label: 'Frase abaixo do número', placeholder: PADROES_FRASE, cls: 'span2', help: 'Pode usar {kwp}, {modulos}, {inversor} ou {preco}: em cada arte do carrossel entra o do kit.' },
+          { k: 'itens', label: 'Serviços com ícone (até 3, um por linha)', type: 'textarea', rows: 3, placeholder: vazio.itens.join('\n'), cls: 'span2' },
+          { k: 'local', label: 'Região de atendimento', placeholder: vazio.local || 'Corumbá-MS e região', cls: 'span2' },
+          { k: 'chamada', label: 'Botão (chamada)', placeholder: vazio.chamada }, { k: 'whatsapp', label: 'WhatsApp', placeholder: '(67) 99999-0000' },
+          { k: 'whatsapp2', label: '2º WhatsApp (opcional)', placeholder: '(67) 99999-0000' },
+          { k: 'nota', label: 'Observação (rodapé)', type: 'textarea', rows: 2, placeholder: vazio.nota, cls: 'span2' });
+        form.appendChild(h('div.card', h('h3', 'Textos da arte'), h('p.ajuda-sec', 'Em branco, vale o texto do modelo (o que aparece apagado no campo). O número grande é a geração de cada kit.'),
+          UI.grade(defs, st, function () { mudou(false); }, 2)));
+        return;
+      }
       if (m.tpl === 'comparativo') defs.push({ k: 'subtitulo', label: 'Subtítulo', placeholder: vazio.subtitulo, cls: 'span2' });
       if (m.tpl === 'painel') defs.push({ k: 'destaque', label: 'Quadro de destaque (dourado)', placeholder: vazio.destaque, cls: 'span2' });
       if (m.tpl !== 'comparativo') defs.push({ k: 'itens', label: m.tpl === 'tabela' ? 'Faixa (o que está incluso)' : 'Itens com ✓ (um por linha)', type: 'textarea', rows: 3, placeholder: vazio.itens.join('\n'), cls: 'span2' });
