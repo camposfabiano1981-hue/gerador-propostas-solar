@@ -53,26 +53,57 @@
   });
 
   App.camposCliente = function (c, redesenhar) {
+    const BA = App.BrasilAPI;
+    // CEP: ViaCEP e BrasilAPI juntos (endereço, código IBGE e as coordenadas aproximadas da rua, quando há)
     const btnCep = h('button.btn.pequeno', {
       type: 'button', onclick: async function () {
-        const cep = String(c.cep || '').replace(/\D/g, '');
-        if (cep.length !== 8) { UI.toast('Informe um CEP com 8 dígitos.', 'erro'); return; }
+        btnCep.disabled = true;
         try {
-          const r = await fetch('https://viacep.com.br/ws/' + cep + '/json/').then(function (x) { return x.json(); });
-          if (r.erro) { UI.toast('CEP não encontrado.', 'erro'); return; }
-          c.endereco = r.logradouro || c.endereco;
+          const r = await BA.cep(c.cep);
+          c.cep = r.cep;
+          c.endereco = r.endereco || c.endereco;
           c.bairro = r.bairro || c.bairro;
-          c.cidade = r.localidade || c.cidade;
+          c.cidade = r.cidade || c.cidade;
           c.uf = r.uf || c.uf;
+          if (r.ibge) c.ibge = r.ibge;
+          if (r.lat != null) c.geoCep = { lat: r.lat, lon: r.lon, cep: r.cep }; else delete c.geoCep;
           if (redesenhar) redesenhar();
-        } catch (e) { UI.toast('Não foi possível consultar o CEP (sem internet?).', 'erro'); }
+          if (r.fontes.indexOf('ViaCEP') < 0) UI.toast('Endereço pela BrasilAPI (o ViaCEP não respondeu agora).', 'info');
+        } catch (e) { UI.toast(e.message === 'CEP não encontrado.' ? e.message : 'Não foi possível consultar o CEP: ' + e.message, 'erro'); }
+        btnCep.disabled = false;
       }
     }, 'Buscar CEP');
+    // CNPJ: dados da Receita Federal (BrasilAPI)
+    const btnCnpj = BA.botaoCnpj({
+      alvo: function () { return c; }, doc: function () { return c.documento; },
+      mapa: {
+        nome: { rot: 'razão social', v: 'razao' }, nomeFantasia: { rot: 'nome fantasia', v: 'fantasia' }, telefone: { rot: 'telefone', v: 'telefone' },
+        email: { rot: 'e-mail', v: 'email' }, cep: { rot: 'CEP', v: 'cep' }, endereco: { rot: 'endereço', v: 'endereco' }, numero: { rot: 'número', v: 'numero' },
+        bairro: { rot: 'bairro', v: 'bairro' }, cidade: { rot: 'cidade', v: 'cidade' }, uf: { rot: 'UF', v: 'uf' }
+      },
+      depois: function (e) {
+        c.documento = e.cnpj;
+        if (e.ibge) c.ibge = e.ibge;
+        c.receita = { situacao: e.situacao, resumo: BA.resumoCnpj(e), consultadoEm: U.todayISO() };
+        if (redesenhar) redesenhar();
+        // o CEP da empresa: grafia com acentos (a Receita grava sem), código IBGE e as coordenadas aproximadas
+        if (e.cep && String(c.cep || '').replace(/\D/g, '') === e.cep.replace(/\D/g, '')) {
+          BA.cep(e.cep).then(function (r) {
+            BA.acentuar(c, r, { endereco: 'endereco', bairro: 'bairro', cidade: 'cidade' });
+            if (r.ibge) c.ibge = r.ibge;
+            if (r.lat != null) c.geoCep = { lat: r.lat, lon: r.lon, cep: r.cep };
+            if (redesenhar) redesenhar();
+          }).catch(function () { /* fica a grafia da Receita */ });
+        }
+      }
+    });
+    const receita = c.receita && c.receita.resumo
+      ? { el: h('p.nota.span2' + (c.receita.situacao && c.receita.situacao !== 'ATIVA' ? '.aviso' : ''), '🏛 ' + c.receita.resumo + ' (consulta de ' + U.dataBR(c.receita.consultadoEm) + ').') } : null;
     return [
       { k: 'nome', label: 'Nome / Razão social', required: true, cls: 'span2' },
       { k: 'nomeFantasia', label: 'Nome fantasia (empresas)' },
       { k: 'inscricaoEstadual', label: 'Inscrição estadual' },
-      { k: 'documento', label: 'CPF / CNPJ' },
+      { el: h('div.campo.com-botao', UI.campo({ k: 'documento', label: 'CPF / CNPJ' }, c), btnCnpj) },
       { k: 'telefone', label: 'Telefone', type: 'tel' },
       { k: 'email', label: 'E-mail', type: 'email' },
       { el: h('div.campo.com-botao', UI.campo({ k: 'cep', label: 'CEP' }, c), btnCep) },
@@ -82,7 +113,7 @@
       { k: 'cidade', label: 'Cidade' },
       { k: 'uf', label: 'UF', type: 'select', options: UF_OPTS },
       { k: 'observacoes', label: 'Observações', type: 'textarea', cls: 'span2' }
-    ];
+    ].concat(receita ? [receita] : []);
   };
 
   /* ------------------------------------------------------------ equipamentos */

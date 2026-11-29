@@ -115,6 +115,8 @@ window.App = window.App || {};
     reajustarTusd: false,
     tma: 0.145,
     tmaNome: 'SELIC',
+    tmaAuto: true,             // a TMA acompanha a Selic do Banco Central (BrasilAPI), atualizada uma vez por dia
+    comparativoInvest: true,   // na proposta: a TIR comparada com o CDI e a poupança do dia
     fatorCO2: 0.0817,
     simultaneidade: 0.5,
     horizonte: 25,

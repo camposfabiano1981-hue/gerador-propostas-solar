@@ -147,6 +147,24 @@
     }
     if (App.Acesso) App.Acesso.aplicarMenu();
     iniciarAplicativo();
+    taxasDoDia();
+  }
+
+  /**
+   * Taxas do Banco Central (Selic, CDI e IPCA) pela BrasilAPI, uma vez por dia — com a sincronização ligada, só depois de
+   * receber a configuração da nuvem (para não gravar por cima dela uma cópia antiga deste aparelho).
+   */
+  function taxasDoDia() {
+    if (!App.BrasilAPI) return;
+    let feito = false;
+    const rodar = function () {
+      if (feito) return;
+      feito = true;
+      App.BrasilAPI.atualizarMercado().catch(function (e) { console.warn('Taxas do Banco Central:', e.message); });
+    };
+    const N = App.Nuvem;
+    if (N && N.configurada && N.configurada()) N.observar(function (n) { if (n.estado === 'ok' || n.estado === 'enviando') setTimeout(rodar, 3000); });
+    else setTimeout(rodar, 4000);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);

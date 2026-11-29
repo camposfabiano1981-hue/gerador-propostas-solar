@@ -309,7 +309,8 @@ window.App = window.App || {};
   /**
    * 📍 Localização do aparelho (em campo, em frente ao padrão), ⌨️ latitude/longitude digitada ou colada e, com o croqui,
    * 🛣️ ruas pelas coordenadas. o: {alvo: objeto com utm {fuso, x, y} (e geo, gravado aqui), ruas: {uc, r2, r3, r4} | null,
-   * aoMudar()}. O UTM digitado continua valendo; as ruas encontradas ficam nos campos, editáveis.
+   * aoMudar(), aproximada(): {lat, lon, cep} (coordenadas da rua pelo CEP do cliente) | null}. O UTM digitado continua valendo;
+   * as ruas encontradas ficam nos campos, editáveis.
    */
   const ULTIMA = typeof WeakMap !== 'undefined' ? new WeakMap() : { has: function () { return false; }, set: function () {}, delete: function () {}, get: function () {} };
   function barra(o) {
@@ -335,7 +336,8 @@ window.App = window.App || {};
     function pintar() {
       const ll = atual(), g = o.alvo.geo;
       info.textContent = ll
-        ? 'Latitude, longitude: ' + fmtLatLon(ll.lat, ll.lon) + (g && g.origem === 'gps' ? ' · GPS do aparelho' + (g.precisao ? ' (± ' + g.precisao + ' m)' : '') + (g.em ? ' em ' + U.dataBR(String(g.em).slice(0, 10)) : '') : '')
+        ? 'Latitude, longitude: ' + fmtLatLon(ll.lat, ll.lon) + (g && g.origem === 'gps' ? ' · GPS do aparelho' + (g.precisao ? ' (± ' + g.precisao + ' m)' : '') + (g.em ? ' em ' + U.dataBR(String(g.em).slice(0, 10)) : '') : '') +
+          (g && g.origem === 'cep' && atual() && Math.abs(atual().lat - g.lat) < 1e-6 ? ' · ⚠ aproximada pelo CEP ' + (g.cep || '') + ' (o centro da rua): confirme em campo com a localização do aparelho' : '')
         : 'Sem coordenadas: em campo, use a localização do aparelho em frente ao padrão de entrada; no escritório, digite a latitude/longitude ou o UTM.';
     }
     function aplicar(lat, lon, geo) {
@@ -420,8 +422,19 @@ window.App = window.App || {};
       type: 'button', title: 'Rua da UC, as transversais e a de trás pelo OpenStreetMap, a partir das coordenadas',
       onclick: async function () { btnRuas.disabled = true; if (await preencherRuas()) o.aoMudar(); btnRuas.disabled = false; }
     }, '🛣️ Buscar as ruas pelas coordenadas') : null;
+    // sem coordenadas: o ponto aproximado pelo CEP do cliente (BrasilAPI), para começar — o padrão é confirmado em campo
+    const ap = !atual() && o.aproximada ? o.aproximada() : null;
+    const btnCep = ap ? h('button.btn.pequeno.btn-coord-cep', {
+      type: 'button', title: 'Coordenadas do centro da rua do CEP do cliente (BrasilAPI): aproximadas, confirme em campo',
+      onclick: async function () {
+        const r = aplicar(ap.lat, ap.lon, { origem: 'cep', cep: ap.cep });
+        UI.toast('Coordenadas aproximadas pelo CEP ' + ap.cep + ' (centro da rua): fuso ' + r.fuso + ', X ' + r.x + ', Y ' + r.y + '. Confirme em campo, em frente ao padrão de entrada, com 📍.', 'aviso', 9000);
+        if (o.ruas) await preencherRuas();
+        o.aoMudar();
+      }
+    }, '📮 Aproximada pelo CEP do cliente') : null;
     pintar();
-    const box = h('div.coord-barra', h('div.barra-itens', btnGps, btnDig, btnRuas), info, situacao,
+    const box = h('div.coord-barra', h('div.barra-itens', btnGps, btnDig, btnCep, btnRuas), info, situacao,
       o.ruas ? h('small.ajuda', 'As ruas vêm do OpenStreetMap (só as coordenadas são enviadas, sem dados do cliente). Confira e corrija nos campos, se precisar.') : null);
     box.pintar = pintar;
     return box;

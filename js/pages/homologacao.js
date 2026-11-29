@@ -171,7 +171,7 @@ window.App = window.App || {};
 
     // ---------- 4. padrão de entrada, proteções e coordenadas
     const pad = hm.padrao, pr = hm.protecoes, bt = hm.bitolas, utm = hm.utm;
-    const coordH = App.Coordenadas.barra({ alvo: hm, ruas: null, aoMudar: function () { mudou(true); } });
+    const coordH = App.Coordenadas.barra({ alvo: hm, ruas: null, aoMudar: function () { mudou(true); }, aproximada: function () { return App.pontoDoCep ? App.pontoDoCep(o.inst) : null; } });
     grupo('4. Padrão de entrada, proteções e coordenadas', true, h('div',
       UI.grade([
         { k: 'disjGeral', label: 'Disjuntor geral (A)', type: 'number' },

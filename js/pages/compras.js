@@ -311,7 +311,14 @@
         { k: 'situacao', label: 'Situação', type: 'select', options: Cp.SITUACOES.map(function (s) { return { v: s.id, t: s.label }; }) },
         { k: 'docFornecedor', label: 'Nº do orçamento / pedido do fornecedor' },
         { k: 'fornecedor.nome', label: 'Fornecedor', required: true, cls: 'span2' },
-        { k: 'fornecedor.cnpj', label: 'CNPJ' },
+        { el: h('div.campo.com-botao', UI.campo({ k: 'fornecedor.cnpj', label: 'CNPJ' }, c, mudou), App.BrasilAPI.botaoCnpj({
+          alvo: function () { return c; }, doc: function () { return c.fornecedor.cnpj; },
+          mapa: {
+            'fornecedor.nome': { rot: 'fornecedor', v: function (e) { return e.fantasia || e.razao; } }, 'fornecedor.telefone': { rot: 'telefone', v: 'telefone' },
+            'fornecedor.cidade': { rot: 'cidade', v: function (e) { return [e.cidade, e.uf].filter(Boolean).join('/'); } }
+          },
+          depois: function (e) { c.fornecedor.cnpj = e.cnpj; c.fornecedor.razao = e.razao; mudou(); desenhar('pedido'); }
+        })) },
         { k: 'fornecedor.telefone', label: 'Telefone', type: 'tel' },
         { k: 'fornecedor.cidade', label: 'Cidade' },
         { k: 'vendedor', label: 'Vendedor / contato' },

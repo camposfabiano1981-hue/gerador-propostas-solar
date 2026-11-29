@@ -68,7 +68,32 @@
     cont.appendChild(h('div.card', UI.grade([
       { k: 'razao', label: 'Razão social / nome da empresa', required: true, cls: 'span2' },
       { k: 'nomeCurto', label: 'Nome curto', help: 'Usado em "Garantia Instalação …".' },
-      { k: 'cnpj', label: 'CNPJ' },
+      { el: h('div.campo.com-botao', UI.campo({ k: 'cnpj', label: 'CNPJ' }, emp, marcar), App.BrasilAPI.botaoCnpj({
+        alvo: function () { return emp; }, doc: function () { return emp.cnpj; },
+        mapa: {
+          razao: { rot: 'razão social', v: 'razao' }, razaoSocial: { rot: 'razão social (contratos)', v: 'razao' }, nomeFantasia: { rot: 'nome fantasia', v: 'fantasia' },
+          cidade: { rot: 'cidade', v: 'cidade' }, uf: { rot: 'UF', v: 'uf' }, endereco: { rot: 'endereço', v: function (e) { return [e.endereco, e.numero].filter(Boolean).join(', '); } },
+          bairro: { rot: 'bairro', v: 'bairro' }, cep: { rot: 'CEP', v: 'cep' }, telefone: { rot: 'telefone', v: 'telefone' }, email: { rot: 'e-mail', v: 'email' }
+        },
+        depois: function (e, preenchidos) {
+          emp.cnpj = e.cnpj;
+          // os campos já na tela recebem os valores (sem redesenhar: o resto do que foi digitado continua)
+          const mostrar = function () {
+            ['cnpj', 'razao', 'razaoSocial', 'nomeFantasia', 'cidade', 'uf', 'endereco', 'bairro', 'cep', 'telefone', 'email'].forEach(function (k) {
+              const inp = cont.querySelector('[data-k="' + k + '"]');
+              if (inp && inp.value !== String(emp[k] == null ? '' : emp[k])) inp.value = emp[k] == null ? '' : emp[k];
+            });
+          };
+          mostrar();
+          marcar();
+          // a grafia com acentos pelo CEP (a Receita grava sem)
+          if (e.cep && String(emp.cep || '').replace(/\D/g, '') === e.cep.replace(/\D/g, '')) {
+            App.BrasilAPI.cep(e.cep).then(function (r) {
+              if (App.BrasilAPI.acentuar(emp, r, { bairro: 'bairro', cidade: 'cidade' }).length) mostrar();
+            }).catch(function () { /* fica a grafia da Receita */ });
+          }
+        }
+      })) },
       { k: 'registroTipo', label: 'Conselho / registro', placeholder: 'CFT-BR, CREA…' },
       { k: 'registro', label: 'Nº do registro' },
       { k: 'cidade', label: 'Cidade' },
@@ -196,6 +221,30 @@
       { k: 'limiteKwp.tri', label: 'Trifásica', type: 'number', suffix: 'kWp' }
     ], prem, marcar, 3)));
 
+    // taxas do Banco Central (BrasilAPI): as últimas consultadas e o botão para atualizar agora
+    function textoTaxas(m) {
+      return m ? 'Banco Central em ' + U.dataBR(m.data) + ': Selic ' + U.fmt(m.selic, 2) + '% · CDI ' + U.fmt(m.cdi, 2) + '% · IPCA (12 meses) ' + U.fmt(m.ipca, 2) + '% — pela BrasilAPI.'
+        : 'As taxas do Banco Central (Selic, CDI e IPCA) ainda não foram consultadas neste aparelho.';
+    }
+    function taxasBox() {
+      const nota = h('p.nota', textoTaxas(S.configBruta().mercado));
+      const btn = h('button.btn.pequeno.btn-taxas', {
+        type: 'button', onclick: async function () {
+          btn.disabled = true;
+          try {
+            const m = await App.BrasilAPI.atualizarMercado(true);
+            nota.textContent = textoTaxas(m);
+            const p2 = S.config().premissas;
+            if (prem.tmaAuto !== false) { prem.tma = p2.tma; prem.tmaNome = p2.tmaNome; }
+            if (!sujo) UI.despachar(true);
+            UI.toast('Taxas atualizadas: Selic ' + U.fmt(m.selic, 2) + '%, CDI ' + U.fmt(m.cdi, 2) + '%, IPCA ' + U.fmt(m.ipca, 2) + '%.' + (prem.tmaAuto !== false ? ' A TMA acompanha a Selic.' : ''), 'ok');
+          } catch (e) { UI.toast(e.message, 'erro'); }
+          btn.disabled = false;
+        }
+      }, '↻ Atualizar as taxas agora');
+      return h('div.span-all.taxas-bc', nota, btn);
+    }
+
     cont.appendChild(h('div.card', h('h3', 'Financeiro'), UI.grade([
       { k: 'inflacaoTarifa', label: 'Inflação tarifária', type: 'pct', suffix: '% a.a.' },
       { k: 'reajusteCosip', label: 'Reajuste anual da COSIP', type: 'pct', suffix: '% a.a.', help: '0% = COSIP fixa (valor nominal).' },
@@ -203,7 +252,10 @@
       { k: 'tma', label: 'Taxa de desconto (TMA)', type: 'pct', suffix: '% a.a.', help: 'Usada no VPL e no payback descontado.' },
       { k: 'tmaNome', label: 'Nome da taxa', placeholder: 'SELIC' },
       { k: 'horizonte', label: 'Horizonte de análise', type: 'int', suffix: 'anos' },
-      { k: 'fatorCO2', label: 'Fator de emissão', type: 'number', suffix: 'kg CO₂/kWh' }
+      { k: 'fatorCO2', label: 'Fator de emissão', type: 'number', suffix: 'kg CO₂/kWh' },
+      { k: 'tmaAuto', label: 'Atualizar a TMA pela Selic do dia (Banco Central, uma vez por dia)', type: 'checkbox', cls: 'span2' },
+      { k: 'comparativoInvest', label: 'Na proposta: comparar a TIR com o CDI e a poupança', type: 'checkbox' },
+      { el: taxasBox() }
     ], prem, marcar, 3)));
 
     prem.preco = Object.assign({}, D.premissas.preco, prem.preco || {});

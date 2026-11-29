@@ -23,6 +23,7 @@ window.App = window.App || {};
       empresa: cfg.empresa,
       premissas: cfg.premissas,
       textos: cfg.textos,
+      mercado: cfg.mercado || null,   // Selic, CDI e IPCA do Banco Central (BrasilAPI)
       equipamentos: S.list('equipamentos'),
       concessionarias: S.list('concessionarias'),
       localidades: S.list('localidades'),

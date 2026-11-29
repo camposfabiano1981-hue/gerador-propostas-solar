@@ -631,6 +631,21 @@ window.App = window.App || {};
     ];
     cartoesInv.forEach(function (c) { c.sz = 28; });
     b.push(grade(cartoesInv, 3, cartao));
+    // a rentabilidade do sistema ao lado das aplicações financeiras, com as taxas do Banco Central do dia (BrasilAPI)
+    const mer = ctx.mercado, cmpInv = mer && App.BrasilAPI && (mer.cdi > 0 || mer.selic > 0) ? App.BrasilAPI.comparativo(mer) : null;
+    if (cmpInv && prem.comparativoInvest !== false && (!og || comDiesel) && (f.tir != null || f.tirAcima)) {
+      const real = f.tir != null && cmpInv.ipca > 0 ? ((1 + f.tir) / (1 + cmpInv.ipca / 100) - 1) * 100 : null;
+      b.push(subtitulo('Comparado com as aplicações financeiras', 160));
+      b.push(grade([
+        { rot: 'Energia solar (TIR)', valor: f.tir != null ? U.fmt(f.tir * 100, 1) + '% a.a.' : 'acima de 1.000% a.a.', tom: 'verde', sz: 26,
+          sub: (comDiesel ? 'diesel evitado' : 'economia na conta') + ', sem imposto de renda' + (real != null ? ' · ≈ ' + U.fmt(real, 1) + '% a.a. acima da inflação' : '') },
+        { rot: 'CDI', valor: U.fmt(cmpInv.cdi, 2) + '% a.a.', sz: 26, sub: '≈ ' + U.fmt(cmpInv.cdiLiquido, 2) + '% a.a. líquido do imposto de renda (15%)' },
+        { rot: 'Poupança', valor: U.fmt(cmpInv.poupanca, 2) + '% a.a.', sz: 26, sub: '+ TR · isenta de imposto de renda' }
+      ], 3, cartao));
+      b.push(T('Selic ' + U.fmt(cmpInv.selic, 2) + '% a.a., CDI e IPCA (' + U.fmt(cmpInv.ipca, 2) + '% em 12 meses) do Banco Central em ' + U.dataBR(mer.data) +
+        '. A TIR do sistema considera ' + (comDiesel ? 'o reajuste do diesel de ' + U.fmtSmart(prem.offgrid.reajusteDiesel * 100, 1) : 'o reajuste da tarifa de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1)) +
+        '% ao ano; rentabilidade de aplicações não é garantida.', { after: 40 }, { color: CINZA, sz: 16 }));
+    }
     if (App.Chart && App.Chart.saldoDataURL && (!og || comDiesel)) {
       b.push(subtitulo('Seu dinheiro ao longo do tempo (saldo acumulado)', 200));
       const ptsSaldo = [{ rot: 'Hoje', v: -r.total }].concat(f.anos.map(function (a) { return { rot: String(a.ano), v: a.acumulado }; }));

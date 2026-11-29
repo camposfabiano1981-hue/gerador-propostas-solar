@@ -2985,5 +2985,34 @@
     ok('croqui: sem a cópia do croqui do modelo e sem os campos dele', cmds.length === 1 && cmds[0].t === 'linha' && !cmds.moverRegiao && cmds.pularRegioes[0] === P.CROQUI.r);
   })();
 
+  // ---------------------------------------------------------------- BrasilAPI: CNPJ, CEP e taxas do Banco Central
+  (function () {
+    const B = App.BrasilAPI;
+    ok('brasilapi: CNPJ com dígitos verificadores', B.cnpjValido('33.000.167/0001-01') && !B.cnpjValido('33.000.167/0001-02') && !B.cnpjValido('11111111111111') && !B.cnpjValido('123'));
+    // resposta fictícia no formato da BrasilAPI (Receita Federal)
+    const e = B.normalizarCnpj({ cnpj: '33000167000101', razao_social: 'SOLAR EXEMPLO ENERGIA LTDA', nome_fantasia: 'SOLAR EXEMPLO', descricao_situacao_cadastral: 'ATIVA',
+      data_situacao_cadastral: '2015-03-10', data_inicio_atividade: '2015-03-10', cnae_fiscal: 4321500, cnae_fiscal_descricao: 'Instalação e manutenção elétrica', porte: 'MICRO EMPRESA',
+      opcao_pelo_simples: true, opcao_pelo_mei: false, descricao_tipo_de_logradouro: 'AVENIDA', logradouro: 'REPUBLICA DO CHILE', numero: '100', complemento: 'SALA 2',
+      bairro: 'CENTRO', municipio: 'CORUMBA', uf: 'MS', cep: '79300000', codigo_municipio_ibge: 5003207, ddd_telefone_1: '6732311234', email: 'CONTATO@EXEMPLO.COM.BR', qsa: [{ nome_socio: 'FULANO DE TAL', qualificacao_socio: 'Sócio-Administrador' }] });
+    igual('brasilapi: CNPJ no formato do CRM (nomes, endereço, telefone, CEP, CNAE)',
+      [e.cnpj, e.razao, e.fantasia, e.endereco, e.numero, e.complemento, e.bairro, e.cidade, e.uf, e.cep, e.ibge, e.telefone, e.email, e.cnae, e.ativa, e.simples, e.socios.length].join(' | '),
+      '33.000.167/0001-01 | SOLAR EXEMPLO ENERGIA LTDA | SOLAR EXEMPLO | Avenida Republica do Chile | 100 | Sala 2 | Centro | Corumba | MS | 79300-000 | 5003207 | (67) 3231-1234 | contato@exemplo.com.br | 4321-5/00 — Instalação e manutenção elétrica | true | true | 1');
+    ok('brasilapi: resumo da situação na Receita', /^Situação na Receita: ATIVA desde 10\/03\/2015 · aberta em 10\/03\/2015 · MICRO EMPRESA · Simples Nacional · CNAE 4321-5\/00/.test(B.resumoCnpj(e)), B.resumoCnpj(e));
+    igual('brasilapi: CNAE com o zero da frente', B.normalizarCnpj({ cnae_fiscal: 600001, cnae_fiscal_descricao: 'Extração de petróleo e gás natural' }).cnae, '0600-0/01 — Extração de petróleo e gás natural');
+    const cli = { nome: 'Solar Exemplo', telefone: '', cidade: 'Corumbá' };
+    const ap = B.aplicar(cli, e, { nome: { rot: 'razão social', v: 'razao' }, telefone: { rot: 'telefone', v: 'telefone' }, cidade: { rot: 'cidade', v: 'cidade' } }, false);
+    ok('brasilapi: preenche os vazios e aponta os diferentes (sem trocar)', cli.telefone === '(67) 3231-1234' && cli.nome === 'Solar Exemplo' && ap.preenchidos.join() === 'telefone' && ap.diferentes.map(function (d) { return d.k; }).join() === 'nome,cidade', ap);
+    const ac = { endereco: 'Avenida Republica do Chile', bairro: 'Centro', cidade: 'Corumba' };
+    const feitos = B.acentuar(ac, { endereco: 'Avenida República do Chile', bairro: 'Centro', cidade: 'Corumbá' }, { endereco: 'endereco', bairro: 'bairro', cidade: 'cidade' });
+    ok('brasilapi: grafia com acentos pelo CEP (só quando é o mesmo nome)', ac.endereco === 'Avenida República do Chile' && ac.cidade === 'Corumbá' && feitos.join() === 'endereco,cidade' &&
+      B.acentuar({ cidade: 'Ladário' }, { cidade: 'Corumbá' }, { cidade: 'cidade' }).length === 0, ac);
+    igual('brasilapi: nomes da Receita em caixa normal', B.titulo('RUA SETE DE SETEMBRO E DOS ANJOS III'), 'Rua Sete de Setembro e dos Anjos III');
+    igual('brasilapi: telefones', [B.fmtTelefone('67999887766'), B.fmtTelefone('6732311234'), B.fmtTelefone('')].join(' | '), '(67) 99988-7766 | (67) 3231-1234 | ');
+    const c1 = B.comparativo({ selic: 13.75, cdi: 13.65, ipca: 4.63 }), c2 = B.comparativo({ selic: 7, cdi: 6.9, ipca: 3 });
+    ok('brasilapi: poupança (0,5% a.m. com a Selic acima de 8,5%; senão 70% da Selic) e CDI líquido do IR de 15%',
+      Math.abs(c1.poupanca - 6.1678) < 0.001 && Math.abs(c1.cdiLiquido - 11.6025) < 1e-6 && Math.abs(c2.poupanca - 4.9) < 1e-9, [c1, c2]);
+    ok('brasilapi: TMA acompanha a Selic e o comparativo vem ligado por padrão', App.DEFAULTS.premissas.tmaAuto === true && App.DEFAULTS.premissas.comparativoInvest === true);
+  })();
+
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
 })();

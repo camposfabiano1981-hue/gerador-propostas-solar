@@ -168,7 +168,7 @@ window.App = window.App || {};
     // ---------- 1. estilo, cliente e carimbo
     // coordenadas: GPS em campo, latitude/longitude digitada e as ruas do croqui pelo mapa
     if (!pr.ruas) pr.ruas = {};
-    const coord = App.Coordenadas.barra({ alvo: pr, ruas: pr.ruas, aoMudar: function () { comp(); mudou(true); } });
+    const coord = App.Coordenadas.barra({ alvo: pr, ruas: pr.ruas, aoMudar: function () { comp(); mudou(true); }, aproximada: function () { return pontoDoCep(o.inst); } });
     grupo('1. Estilo, cliente e carimbo', true, h('div',
       UI.grade([
         { k: 'estilo', label: 'Estilo da prancha', type: 'select', options: P.OPCOES_ESTILO, help: 'A: tabelas e unifilar · B: plantas, fachadas e diagramas.' },
@@ -608,6 +608,16 @@ window.App = window.App || {};
       }
     }
   }
+
+  /** Coordenadas aproximadas da rua pelo CEP do cliente da obra (gravadas ao buscar o CEP no cadastro): {lat, lon, cep} ou null. */
+  function pontoDoCep(inst) {
+    const cli = inst && inst.clienteId ? App.Store.get('clientes', inst.clienteId) : null, g = cli && cli.geoCep;
+    if (!g || !isFinite(g.lat) || !isFinite(g.lon)) return null;
+    // vale só para o CEP que está no cadastro
+    if (g.cep && String(cli.cep || '').replace(/\D/g, '') !== String(g.cep).replace(/\D/g, '')) return null;
+    return { lat: Number(g.lat), lon: Number(g.lon), cep: g.cep || cli.cep };
+  }
+  App.pontoDoCep = pontoDoCep;
 
   App.PranchasTela = { secao: secao };
 })(window.App);
