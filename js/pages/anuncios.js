@@ -53,10 +53,11 @@ window.App = window.App || {};
       if (total < 2) return;
       const ks = A.kitsDoAnuncio(st);
       navSlides.appendChild(h('button.btn.pequeno', { type: 'button', 'aria-label': 'Arte anterior', disabled: slide === 0, onclick: function () { slide--; desenharArte(); } }, '◀'));
-      ks.forEach(function (k, i) {
-        const T = A.textos(st, i), rot = st.modelo === 'geracao' ? (T.numero ? T.numero + ' kWh' : 'kit ' + (i + 1)) : (k.nome || 'kit ' + (i + 1));
+      for (let i = 0; i < total; i++) {
+        const sl = A.slide(st, i), k = ks[sl.kit] || {}, T = sl.marcas ? null : A.textos(st, sl.kit);
+        const rot = sl.marcas ? 'Marcas' : st.modelo === 'geracao' ? (T.numero ? T.numero + ' kWh' : 'kit ' + (sl.kit + 1)) : (k.nome || 'kit ' + (sl.kit + 1));
         navSlides.appendChild(h('button.btn.pequeno' + (i === slide ? '.ativo' : ''), { type: 'button', 'aria-pressed': String(i === slide), onclick: function () { slide = i; desenharArte(); } }, (i + 1) + ' · ' + rot));
-      });
+      }
       navSlides.appendChild(h('button.btn.pequeno', { type: 'button', 'aria-label': 'Próxima arte', disabled: slide >= total - 1, onclick: function () { slide++; desenharArte(); } }, '▶'));
     }
     async function desenharArte() {
@@ -78,6 +79,10 @@ window.App = window.App || {};
         if (st.mostrarPreco !== false && !(U.num(k.preco) > 0)) falta.push('informe o preço à vista do kit ' + (i + 1) + ' (ou desmarque "Mostrar o preço")');
       });
       if (m.tpl === 'painel' && !rec.foto) falta.push('sem foto: entrou a ilustração — escolha um projeto realizado ou envie uma foto');
+      if (A.slide(st, slide).marcas) {
+        const sem = A.textosMarcas(st).grupos.reduce(function (a, gr) { return a + gr.itens.filter(function (x) { return !x.fotoId || !rec.marcas[x.fotoId]; }).length; }, 0);
+        if (sem) falta.push(sem + (sem > 1 ? ' marcas sem logotipo: sai o nome' : ' marca sem logotipo: sai o nome') + ' (envie os logotipos no cartão Marcas)');
+      }
       aviso.textContent = falta.length ? '⚠ ' + falta.join('; ') + '.' : '';
     }
     function mudou(remontar, novaFoto) {
@@ -141,17 +146,66 @@ window.App = window.App || {};
       const acoes = h('div.barra-itens',
         doCad ? h('button.btn.pequeno', { type: 'button', onclick: function () { Object.assign(k, A.dadosDoKit(doCad, ctx)); mudou(true); } }, '↻ Recalcular pelo kit') : null,
         (multi && st.kits.length > 2) || (carrossel && st.kits.length > 1) ? h('button.btn.pequeno.perigo', { type: 'button', onclick: function () { st.kits.splice(i, 1); mudou(true); } }, 'Remover') : null,
-        carrossel && i > 0 ? h('button.btn.pequeno', { type: 'button', title: 'Passar esta arte para antes', onclick: function () { st.kits.splice(i - 1, 0, st.kits.splice(i, 1)[0]); slide = i - 1; mudou(true); } }, '↑ Antes') : null);
+        carrossel && i > 0 ? h('button.btn.pequeno', { type: 'button', title: 'Passar esta arte para antes', onclick: function () { st.kits.splice(i - 1, 0, st.kits.splice(i, 1)[0]); slide = A.indiceDoKit(st, i - 1); mudou(true); } }, '↑ Antes') : null);
       return h('div.anuncio-kit', h('div.grade', sel), grade, acoes);
+    }
+    // marcas (inversores e módulos) com o logotipo de cada uma: a arte das marcas, sozinha ou no carrossel
+    function cartaoMarcas(m) {
+      const grupo = function (k, titulo) {
+        const lista = st.marcas[k], box = h('div.marcas-grupo', h('h4', titulo));
+        lista.forEach(function (it, i) {
+          const img = h('img.marca-logo', { alt: 'Logotipo ' + (it.nome || 'da marca'), hidden: !it.fotoId });
+          if (it.fotoId && App.Fotos) App.Fotos.obter(it.fotoId).then(function (f) { if (f && f.dataURL) img.src = f.dataURL; }, function () {});
+          const nome = h('input', { type: 'text', value: it.nome || '', placeholder: 'Marca', 'aria-label': titulo + ': marca ' + (i + 1), 'data-marca': k + '-' + i });
+          nome.addEventListener('input', function () { it.nome = nome.value; mudou(false); });
+          const arq = h('input', { type: 'file', accept: 'image/*', 'aria-label': 'Logotipo de ' + (it.nome || 'marca'), 'data-logo': k + '-' + i });
+          arq.addEventListener('change', async function () {
+            const f = arq.files && arq.files[0];
+            if (!f) return;
+            try { const ft = await App.Fotos.preparar(f, 900, 260000); it.fotoId = await App.Fotos.salvar(ft); mudou(true, true); }
+            catch (e) { UI.toast('Não foi possível usar o logotipo: ' + e.message, 'erro'); }
+          });
+          box.appendChild(h('div.marca-linha', h('div.marca-quadro', img, it.fotoId ? null : h('span', 'sem logo')), nome,
+            h('label.btn.pequeno.marca-enviar', it.fotoId ? '🖼 Trocar logo' : '🖼 Enviar logo', arq),
+            it.fotoId ? h('button.btn.pequeno', { type: 'button', onclick: function () { it.fotoId = ''; mudou(true, true); } }, 'Tirar logo') : null,
+            h('button.btn.pequeno.perigo', { type: 'button', 'aria-label': 'Remover ' + (it.nome || 'marca'), onclick: function () { lista.splice(i, 1); mudou(true, true); } }, '✕')));
+        });
+        if (lista.length < A.MAX_MARCAS) box.appendChild(h('button.btn.pequeno', { type: 'button', onclick: function () { lista.push({ nome: '', fotoId: '' }); mudou(true); } }, '+ Adicionar marca'));
+        return box;
+      };
+      const vaz = A.textosMarcas(Object.assign({}, st, { marcasTitulo: '', marcasFrase: '' }));
+      const opcoes = m.carrossel ? UI.grade([
+        { k: 'marcasSlide', label: 'Incluir a arte das marcas no carrossel', type: 'checkbox' },
+        { k: 'marcasPos', label: 'Posição da arte das marcas', type: 'select', options: [{ v: 'fim', t: 'No fim do carrossel' }, { v: 'inicio', t: 'No começo do carrossel' }] }
+      ], st, function (k) { if (k === 'marcasSlide' && st.marcasSlide) slide = A.indiceDoKit(st, 0) === 1 ? 0 : A.slides(st) - 1; mudou(true, true); }, 2) : null;
+      const mostrar = m.tpl === 'marcas' || st.marcasSlide;
+      return h('div.card', h('h3', 'Marcas que trabalhamos'), opcoes,
+        mostrar ? h('p.ajuda-sec', 'Envie o logotipo de cada marca (PNG ou JPG, de preferência com fundo branco ou transparente — os distribuidores e os fabricantes fornecem no material de divulgação). Sem o logotipo, a arte mostra o nome da marca.') : null,
+        mostrar ? UI.grade([{ k: 'marcasTitulo', label: 'Título da arte das marcas', placeholder: vaz.titulo, cls: 'span2' }, { k: 'marcasFrase', label: 'Frase', placeholder: vaz.subtitulo, cls: 'span2' }], st, function () { mudou(false); }, 2) : null,
+        mostrar ? h('div.marcas-grupos', grupo('inversores', 'Inversores'), grupo('modulos', 'Módulos (placas)')) : null);
     }
     function montar() {
       form.replaceChildren();
       const m = A.modelo(st.modelo);
+      if (m.tpl === 'marcas') {
+        form.appendChild(h('div.card', h('h3', 'Modelo e formato'), UI.grade([
+          { k: 'modelo', label: 'Modelo', type: 'select', options: A.MODELOS.map(function (x) { return { v: x.v, t: x.t }; }) },
+          { k: 'formato', label: 'Formato', type: 'select', options: A.FORMATOS.map(function (f) { return { v: f.v, t: f.t }; }) }
+        ], st, function (k) { mudou(k === 'modelo', k === 'modelo'); }, 2)));
+        form.appendChild(cartaoMarcas(m));
+        const vz = A.textos(Object.assign({}, st, { chamada: '', nota: '' }));
+        form.appendChild(h('div.card', h('h3', 'Textos da arte'), UI.grade([
+          { k: 'chamada', label: 'Botão (chamada)', placeholder: vz.chamada }, { k: 'whatsapp', label: 'WhatsApp', placeholder: '(67) 99999-0000' },
+          { k: 'whatsapp2', label: '2º WhatsApp (opcional)', placeholder: '(67) 99999-0000' },
+          { k: 'nota', label: 'Observação (rodapé)', type: 'textarea', rows: 2, placeholder: vz.nota, cls: 'span2' }
+        ], st, function () { mudou(false); }, 2)));
+        return;
+      }
       while (m.kits > 1 && st.kits.length < 2) st.kits.push(A.novoKit());
       form.appendChild(h('div.card', h('h3', 'Modelo e formato'), UI.grade([
         { k: 'modelo', label: 'Modelo', type: 'select', options: A.MODELOS.map(function (x) { return { v: x.v, t: x.t }; }) },
         { k: 'formato', label: 'Formato', type: 'select', options: A.FORMATOS.map(function (f) { return { v: f.v, t: f.t }; }) }
-      ], st, function (k) { mudou(k === 'modelo'); }, 2)));
+      ], st, function (k) { mudou(k === 'modelo', k === 'modelo'); }, 2)));
 
       // foto: de um projeto realizado (o modelo "obra entregue" também puxa a cidade, a potência e a economia) ou enviada
       {
@@ -209,8 +263,9 @@ window.App = window.App || {};
           usados.map(function (k, i) { return linhaKit(k, i, multi, car); }),
           h('div.barra-itens',
             multi && st.kits.length < 3 ? h('button.btn.pequeno', { type: 'button', onclick: function () { st.kits.push(A.novoKit()); mudou(true); } }, '+ Adicionar o 3º kit') : null,
-            car && st.kits.length < A.MAX_CARROSSEL ? h('button.btn.pequeno', { type: 'button', onclick: function () { st.kits.push(A.novoKit()); slide = st.kits.length - 1; mudou(true); } }, '+ Adicionar kit (mais uma arte)') : null,
+            car && st.kits.length < A.MAX_CARROSSEL ? h('button.btn.pequeno', { type: 'button', onclick: function () { st.kits.push(A.novoKit()); slide = A.indiceDoKit(st, st.kits.length - 1); mudou(true); } }, '+ Adicionar kit (mais uma arte)') : null,
             car && kitsCad.length > 1 ? h('button.btn.pequeno', { type: 'button', onclick: todos }, '☰ Usar todos os kits do cadastro (' + Math.min(kitsCad.length, A.MAX_CARROSSEL) + ')') : null)));
+        if (car) form.appendChild(cartaoMarcas(m));
       }
       // textos (em branco = os do modelo)
       const vazio = A.textos(Object.assign({}, st, { titulo: '', subtitulo: '', destaque: '', itens: '', chamada: '', nota: '', local: '' }), slide);

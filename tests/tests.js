@@ -3056,8 +3056,22 @@
       A.textos(gp, 2).preco === '' && P1.validade === 'Condição válida até 20/12/2026' && /🔹 700 kWh\/mês — Kit 5,58 kWp — R\$ 13\.500 à vista/.test(tgp) && /⏳ Condição válida até 20\/12\/2026/.test(tgp), [P1, tgp]);
     ok('anúncios: preço escondido ("mostrar o preço" desmarcado) e texto próprio depois do preço', A.textos(Object.assign({}, gp, { mostrarPreco: false }), 1).preco === '' &&
       !/R\$/.test(A.texto(Object.assign({}, gp, { mostrarPreco: false }))) && A.textos(Object.assign({}, gp, { precoRotulo: 'à vista ou 10x' }), 1).precoRotulo === 'à vista ou 10x');
+    const gm = Object.assign({}, gp, { marcasSlide: true });
+    ok('anúncios: arte das marcas no fim do carrossel (3 kits + marcas) e no começo', A.slides(gm) === 4 && A.slide(gm, 3).marcas && A.slide(gm, 2).kit === 2 &&
+      A.slide(Object.assign({}, gm, { marcasPos: 'inicio' }), 0).marcas && A.slide(Object.assign({}, gm, { marcasPos: 'inicio' }), 1).kit === 0 && A.indiceDoKit(Object.assign({}, gm, { marcasPos: 'inicio' }), 2) === 3 &&
+      A.nomeArquivo(gm, 3, 4) === 'Anuncio - 04 - Marcas - feed.png' && A.nomeArquivo(gm, 1, 4) === 'Anuncio - 02 - Kit solar 700 kWh - feed.png');
+    const M = A.textosMarcas(gm);
+    ok('anúncios: marcas do padrão (inversores e módulos) e a linha das marcas no texto do carrossel', M.grupos[0].itens.map(function (x) { return x.nome; }).join() === 'Sungrow,Huawei,Sofar,GoodWe,Solis,Solplanet' &&
+      M.grupos[1].itens.map(function (x) { return x.nome; }).join() === 'JinkoSolar,DMEGC,Ronma,OSDA,Trina Solar,JA Solar' && M.titulo === 'Marcas que *trabalhamos*' && M.whatsapp2 === '(67) 3231-0001' &&
+      /🏷️ Marcas que trabalhamos — inversores: Sungrow, Huawei, Sofar, GoodWe, Solis e Solplanet; módulos fotovoltaicos: JinkoSolar, DMEGC, Ronma, OSDA, Trina Solar e JA Solar\./.test(A.texto(gm)), [M, A.texto(gm)]);
+    const so = A.estado({ modelo: 'marcas', whatsapp: '(67) 3231-0000', marcas: { inversores: [{ nome: 'Marca A', fotoId: 'foto-1' }, { nome: '' }], modulos: [] } });
+    const tso = A.texto(so);
+    ok('anúncios: modelo "Marcas que trabalhamos" sozinho (uma arte, marcas vazias fora, grupo vazio fora do texto)', A.slides(so) === 1 && A.slide(so, 0).marcas && A.nomeArquivo(so) === 'Anuncio - Marcas - feed.png' &&
+      A.textosMarcas(so).grupos[0].itens.length === 1 && A.textosMarcas(so).grupos[0].itens[0].fotoId === 'foto-1' && /⚡ Inversores: Marca A\./.test(tso) && !/Módulos/.test(tso) &&
+      /Solicite seu orçamento pelo WhatsApp \(67\) 3231-0000/.test(tso) && /logotipos pertencem aos respectivos fabricantes/.test(tso), tso);
+    ok('anúncios: configuração antiga ganha as marcas do padrão', A.estado({ modelo: 'geracao' }).marcas.modulos.length === 6 && A.estado({ marcas: { inversores: [{ nome: 'X' }] } }).marcas.modulos.length === 0);
     ok('anúncios: ícones dos serviços pelo nome', ['Projeto', 'Instalação', 'Homologação', 'Garantia de 25 anos', 'Monitoramento'].map(A.iconeDoServico).join() === 'doc,engrenagem,escudo,escudo,ok');
-    ok('anúncios: 8 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 8 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
+    ok('anúncios: 9 modelos, formatos do Instagram e a configuração antiga (inclusos) aproveitada', A.MODELOS.length === 9 && A.FORMATOS.map(function (f) { return f.w + 'x' + f.h; }).join() === '1080x1350,1080x1920' &&
       A.estado({ modelo: 'destaque', inclusos: 'A\nB' }).itens === 'A\nB' && A.estado({ modelo: 'xyz' }).modelo === 'obra');
   })();
 
