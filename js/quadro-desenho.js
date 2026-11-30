@@ -275,6 +275,12 @@ window.App = window.App || {};
 
   /* ------------------------------------------------------------ diagrama unifilar (padrão AltoQi) */
 
+  /** Símbolo de quadro no unifilar (AltoQi): retângulo em pé com a diagonal do canto de cima à esquerda ao de baixo à direita. */
+  function simbQuadro(g, x, y) {
+    g.ret(x, y - 4, x + 4.5, y + 4, 0.25).ln(x, y + 4, x + 4.5, y - 4, 0.2);
+  }
+  function QC() { return App.QuadroCalc; }
+
   /**
    * Rótulos do disjuntor no padrão AltoQi: a capacidade de interrupção antes do símbolo ("3 kA") e, depois, a curva
    * ("Curva C") no minidisjuntor ou o disparador e os ajustes Ir/Im na caixa moldada. x0: início do símbolo; x: depois do símbolo.
@@ -291,11 +297,24 @@ window.App = window.App || {};
     const g = new Grupo().camada('QD-UNIFILAR');
     const L = d.linhas, n = L.length, A = d.alim;
     const passo = 12.6, yA = 412;
-    const yTopo = 446, yBase = 433 - (n - 1) * passo - 10;
+    const yTopo = 446, yBase = Math.min(433 - (n - 1) * passo - 10, d.dps.ativo ? 381 : 402);
     titulo(g, 210, 456, 'DIAGRAMA UNIFILAR - ' + (q.nome || 'QD'), 'SEM ESCALA');
-    g.txt(34, 428, d.origem ? 'Alimentado pelo ' + d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Alimentador', 2.0, 'BL');
-    g.txt(34, 424.5, A.texto, 1.8, 'BL'); g.txt(34, 421, A.isolacaoTxt + ' - ø' + A.conduto, 1.8, 'BL');
-    g.ln(34, yA, 60, yA); simbDisj(g, 60, yA, d.dg.polos);
+    // origem do alimentador como no AltoQi: o símbolo do quadro (retângulo com a diagonal) e o nome em verde — o quadro de
+    // origem ou o padrão de entrada (MED); no alimentador, as marcas dos condutores com a seção, as fases e o cabo embaixo
+    simbQuadro(g, 2, yA);
+    g.cor(VERDE).txt(4.25, yA + 5.2, d.origem ? d.origem.nome : 'MED', 2.4, 'BC').cor(PRETO);
+    g.txt(2, yA + 15.5, d.origem ? 'Alimentado pelo ' + d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Alimentado pelo padrão de entrada', 2.0, 'BL');
+    g.txt(2, yA + 12, A.texto, 1.8, 'BL');
+    const ksA = [];
+    for (let k = 0; k < A.nf; k++) ksA.push('F');
+    ksA.push('N', 'T');
+    const xm0 = 16;
+    ksA.forEach(function (k, j) { marcaFio(g, xm0 + j * 2.2, yA, k); });
+    g.txt(xm0 + (ksA.length - 1) * 1.1, yA - 2.6, QC().fmtSec(A.s), 1.6, 'TC');
+    g.txt(xm0 + (ksA.length - 1) * 2.2 + 1.6, yA + 0.8, d.fases.join('+'), 1.6, 'BL');
+    g.txt(29, yA - 5.6, 'Unipolar - Cobre - ' + A.isolacaoTxt, 1.6, 'TC');
+    g.txt(29, yA - 8.2, 'ø' + A.conduto + '(PVC)', 1.6, 'TC');
+    g.ln(6.5, yA, 60, yA); simbDisj(g, 60, yA, d.dg.polos);
     g.txt(64, yA + 3.2, d.dg.corrente + ' A', 1.8, 'BC'); rotDisj(g, 69, 64, yA, d.dg, d.dg.icc, 60);
     g.ln(68, yA, 100, yA);
     if (d.dps.ativo) {
@@ -303,8 +322,9 @@ window.App = window.App || {};
       g.ln(80, 394, 80, 389); terra(g, 80, 389, 1);
       g.txt(77, 397.5, 'DPS ' + d.dps.qtd + 'x' + d.dps.uc + 'V - ' + d.dps.imax + 'kA', 1.7, 'MR'); g.txt(77, 394.5, '#10 mm²', 1.7, 'MR');
     }
-    g.tracejado([[90, yBase], [388, yBase], [388, yTopo], [90, yTopo], [90, yBase]], 0.3, 2.5, 1.2);
-    g.cor(VERDE).txt(92, yTopo + 1.5, (q.nome || 'QD') + ' (' + br(d.inst) + ' W)', 2.4, 'BL').cor(PRETO);
+    // o disjuntor geral e o DPS ficam dentro do contorno do quadro
+    g.tracejado([[50, yBase], [388, yBase], [388, yTopo], [50, yTopo], [50, yBase]], 0.3, 2.5, 1.2);
+    g.cor(VERDE).txt(52, yTopo + 1.5, (q.nome || 'QD') + ' (' + br(d.inst) + ' W)', 2.4, 'BL').cor(PRETO);
     g.ln(100, 440, 100, yBase + 4, 0.6);
     terra(g, 100, yBase + 4, 0.9);
     L.forEach(function (c, i) {
@@ -330,7 +350,7 @@ window.App = window.App || {};
       g.txt(251, y + 0.8, '(' + br(c.p) + ' W)', 1.7, 'BR'); g.txt(251, y - 0.8, c.fases, 1.6, 'TR');
       if (c.tipo === 'quadro') {
         // quadro alimentado: símbolo de quadro e o nome em verde (como no AltoQi)
-        g.ret(253, y - 2.2, 258.5, y + 2.2, 0.25).ln(253, y - 2.2, 258.5, y + 2.2);
+        simbQuadro(g, 253, y);
         g.cor(VERDE).txt(260, y, c.n + ' - ' + c.desc.toUpperCase(), 1.9, 'ML').cor(PRETO);
       } else g.txt(254, y, c.n + ' (' + c.desc.toUpperCase() + ')', 1.9, 'ML');
     });
