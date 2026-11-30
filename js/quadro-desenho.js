@@ -323,8 +323,8 @@ window.App = window.App || {};
         for (let k = 0; k < c.nf; k++) ks.push('F');
         if (c.neutro) ks.push('N');
         ks.push('T');
-        ks.forEach(function (k, j) { marcaFio(g, 145 + j * 1.4, y, k); });
-        g.txt(146.5, y - 2.6, c.sec, 1.6, 'TC');
+        ks.forEach(function (k, j) { marcaFio(g, 144 + j * 2.2, y, k); });
+        g.txt(144 + (ks.length - 1) * 1.1, y - 2.6, c.sec, 1.6, 'TC');
         g.txt(158, y + 0.8, c.iso === 'EPR' ? 'Unipolar - EPR (90°C)' : 'Unipolar - PVC (70°C)', 1.7, 'BL');
       }
       g.txt(251, y + 0.8, '(' + br(c.p) + ' W)', 1.7, 'BR'); g.txt(251, y - 0.8, c.fases, 1.6, 'TR');
@@ -355,21 +355,18 @@ window.App = window.App || {};
     g.txt(xMeio, 436.5, 'Unipolar - Cobre - ' + A.isolacaoTxt, 1.9, 'BC');
     g.pl([[XB[fs[0]] - 2.5, 435.3, 0.07], [xPE + 2.5, 435.3, 0]], 0.2);
     // DG e DPS
-    fs.forEach(function (f) { disjV(g, XB[f], 428); });
-    if (fs.length > 1) g.cor(VERM).tracejado([[XB[fs[0]] - 1.53, 425], [XB[fs[fs.length - 1]] - 1.53, 425]], 0.15, 0.8, 0.5).cor(PRETO);
-    g.txt(XB[fs[0]] - 2.8, 425, d.dg.corrente + ' A', 1.9, 'MR');
-    g.txt(XB[fs[0]] - 2.8, 421.8, 'Geral ' + d.dg.polos + 'P - ' + (d.dg.tipo === 'cm' ? d.dg.disparador : 'curva ' + d.dg.curva), 1.6, 'MR');
-    if (d.dg.tipo === 'cm') g.txt(XB[fs[0]] - 2.8, 418.8, 'Ir ' + br(d.dg.ir) + ' A / Im ' + br(d.dg.im) + ' A', 1.5, 'MR');
+    fs.forEach(function (f) { disjV(g, XB[f], 429); });
+    g.txt(XB[fs[0]] - 1.6, 424.8, d.dg.corrente + ' A', 1.9, 'MR');
     if (d.dps.ativo) {
       const alvo = fs.concat(['N']);
       const xd0 = xPE + 18;
       alvo.forEach(function (f, k) {
         const y = 414 - k * 3, xd = xd0 + k * 7;
-        g.disco(XB[f], y, 0.45); g.ln(XB[f], y, xd, y); g.ln(xd, y, xd, 401);
+        g.ln(XB[f], y, xd, y); g.ln(xd, y, xd, 401); ponto(g, XB[f], y);
         g.ret(xd - 1.8, 393, xd + 1.8, 401, 0.25); g.txt(xd, 397, 'DPS', 1.3, 'MC', 90); g.ln(xd, 393, xd, 389);
       });
       const xdF = xd0 + (alvo.length - 1) * 7;
-      g.ln(xd0, 389, xdF, 389); g.ln(xd0, 389, xPE, 389); g.disco(xPE, 389, 0.45);
+      g.ln(xd0, 389, xdF, 389); g.ln(xd0, 389, xPE, 389); ponto(g, xPE, 389);
       g.txt(xdF + 4, 399, 'DPS Classe ' + d.dps.classe + ' - ' + d.dps.uc + ' V - ' + d.dps.imax + ' kA (' + d.dps.qtd + 'x)', 1.8, 'ML');
       g.txt(xdF + 4, 395.5, 'Interligação #10 mm² - Cobre - PVC (70°C) - 450/750V', 1.6, 'ML');
     }
@@ -400,7 +397,7 @@ window.App = window.App || {};
     g.cor(ROXO);
     Object.keys(XB).forEach(function (f) {
       const x = XB[f];
-      if (fs.indexOf(f) >= 0) { g.pl([[x, 434], [x, 428.45]], 0.35); g.pl([[x, 421.55], [x, YBOT]], 0.35); } else g.pl([[x, 434], [x, YBOT]], 0.35);
+      if (fs.indexOf(f) >= 0) { g.pl([[x, 434], [x, 429.75]], 0.35); g.pl([[x, 419.85], [x, YBOT]], 0.35); } else g.pl([[x, 434], [x, YBOT]], 0.35);
       g.ret(x - 0.8, YBOT - 6, x + 0.8, YBOT, 0.2);
     });
     g.cor(PRETO);
@@ -415,7 +412,7 @@ window.App = window.App || {};
     if (yms['-1'].length) g.ln(411, Math.max.apply(null, yms['-1']), 411, YT);
     if (yms['1'].length) g.ln(825, YT, 825, Math.max.apply(null, yms['1']));
     g.ln(411, YT, 825, YT);
-    g.ln(xPE + 0.8, YBOT - 3, xT, YBOT - 3); g.ln(xT, YBOT - 3, xT, YT); g.disco(xT, YT, 0.45);
+    g.ln(xPE + 0.8, YBOT - 3, xT, YBOT - 3); g.ln(xT, YBOT - 3, xT, YT); ponto(g, xT, YT);
     g.txt(xT + 1.5, YT + 1.0, cores.PE || 'Verde', 1.7, 'BL'); g.ln(xT, YT, xT, Y0 - 2); terra(g, xT, Y0 - 2, 1);
     g.txt(414, Y0 + 2.5, 'Obs.: quadro ' + (q.montagem === 'embutir' ? 'de embutir' : 'de sobrepor') + ', ' + d.caixa + ' módulos DIN (' + d.modulos +
       ' ocupados); N e PE em barramentos isolados.', 1.8, 'BL');
@@ -435,17 +432,33 @@ window.App = window.App || {};
     return PRETO;
   }
 
+  // multifilar no desenho do AltoQi Builder: polo do disjuntor com os dois contatos (círculos) na linha, o arco afastado e um traço
+  // cortando o arco; o disjuntor multipolar é a sequência de polos com a corrente indicada uma vez (sem curva: ela fica no unifilar)
+  const DJ_L = 6.5;   // distância entre os contatos do polo
   function disjH(g, x0, y) {
-    g.cor(VERM).circ(x0, y, 0.45).circ(x0 + 6, y, 0.45).pl([[x0 + 0.45, y, -0.6], [x0 + 5.55, y, 0]], 0.2).ln(x0 + 3, y + 1.55, x0 + 3, y + 2.3).cor(PRETO);
+    g.cor(VERM).circ(x0, y, 0.6).circ(x0 + DJ_L, y, 0.6)
+      .pl([[x0 + 0.6, y + 0.8, -0.85], [x0 + DJ_L - 0.6, y + 0.8, 0]], 0.2)
+      .ln(x0 + DJ_L / 2, y + 2.0, x0 + DJ_L / 2, y + 4.3, 0.2).cor(PRETO);
   }
+  /** Polo do disjuntor geral no barramento vertical: contatos em ya e ya − 8,4; arco à direita com o traço horizontal. */
   function disjV(g, x, ya) {
-    g.cor(VERM).circ(x, ya, 0.45).circ(x, ya - 6, 0.45).pl([[x, ya - 0.45, 0.6], [x, ya - 5.55, 0]], 0.2).ln(x - 1.55, ya - 3, x - 2.3, ya - 3).cor(PRETO);
+    const yb = ya - 8.4, ym = (ya + yb) / 2;
+    g.cor(VERM).circ(x, ya, 0.75).circ(x, yb, 0.75)
+      .pl([[x + 1.6, ya - 0.4, -0.64], [x + 1.6, yb + 0.4, 0]], 0.2)
+      .ln(x + 1.6, ym, x + 5.6, ym, 0.2).cor(PRETO);
   }
+  /** DR: caixa vermelha sobre a fase e o neutro, o botão de teste (⊓) e a corrente. */
   function drMF(g, xa, yt, yb, corr) {
-    g.cheio(xa, yb, xa + 7, yt, BRANCO);
-    g.cor(VERM).ret(xa, yb, xa + 7, yt, 0.25).txt(xa + 3.5, (yt + yb) / 2, 'DR', 1.8, 'MC');
-    g.ln(xa + 3.5, yt, xa + 3.5, yt + 1.2).ln(xa + 2.6, yt + 1.2, xa + 4.4, yt + 1.2).cor(PRETO);
-    g.txt(xa + 3.5, yt + 1.7, corr + ' A', 1.7, 'BC');
+    const w = 5.6, xc = xa + w / 2;
+    g.cheio(xa, yb, xa + w, yt, BRANCO);
+    g.cor(VERM).ret(xa, yb, xa + w, yt, 0.25).txt(xc, (yt + yb) / 2, 'DR', 1.8, 'MC');
+    g.ln(xc - 0.5, yt, xc - 0.5, yt + 2.2, 0.2).ln(xc + 0.5, yt, xc + 0.5, yt + 2.2, 0.2).ln(xc - 1.0, yt + 2.2, xc + 1.0, yt + 2.2, 0.2).cor(PRETO);
+    g.txt(xc, yt + 2.8, corr + ' A', 1.7, 'BC');
+  }
+  /** Ligação ao barramento: ponto cinza com contorno, como no AltoQi. */
+  function ponto(g, x, y, r) {
+    r = r || 0.55;
+    g.cor('150,150,150').disco(x, y, r).cor('70,70,70').circ(x, y, r).cor(PRETO);
   }
 
   function circuitoMF(g, c, ytop, lado, XB) {
@@ -456,16 +469,15 @@ window.App = window.App || {};
     const xin = esq ? 528 : 708, xout = esq ? 416 : 820, xb = esq ? 572 : 652, xdr = esq ? 552 : 671, xmid = esq ? 564 : 669;
     cond.forEach(function (f, k) {
       const y = ys[k], xbus = XB[f];
-      g.disco(xbus, y, 0.45);
       if (f !== 'N') {
-        if (esq) { g.ln(xbus, y, xb + 6.45, y); g.ln(xb - 0.45, y, xin, y); } else { g.ln(xbus, y, xb - 0.45, y); g.ln(xb + 6.45, y, xin, y); }
+        if (esq) { g.ln(xbus, y, xb + DJ_L + 0.6, y); g.ln(xb - 0.6, y, xin, y); } else { g.ln(xbus, y, xb - 0.6, y); g.ln(xb + DJ_L + 0.6, y, xin, y); }
         disjH(g, xb, y);
       } else g.ln(xbus, y, xin, y);
+      ponto(g, xbus, y);
     });
-    if (c.nf > 1) g.cor(VERM).tracejado([[xb + 3, ys[0] + 1.53], [xb + 3, ys[c.nf - 1] + 1.53]], 0.15, 0.8, 0.5).cor(PRETO);
-    g.txt(xb + 3, ys[0] + 2.7, c.dj + ' A' + (c.disj ? (c.disj.tipo === 'cm' ? ' - ' + c.disj.disparador : c.disj.curva ? ' - ' + c.disj.curva : '') : ''), 1.8, 'BC');
+    g.txt(xb + DJ_L / 2, ys[0] + 4.9, c.dj + ' A', 1.8, 'BC');
     if (!c.reserva) {
-      if (esq) g.txt(xb - 1.2, ys[0] + 0.6, c.sec, 1.7, 'BR'); else g.txt(xb + 7.2, ys[0] + 0.6, c.sec, 1.7, 'BL');
+      if (esq) g.txt(xb - 1.0, ys[0] + 1.4, c.sec, 1.7, 'BR'); else g.txt(xb + DJ_L + 1.0, ys[0] + 1.4, c.sec, 1.7, 'BL');
       if (c.dr) drMF(g, xdr, ys[0] + 1.8, ys[ys.length - 1] - 1.8, c.idr);
     }
     const yt = ys[0] + 2.5, yb = ys[ys.length - 1] - 2.5, ym = (yt + yb) / 2;
@@ -487,7 +499,7 @@ window.App = window.App || {};
       g.txt(xmid, ys[ys.length - 1] - 2.4, 'Unipolar - Cobre - ' + (c.iso === 'EPR' ? 'EPR (90°C) - 0,6/1kV' : 'PVC (70°C) - 450/750V'), 1.6, 'TC');
       g.txt(xmid, ys[ys.length - 1] - 5.0, 'ø' + c.conduto + '(PVC)', 1.6, 'TC');
       const xv = esq ? 411 : 825;
-      g.ln(xout, ym, xv, ym); g.disco(xv, ym, 0.35);
+      g.ln(xout, ym, xv, ym); ponto(g, xv, ym, 0.4);
       rymPE = ym;
     }
     return { prox: ys[ys.length - 1] - 18, ym: rymPE };
