@@ -220,23 +220,30 @@ window.App = window.App || {};
     return g;
   }
 
+  /**
+   * Marca do condutor no eletroduto (NBR 5444): fase — traço cortando a linha; neutro — traço cortando a linha com a bandeira no
+   * alto, voltada para a esquerda; retorno — traço só acima da linha; proteção (terra) — "T" apoiado na linha.
+   */
   function marcaFio(g, x, y, k, a) {
     a = a || 1.6;
-    g.cor(k === 'N' ? CIANO : k === 'T' ? VERDE : PRETO).ln(x, y - a, x, y + a, 0.25);
-    if (k === 'T') g.ln(x - 0.7, y + a, x + 0.7, y + a, 0.25);
-    if (k === 'R') g.ln(x, y - a, x + 1.0, y - a, 0.25);
+    g.cor(k === 'N' ? CIANO : k === 'T' ? VERDE : PRETO);
+    if (k === 'T') { g.ln(x, y, x, y + a, 0.25); g.ln(x - 0.7, y + a, x + 0.7, y + a, 0.25); } else if (k === 'R') g.ln(x, y, x, y + a, 0.25);
+    else {
+      g.ln(x, y - a, x, y + a, 0.25);
+      if (k === 'N') g.ln(x - 0.9, y + a, x, y + a, 0.25);
+    }
     g.cor(PRETO);
   }
 
   function legenda(q) {
     const g = new Grupo().camada('QD-LEGENDA');
     g.txt(0, 3, 'LEGENDA', 4.0, 'BL');
-    [['F', 'F (fase)'], ['N', 'N (neutro)'], ['T', 'T (terra / PE)']].forEach(function (p, k) {
+    [['F', 'Condutor fase'], ['N', 'Condutor neutro'], ['T', 'Condutor de proteção (terra / PE)']].forEach(function (p, k) {
       const y = -6 - k * 6;
-      marcaFio(g, 2, y, p[0]); g.txt(6, y, p[1], 2.0, 'ML');
+      g.ln(-0.5, y, 5.5, y); marcaFio(g, 2.5, y, p[0]); g.txt(10, y, p[1], 2.0, 'ML');
     });
     const y0 = -26;
-    simbDisj(g, 0, y0); g.txt(10, y0, 'Disjuntor termomagnético', 2.0, 'ML');
+    simbDisj(g, 0, y0, 3); g.txt(10, y0, 'Disjuntor termomagnético (um traço por polo: 1P, 2P, 3P)', 2.0, 'ML');
     g.cor(VERM).ret(0.5, y0 - 8.5, 7.5, y0 - 4.5, 0.25).txt(4, y0 - 6.5, 'DR', 1.6, 'MC').cor(PRETO); g.txt(10, y0 - 6.5, 'Interruptor diferencial residual (IDR) 30 mA', 2.0, 'ML');
     g.cor(PRETO).disco(4, y0 - 13, 0.5); g.txt(10, y0 - 13, 'Ligação ao barramento', 2.0, 'ML');
     terra(g, 4, y0 - 17.5, 0.9); g.txt(10, y0 - 19.5, 'Aterramento', 2.0, 'ML');
@@ -246,8 +253,12 @@ window.App = window.App || {};
     return g;
   }
 
-  function simbDisj(g, x, y) {
-    g.cor(VERM).circ(x + 0.5, y, 0.5).circ(x + 7.5, y, 0.5).pl([[x + 1, y, -0.55], [x + 7, y, 0]], 0.25).cor(PRETO);
+  /** Disjuntor no unifilar: contatos, arco e um traço no alto do arco por polo (1P, 2P, 3P), como no AltoQi. */
+  function simbDisj(g, x, y, polos) {
+    g.cor(VERM).circ(x + 0.5, y, 0.5).circ(x + 7.5, y, 0.5).pl([[x + 1, y, -0.55], [x + 7, y, 0]], 0.25);
+    const n = Math.max(1, Math.min(4, polos || 1));
+    for (let k = 0; k < n; k++) { const xt = x + 4 + (k - (n - 1) / 2) * 0.75; g.ln(xt, y + 0.9, xt, y + 2.5, 0.2); }
+    g.cor(PRETO);
   }
   function terra(g, x, y, esc) {
     const s = esc || 1;
@@ -264,8 +275,8 @@ window.App = window.App || {};
     titulo(g, 210, 456, 'DIAGRAMA UNIFILAR - ' + (q.nome || 'QD'), 'SEM ESCALA');
     g.txt(34, 428, d.origem ? 'Alimentado pelo ' + d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Alimentador', 2.0, 'BL');
     g.txt(34, 424.5, A.texto, 1.8, 'BL'); g.txt(34, 421, A.isolacaoTxt + ' - ø' + A.conduto, 1.8, 'BL');
-    g.ln(34, yA, 60, yA); simbDisj(g, 60, yA);
-    g.txt(63.5, yA + 3, d.dg.corrente + ' A', 1.8, 'BC'); g.txt(69, yA + 1.2, d.dg.icc + ' kA', 1.5, 'BL');
+    g.ln(34, yA, 60, yA); simbDisj(g, 60, yA, d.dg.polos);
+    g.txt(64, yA + 3.2, d.dg.corrente + ' A', 1.8, 'BC'); g.txt(69, yA + 1.2, d.dg.icc + ' kA', 1.5, 'BL');
     g.ln(68, yA, 100, yA);
     if (d.dps.ativo) {
       g.ln(80, yA, 80, 400); g.ret(78, 394, 82, 400, 0.25); g.pl([[80, 399], [79, 397.5], [81, 396.5], [80, 395]], 0.2);
@@ -278,8 +289,8 @@ window.App = window.App || {};
     terra(g, 100, yBase + 4, 0.9);
     L.forEach(function (c, i) {
       const y = 433 - i * passo;
-      g.disco(100, y, 0.5); g.ln(100, y, 112, y); simbDisj(g, 112, y);
-      g.txt(115.5, y + 3, c.dj + ' A', 1.8, 'BC'); g.txt(120.5, y + 1.2, c.icc + ' kA', 1.5, 'BL');
+      g.disco(100, y, 0.5); g.ln(100, y, 112, y); simbDisj(g, 112, y, c.polos);
+      g.txt(116, y + 3.2, c.dj + ' A', 1.8, 'BC'); g.txt(120.5, y + 1.2, c.icc + ' kA', 1.5, 'BL');
       let x = 120;
       if (c.dr) {
         g.ln(x, y, 127, y); g.cor(VERM).ret(127, y - 2, 134, y + 2, 0.25).txt(130.5, y, 'DR', 1.5, 'MC').cor(PRETO);

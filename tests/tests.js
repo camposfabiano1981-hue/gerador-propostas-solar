@@ -3245,6 +3245,19 @@
     const esperado = L.reduce(function (a, l) { return a + l.nf + (l.neutro && !l.reserva ? 1 : 0) + (l.reserva ? 0 : 1); }, 0) + d.dps.qtd + 1 + 1;
     ok('quadros: multifilar liga cada condutor ao seu barramento (fases, neutro, PE de cada circuito, DPS)', nDots === esperado, nDots + ' x ' + esperado);
     const textos = des.itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    const uni = des.itens.filter(function (o) { return o.k === 'QD-UNIFILAR' && o.t === 'p' && o.p.length === 2; });
+    const vert = function (o) { return Math.abs(o.p[0][0] - o.p[1][0]) < 1e-6; }, horiz = function (o) { return Math.abs(o.p[0][1] - o.p[1][1]) < 1e-6; };
+    const comp = function (o) { return Math.hypot(o.p[1][0] - o.p[0][0], o.p[1][1] - o.p[0][1]); };
+    const tracosPolos = uni.filter(function (o) { return o.c === '220,0,0' && vert(o) && comp(o) < 2; }).length;
+    ok('quadros: unifilar indica os polos do disjuntor (um traço por polo no geral e nos circuitos)', tracosPolos === L.reduce(function (a, l) { return a + l.polos; }, 0) + d.dg.polos,
+      tracosPolos + ' x ' + (L.reduce(function (a, l) { return a + l.polos; }, 0) + d.dg.polos));
+    const nN = L.filter(function (l) { return l.neutro && !l.reserva; }).length;
+    const neutro = uni.filter(function (o) { return o.c === '0,150,220'; });
+    ok('quadros: marca do neutro pela NBR 5444 (traço com a bandeira no alto, à esquerda)', neutro.filter(vert).length === nN && neutro.filter(horiz).length === nN &&
+      neutro.filter(horiz).every(function (o) { return Math.min(o.p[0][0], o.p[1][0]) < Math.max(o.p[0][0], o.p[1][0]); }), neutro.length + ' / ' + nN);
+    const terraMarc = uni.filter(function (o) { return o.c === '0,140,0' && vert(o); });
+    ok('quadros: marca do terra pela NBR 5444 ("T" apoiado na linha do eletroduto)', terraMarc.length === L.filter(function (l) { return !l.reserva; }).length &&
+      terraMarc.every(function (o) { return comp(o) < 2; }));
     ok('quadros: folha com quadro de cargas, unifilar, multifilar, materiais e carimbo', ['QUADRO DE CARGAS (QDG)', 'DIAGRAMA UNIFILAR - QDG', 'DIAGRAMA MULTIFILAR - QDG',
       'DADOS DO PROJETO', 'CLIENTE TESTE', 'FULANO', 'CFT-BR nº 123', '7 (FORNO ELÉTRICO TRIFÁSICO)'].every(function (t) { return textos.indexOf(t) >= 0; }));
     ok('quadros: tudo dentro da folha A1 (moldura 25..831 x 10..584)', (function () { const b = QD.caixa(des.itens); return b.x0 >= 24 && b.x1 <= 832 && b.y0 >= 0 && b.y1 <= 585; })(), QD.caixa(des.itens));
