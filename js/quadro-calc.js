@@ -9,6 +9,9 @@
  *  - alimentador: corrente demandada da fase mais carregada (potência instalada × fator de demanda), seção, neutro, PE (tab. 58),
  *    disjuntor geral e eletroduto (taxa de ocupação de 40%);
  *  - DPS de cada fase e do neutro (TN-S), módulos DIN ocupados, tamanho do quadro e lista de materiais.
+ * Projeto com mais de um quadro (QDG, QD-1, QD-2…): cada quadro é alimentado pelo padrão de entrada ou por outro quadro; no quadro
+ * de origem ele entra como circuito (tipo "quadro") com a potência instalada e as fases do quadro alimentado e o cabo, o disjuntor e
+ * a queda do seu alimentador; a queda de tensão total dos circuitos conta desde a origem (padrão de entrada).
  * Sem DOM: usado pela tela, pelos desenhos (unifilar, multifilar e quadro de cargas) e pelos testes.
  */
 window.App = window.App || {};
@@ -59,8 +62,10 @@ window.App = window.App || {};
     { id: 'tug', t: 'Tomadas de uso geral (TUG)', curto: 'TUG', secMin: 2.5, fp: 1.0, dr: true },
     { id: 'tue', t: 'Uso específico (TUE)', curto: 'TUE', secMin: 2.5, fp: 1.0, dr: false },
     { id: 'motor', t: 'Motor / compressor', curto: 'Motor', secMin: 2.5, fp: 0.85, dr: false },
-    { id: 'reserva', t: 'Reserva', curto: 'Reserva', secMin: 2.5, fp: 1.0, dr: false }
+    { id: 'reserva', t: 'Reserva', curto: 'Reserva', secMin: 2.5, fp: 1.0, dr: false },
+    { id: 'quadro', t: 'Quadro alimentado', curto: 'Quadro', secMin: 2.5, fp: 1.0, dr: false, interno: true }
   ];
+  const ESQ_QUADRO = { tri: '3F+N+T', bi: 'F+F+N+T', mono: 'F+N+T' };
   const TENSOES = { '127/220': { fn: 127, ff: 220 }, '220/380': { fn: 220, ff: 380 } };
   const FASES = ['R', 'S', 'T'];
 
@@ -125,10 +130,14 @@ window.App = window.App || {};
   }
 
   /** Atribui as fases dos circuitos (exceto trifásicos) para equilibrar a carga: maiores primeiro, na fase/par menos carregado. */
-  function balancear(q) {
+  function balancear(q, opc) {
     const disp = fasesDisponiveis(q);
+    const filhos = (opc && opc.filhos) || {};
     const carga = {}; disp.forEach(function (f) { carga[f] = 0; });
-    const circ = (q.circuitos || []).map(function (c, i) { return { c: c, i: i, p: lerCargas(c.cargas).p / (num(c.fp, tipo(c.tipo).fp) || 1) }; });
+    const circ = (q.circuitos || []).map(function (c, i) {
+      if (c.tipo === 'quadro') return { c: c, i: i, p: filhos[c.quadroId] ? filhos[c.quadroId].vaInst : 0 };
+      return { c: c, i: i, p: lerCargas(c.cargas).p / (num(c.fp, tipo(c.tipo).fp) || 1) };
+    });
     circ.filter(function (x) { return esquema(x.c.esquema).nf === 3; }).forEach(function (x) {
       x.c.fases = disp.length === 3 ? 'RST' : disp.join('');
       disp.forEach(function (f) { carga[f] += x.p / disp.length; });
@@ -162,8 +171,11 @@ window.App = window.App || {};
    * Dimensiona o quadro. Devolve {linhas, tot (W por fase), va (VA por fase), inst, dem, demVA, fd, iProj, alim, dg, dps, idr,
    * modulos, caixa, materiais, avisos}.
    */
-  function dimensionar(q) {
+  function dimensionar(q, opc) {
     q = q || {};
+    opc = opc || {};
+    const filhos = opc.filhos || {}, quadros = opc.quadros || {};
+    const dvAcima = num(opc.dvAcima, 0);
     const V = tensao(q), disp = fasesDisponiveis(q);
     const isoC = isol(q.isolacaoCircuitos || 'PVC'), metC = metodo(q.metodo || 'B1');
     const ft = fct(q.temperatura, isoC);
@@ -175,6 +187,7 @@ window.App = window.App || {};
 
     // alimentador primeiro precisa das cargas: potências por fase
     const base = (q.circuitos || []).map(function (c, i) {
+      if (c.tipo === 'quadro') return baseQuadro(c, i);
       const tp = tipo(c.tipo), e = esquema(c.esquema);
       const cg = lerCargas(c.cargas);
       if (!cg.valido) avisos.push({ nivel: 'erro', txt: 'Circuito ' + (i + 1) + ': cargas em formato inválido (use "12x36 + 2x18" ou a potência em W).' });
@@ -185,6 +198,23 @@ window.App = window.App || {};
       fs.split('').forEach(function (f) { tot[f] += p / fs.length; va[f] += p / fp / fs.length; });
       return { c: c, i: i, tp: tp, e: e, cg: cg, fs: fs, fp: fp, p: p };
     });
+    /** Quadro alimentado por este: potência instalada e cargas por fase do próprio quadro, nas fases escolhidas aqui. */
+    function baseQuadro(c, i) {
+      const fq = quadros[c.quadroId], fr = filhos[c.quadroId];
+      if (!fq || !fr) {
+        avisos.push({ nivel: 'erro', txt: 'Circuito ' + (i + 1) + ': quadro alimentado não encontrado.' });
+        return { c: c, i: i, tp: tipo('reserva'), e: esquema('F+N+T'), cg: lerCargas(''), fs: fasesCircuito({ esquema: 'F+N+T', fases: c.fases }, q), fp: 1, p: 0, orfao: true };
+      }
+      const e = esquema(ESQ_QUADRO[fq.ligacao] || '3F+N+T');
+      if (e.nf > disp.length) avisos.push({ nivel: 'erro', txt: 'Circuito ' + (i + 1) + ': ' + fq.nome + ' é ' + (fq.ligacao === 'tri' ? 'trifásico' : 'bifásico') + ' e não cabe na ligação deste quadro.' });
+      const fs = fasesCircuito({ esquema: e.id, fases: c.fases }, q);
+      const fsF = fr.fases;
+      fs.split('').forEach(function (f, k) {
+        const fo = fsF.length === fs.length ? [fsF[k]] : fsF;
+        fo.forEach(function (x) { tot[f] += fr.tot[x] / (fsF.length === fs.length ? 1 : fs.length); va[f] += fr.va[x] / (fsF.length === fs.length ? 1 : fs.length); });
+      });
+      return { c: c, i: i, tp: tipo('quadro'), e: e, cg: lerCargas(''), fs: fs, fp: fr.vaInst > 0 ? fr.inst / fr.vaInst : 1, p: fr.inst, fq: fq, fr: fr };
+    }
     const inst = tot.R + tot.S + tot.T;
     const vaInst = va.R + va.S + va.T;
     const dem = inst * fd, demVA = vaInst * fd;
@@ -199,37 +229,29 @@ window.App = window.App || {};
     const iA = q.ligacao === 'tri' ? Math.max.apply(null, disp.map(function (f) { return va[f]; })) * fd / V.fn
       : q.ligacao === 'bi' ? Math.max(va.R, va.S) * fd / V.fn : vaInst * fd / V.fn;
     const LA = num(A.comprimento, 15);
-    const dvMaxA = Math.max(0.5, dvMaxT - dvMaxC);
+    const faA = fca(A.agrupamento);
+    const dvMaxA = Math.max(0.5, dvMaxT - dvMaxC - dvAcima);
     const dgMan = num(q.dg && q.dg.corrente, 0);
-    let sA = null, djA = null, izA = 0, dvA = 0;
+    let sA = null, djA = null, izA = 0, dvA = 0, icA = 0;
     const sManA = num(A.secao, 0);
-    for (let k = 0; k < SECOES.length; k++) {
-      const s = SECOES[k];
-      if (sManA && s < sManA) continue;
-      const iz = ic(s, carregA, isoA, metA) * ftA;
-      const dj = dgMan || disjuntor(iA);
-      const dv = kA * RHO * LA * iA / (s * (q.ligacao === 'tri' ? V.ff : vA)) * 100;
-      sA = s; djA = dj; izA = iz; dvA = dv;
-      if (sManA || (iz >= iA && dj <= iz && dv <= dvMaxA)) break;
+    /** Seção do alimentador para o disjuntor geral dado (ou o da corrente demandada). */
+    function dimAlim(djFixo) {
+      for (let k = 0; k < SECOES.length; k++) {
+        const s = SECOES[k];
+        if (sManA && s < sManA) continue;
+        icA = ic(s, carregA, isoA, metA);
+        const iz = icA * ftA * faA;
+        const dj = djFixo || disjuntor(iA);
+        const dv = kA * RHO * LA * iA / (s * (q.ligacao === 'tri' ? V.ff : vA)) * 100;
+        sA = s; djA = dj; izA = iz; dvA = dv;
+        if (sManA || (iz >= iA && dj <= iz && dv <= dvMaxA)) break;
+      }
     }
-    if (djA > izA) avisos.push({ nivel: 'erro', txt: 'Alimentador: disjuntor geral de ' + djA + ' A acima da capacidade do cabo (' + izA.toFixed(0) + ' A).' });
-    if (dgMan && dgMan < iA) avisos.push({ nivel: 'erro', txt: 'Disjuntor geral de ' + dgMan + ' A abaixo da corrente demandada (' + iA.toFixed(1) + ' A).' });
-    const nfA = q.ligacao === 'mono' ? 1 : q.ligacao === 'bi' ? 2 : 3;
-    const peA = secaoPE(sA);
-    const caboA = [];
-    for (let k = 0; k < nfA + 1; k++) caboA.push({ s: sA, iso: isoA });
-    caboA.push({ s: peA, iso: isoA });
-    const alim = {
-      i: iA, s: sA, n: sA, pe: peA, nf: nfA, iz: izA, dv: dvA, L: LA, iso: isoA, metodo: metA,
-      isolacaoTxt: isoA === 'EPR' ? 'EPR 90°C 0,6/1kV' : 'PVC 70°C 450/750V',
-      conduto: String(A.conduto || '').trim() || eletroduto(caboA, condMin),
-      fiacao: nfA + '#' + fmtSec(sA) + '(' + fmtSec(sA) + ')' + fmtSec(peA) + 'mm²',
-      texto: (nfA === 1 ? '' : nfA) + 'F#' + fmtSec(sA) + ' + N#' + fmtSec(sA) + ' + PE#' + fmtSec(peA) + ' mm²'
-    };
-    const dg = { corrente: djA, polos: nfA, icc: num(q.dg && q.dg.icc, 10), curva: (q.dg && q.dg.curva) || 'C' };
+    dimAlim(dgMan);
 
     // ---- circuitos terminais
     const linhas = base.map(function (b) {
+      if (b.fr) return linhaQuadro(b);
       const c = b.c, tp = b.tp, e = b.e;
       const nf = b.fs.length;
       const v = nf === 1 ? V.fn : V.ff;
@@ -253,7 +275,7 @@ window.App = window.App || {};
         dj = djMan || (res ? (nf === 1 ? 16 : 25) : disjuntor(ip, djMin));
         dv = ip > 0 ? k * RHO * L * ip / (ss * (tri ? V.ff : v)) * 100 : 0;
         s = ss;
-        if (sMan || res || (icv >= inl && dj <= iz && dv <= dvMaxC && dv + dvA <= dvMaxT)) break;
+        if (sMan || res || (icv >= inl && dj <= iz && dv <= dvMaxC && dv + dvA + dvAcima <= dvMaxT)) break;
       }
       const n = b.i + 1;
       if (!res && dj > iz) avisos.push({ nivel: 'erro', txt: 'Circuito ' + n + ': disjuntor de ' + dj + ' A acima da capacidade do cabo (' + iz.toFixed(1) + ' A).' });
@@ -277,11 +299,50 @@ window.App = window.App || {};
         n: n, desc: String(c.desc || '').trim() || (res ? 'Reserva' : 'Circuito ' + n), tipo: tp.id, esquema: e.id, nf: nf, neutro: e.n,
         fases: b.fs, fp: b.fp, p: b.p, va: b.p > 0 ? b.p / b.fp : 0, v: tri ? V.ff : v, ip: ip, fct: ft, fca: fa, inl: inl,
         s: s, sec: fmtSec(s), pe: pe, ic: icv, iz: iz, dj: dj, curva: c.curva || (tp.id === 'motor' ? 'D' : 'C'),
-        polos: nf, icc: num(q.iccCircuitos, 3), dr: !res && !!c.dr, idr: !res && c.dr ? idr(dj) : 0, dv: dv, dvt: dv + dvA, L: L,
+        polos: nf, icc: num(q.iccCircuitos, 3), dr: !res && !!c.dr, idr: !res && c.dr ? idr(dj) : 0, dv: dv, dvt: dv + dvA + dvAcima, L: L, iso: isoC,
         reserva: res, metodo: metC, conduto: String(c.conduto || '').trim() || eletroduto(cabos, condMin), ilum: ilum, tom: tom, tue: tue,
         fw: (function () { const o = { R: 0, S: 0, T: 0 }; b.fs.split('').forEach(function (f) { o[f] += b.p / nf; }); return o; })()
       };
     });
+    /** Linha do quadro alimentado: cabo, disjuntor e queda do alimentador calculados no próprio quadro. */
+    function linhaQuadro(b) {
+      const fq = b.fq, fr = b.fr, A2 = fr.alim, n = b.i + 1, nf = b.fs.length;
+      const fw = { R: 0, S: 0, T: 0 };
+      b.fs.split('').forEach(function (f, k) { fw[f] = fr.fases.length === nf ? fr.tot[fr.fases[k]] : fr.inst / nf; });
+      return {
+        n: n, desc: fq.nome + (fq.descricao ? ' - ' + fq.descricao : ''), tipo: 'quadro', quadroId: fq.id, quadroNome: fq.nome, esquema: b.e.id, nf: nf, neutro: true,
+        fases: b.fs, fp: b.fp, p: b.p, va: fr.vaInst, v: nf === 1 ? V.fn : V.ff, ip: A2.i, fct: A2.ft, fca: A2.fa, inl: A2.inl,
+        s: A2.s, sec: fmtSec(A2.s), pe: A2.pe, ic: A2.ic, iz: A2.iz, dj: fr.dg.corrente, curva: fr.dg.curva, polos: nf, icc: fr.dg.icc,
+        dr: false, idr: 0, dv: A2.dv, dvt: A2.dv + dvA + dvAcima, L: A2.L, iso: A2.iso, reserva: false, metodo: A2.metodo, conduto: A2.conduto,
+        ilum: {}, tom: {}, tue: 0, fw: fw, alimTexto: A2.texto, isolacaoTxt: A2.isolacaoTxt
+      };
+    }
+
+    // seletividade: o disjuntor geral fica acima do maior disjuntor dos circuitos (a seção do alimentador acompanha)
+    const maiorDj = linhas.reduce(function (a, l) { return l.reserva ? a : Math.max(a, l.dj); }, 0);
+    if (!dgMan && djA <= maiorDj) {
+      const djSel = DISJUNTORES.find(function (d) { return d > maiorDj; }) || DISJUNTORES[DISJUNTORES.length - 1];
+      dimAlim(djSel);
+      avisos.push({ nivel: 'info', txt: 'Disjuntor geral elevado para ' + djA + ' A, acima do maior disjuntor dos circuitos (' + maiorDj + ' A), para a seletividade.' });
+      linhas.forEach(function (l) { l.dvt = l.dv + dvA + dvAcima; });
+    } else if (dgMan && dgMan <= maiorDj) {
+      avisos.push({ nivel: 'aviso', txt: 'Disjuntor geral de ' + dgMan + ' A não é maior que o maior disjuntor dos circuitos (' + maiorDj + ' A): sem seletividade.' });
+    }
+    if (djA > izA) avisos.push({ nivel: 'erro', txt: 'Alimentador: disjuntor geral de ' + djA + ' A acima da capacidade do cabo (' + izA.toFixed(0) + ' A).' });
+    if (dgMan && dgMan < iA) avisos.push({ nivel: 'erro', txt: 'Disjuntor geral de ' + dgMan + ' A abaixo da corrente demandada (' + iA.toFixed(1) + ' A).' });
+    const nfA = q.ligacao === 'mono' ? 1 : q.ligacao === 'bi' ? 2 : 3;
+    const peA = secaoPE(sA);
+    const caboA = [];
+    for (let k = 0; k < nfA + 1; k++) caboA.push({ s: sA, iso: isoA });
+    caboA.push({ s: peA, iso: isoA });
+    const alim = {
+      i: iA, s: sA, n: sA, pe: peA, nf: nfA, iz: izA, ic: icA, ft: ftA, fa: faA, inl: iA / (ftA * faA), dv: dvA, L: LA, iso: isoA, metodo: metA,
+      isolacaoTxt: isoA === 'EPR' ? 'EPR 90°C 0,6/1kV' : 'PVC 70°C 450/750V',
+      conduto: String(A.conduto || '').trim() || eletroduto(caboA, condMin),
+      fiacao: nfA + '#' + fmtSec(sA) + '(' + fmtSec(sA) + ')' + fmtSec(peA) + 'mm²',
+      texto: (nfA === 1 ? '' : nfA) + 'F#' + fmtSec(sA) + ' + N#' + fmtSec(sA) + ' + PE#' + fmtSec(peA) + ' mm²'
+    };
+    const dg = { corrente: djA, polos: nfA, icc: num(q.dg && q.dg.icc, 10), curva: (q.dg && q.dg.curva) || 'C' };
 
     // desequilíbrio entre fases (instalada)
     const vals = disp.map(function (f) { return tot[f]; });
@@ -302,7 +363,7 @@ window.App = window.App || {};
 
     return {
       linhas: linhas, tot: tot, va: va, inst: inst, vaInst: vaInst, dem: dem, demVA: demVA, fd: fd, deseq: deseq,
-      iProj: iA, alim: alim, dg: dg, dps: dps, modulos: modulos, caixa: caixa, tensao: V, fases: disp, avisos: avisos,
+      iProj: iA, alim: alim, dg: dg, dps: dps, modulos: modulos, caixa: caixa, tensao: V, fases: disp, avisos: avisos, dvAcima: dvAcima,
       materiais: materiais(q, linhas, dg, dps, caixa)
     };
   }
@@ -337,7 +398,7 @@ window.App = window.App || {};
       nome: 'QDG', descricao: 'Quadro de distribuição geral', clienteId: '', obra: '', endereco: '', data: '',
       tensao: '127/220', ligacao: 'tri', aterramento: 'TN-S', temperatura: 30, metodo: 'B1', isolacaoCircuitos: 'PVC',
       fd: 0.7, dvCircuito: 2, dvTotal: 4, iccCircuitos: 3, disjuntorMin: 10, condutoMin: '3/4"', montagem: 'sobrepor', reservaModulos: 20, modulosExtras: 0, itensExtras: '',
-      alimentador: { comprimento: 15, secao: '', isolacao: 'EPR', metodo: 'B1', conduto: '' },
+      alimentador: { comprimento: 15, secao: '', isolacao: 'EPR', metodo: 'B1', conduto: '', agrupamento: 1 },
       dg: { corrente: '', icc: 10, curva: 'C' },
       dps: { ativo: true, classe: 'II', uc: 275, imax: 20 },
       circuitos: [
@@ -348,10 +409,139 @@ window.App = window.App || {};
     };
   }
 
+  /* ------------------------------------------------------------ projeto com mais de um quadro */
+
+  // dados da obra (comuns a todos os quadros) e dados de cada quadro
+  const GLOBAIS = ['clienteId', 'obra', 'endereco', 'data', 'tensao', 'aterramento', 'temperatura', 'metodo', 'isolacaoCircuitos',
+    'dvCircuito', 'dvTotal', 'iccCircuitos', 'disjuntorMin', 'condutoMin', 'desenhista'];
+  const DO_QUADRO = ['nome', 'descricao', 'origem', 'ligacao', 'fd', 'montagem', 'reservaModulos', 'modulosExtras', 'itensExtras', 'alimentador', 'dg', 'dps', 'circuitos'];
+
+  function uid() { return 'q' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4); }
+  function copia(o) { return JSON.parse(JSON.stringify(o)); }
+
+  /** Quadro novo (só os dados do quadro). */
+  function novoQuadro(nome, descricao) {
+    const b = novo(), q = { id: uid() };
+    DO_QUADRO.forEach(function (k) { if (b[k] !== undefined) q[k] = copia(b[k]); });
+    q.nome = nome || 'QD-1'; q.descricao = descricao == null ? 'Quadro de distribuição' : descricao; q.origem = '';
+    return q;
+  }
+
+  /** Projeto novo: dados da obra e um QDG. */
+  function novoProjeto() {
+    const b = novo(), p = {};
+    GLOBAIS.forEach(function (k) { if (b[k] !== undefined) p[k] = copia(b[k]); });
+    p.quadros = [novoQuadro('QDG', 'Quadro de distribuição geral')];
+    return p;
+  }
+
+  /** Dados do quadro com os da obra (o objeto que dimensionar() e os desenhos usam); os circuitos são os mesmos (não copiados). */
+  function mesclar(p, q) {
+    const o = {};
+    GLOBAIS.forEach(function (k) { if (p[k] !== undefined) o[k] = p[k]; });
+    return Object.assign(o, q);
+  }
+
+  /** Esquema e fases das linhas dos quadros alimentados, conforme a origem de cada quadro; inclui as que faltam e tira as que sobram. */
+  function sincronizar(p) {
+    const porId = {};
+    p.quadros.forEach(function (q) { porId[q.id] = q; });
+    p.quadros.forEach(function (q) {
+      if (q.origem && (!porId[q.origem] || q.origem === q.id)) q.origem = '';
+    });
+    // sem ciclos: subindo pela origem não se volta ao próprio quadro
+    p.quadros.forEach(function (q) {
+      let x = q.origem, n = 0;
+      while (x && n++ < 64) { if (x === q.id) { q.origem = ''; break; } x = porId[x] ? porId[x].origem : ''; }
+    });
+    p.quadros.forEach(function (q) {
+      if (!Array.isArray(q.circuitos)) q.circuitos = [];
+      q.circuitos = q.circuitos.filter(function (c) { return c.tipo !== 'quadro' || (porId[c.quadroId] && porId[c.quadroId].origem === q.id); });
+    });
+    p.quadros.forEach(function (f) {
+      if (!f.origem) return;
+      const pai = porId[f.origem];
+      let c = pai.circuitos.find(function (x) { return x.tipo === 'quadro' && x.quadroId === f.id; });
+      if (!c) { c = { tipo: 'quadro', quadroId: f.id, fases: '' }; pai.circuitos.push(c); }
+      c.esquema = ESQ_QUADRO[f.ligacao] || '3F+N+T';
+      c.desc = f.nome;
+    });
+    return p;
+  }
+
+  /** Registro antigo (um quadro só, dados no próprio registro) vira projeto; completa os campos que faltam. */
+  function normalizar(p) {
+    if (!p) return novoProjeto();
+    const b = novo();
+    if (!Array.isArray(p.quadros)) {
+      const q = {};
+      DO_QUADRO.forEach(function (k) { if (p[k] !== undefined) { q[k] = p[k]; delete p[k]; } });
+      q.id = uid(); q.origem = '';
+      p.quadros = [q];
+    }
+    GLOBAIS.forEach(function (k) { if (p[k] === undefined && b[k] !== undefined) p[k] = copia(b[k]); });
+    p.quadros.forEach(function (q) {
+      if (!q.id) q.id = uid();
+      DO_QUADRO.forEach(function (k) {
+        if (q[k] === undefined) q[k] = k === 'circuitos' ? [] : k === 'origem' ? '' : copia(b[k]);
+        else if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) Object.keys(b[k]).forEach(function (j) { if (q[k][j] === undefined) q[k][j] = b[k][j]; });
+      });
+    });
+    return sincronizar(p);
+  }
+
+  /** Quadros abaixo de um (os que ele alimenta, direta ou indiretamente). */
+  function descendentes(p, id) {
+    const out = [];
+    const busca = function (x) { p.quadros.forEach(function (q) { if (q.origem === x && out.indexOf(q.id) < 0) { out.push(q.id); busca(q.id); } }); };
+    busca(id);
+    return out;
+  }
+
+  /**
+   * Dimensiona todos os quadros: primeiro os alimentados (as cargas sobem para a origem), depois a queda de tensão acumulada desce
+   * da origem (repetido até estabilizar). Devolve {porQuadro: {id: resultado}, ordem (da origem para os alimentados), pai, quadros}.
+   */
+  function dimensionarProjeto(p) {
+    normalizar(p);
+    const Q = {}, pai = {};
+    p.quadros.forEach(function (q) { Q[q.id] = mesclar(p, q); pai[q.id] = q.origem || ''; });
+    const prof = function (id) { let n = 0, x = pai[id]; while (x && n < 64) { n++; x = pai[x]; } return n; };
+    const ids = p.quadros.map(function (q) { return q.id; });
+    const deBaixo = ids.slice().sort(function (a, b) { return prof(b) - prof(a) || ids.indexOf(a) - ids.indexOf(b); });
+    let res = {}, dvAcima = {};
+    for (let it = 0; it <= p.quadros.length + 1; it++) {
+      res = {};
+      deBaixo.forEach(function (id) { res[id] = dimensionar(Q[id], { filhos: res, quadros: Q, dvAcima: dvAcima[id] || 0 }); });
+      const novoDv = {};
+      deBaixo.slice().reverse().forEach(function (id) { novoDv[id] = pai[id] ? (novoDv[pai[id]] || 0) + res[pai[id]].alim.dv : 0; });
+      const mudou = ids.some(function (id) { return Math.abs((dvAcima[id] || 0) - novoDv[id]) > 1e-9; });
+      dvAcima = novoDv;
+      if (!mudou) break;
+    }
+    ids.forEach(function (id) {
+      if (!pai[id]) { res[id].origem = null; return; }
+      const l = res[pai[id]].linhas.find(function (x) { return x.quadroId === id; });
+      res[id].origem = { id: pai[id], nome: Q[pai[id]].nome, n: l ? l.n : null };
+    });
+    const ordem = ids.slice().sort(function (a, b) { return prof(a) - prof(b) || ids.indexOf(a) - ids.indexOf(b); });
+    return { porQuadro: res, ordem: ordem, pai: pai, quadros: Q };
+  }
+
+  /** Balanceia as fases de um quadro do projeto (os quadros alimentados entram com a potência deles). */
+  function balancearQuadro(p, id) {
+    const r = dimensionarProjeto(p);
+    const q = p.quadros.find(function (x) { return x.id === id; });
+    if (q) balancear(mesclar(p, q), { filhos: r.porQuadro });
+    return p;
+  }
+
   App.QuadroCalc = {
     SECOES: SECOES, DISJUNTORES: DISJUNTORES, ESQUEMAS: ESQUEMAS, TIPOS: TIPOS, TENSOES: TENSOES, ELETRODUTOS: ELETRODUTOS,
     num: num, lerCargas: lerCargas, esquema: esquema, tipo: tipo, fasesDisponiveis: fasesDisponiveis, fasesCircuito: fasesCircuito,
     condutores: condutores, balancear: balancear, dimensionar: dimensionar, eletroduto: eletroduto, secaoPE: secaoPE, idr: idr,
-    disjuntor: disjuntor, fca: fca, fct: fct, ic: ic, fmtSec: fmtSec, novo: novo
+    disjuntor: disjuntor, fca: fca, fct: fct, ic: ic, fmtSec: fmtSec, novo: novo,
+    GLOBAIS: GLOBAIS, DO_QUADRO: DO_QUADRO, ESQ_QUADRO: ESQ_QUADRO, novoQuadro: novoQuadro, novoProjeto: novoProjeto, mesclar: mesclar,
+    sincronizar: sincronizar, normalizar: normalizar, descendentes: descendentes, dimensionarProjeto: dimensionarProjeto, balancearQuadro: balancearQuadro
   };
 })(window.App);

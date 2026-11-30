@@ -1,7 +1,9 @@
 /*
- * Execução › Quadros elétricos: quadro de cargas e diagramas unifilar e multifilar do quadro de distribuição, no padrão do
- * AltoQi. Os circuitos são dimensionados ao digitar (NBR 5410, App.QuadroCalc); a prancha A1 aparece na própria tela e sai em
- * PDF e em DXF para o AutoCAD (App.QuadroDesenho).
+ * Execução › Quadros elétricos: quadro de cargas e diagramas unifilar e multifilar dos quadros de distribuição, no padrão do
+ * AltoQi. Cada registro é o projeto de uma obra com um ou mais quadros (QDG, QD-1, QD-2…), cada um alimentado pelo padrão de
+ * entrada ou por outro quadro — o quadro alimentado entra como circuito no de origem. Os circuitos são dimensionados ao digitar
+ * (NBR 5410, App.QuadroCalc); a prancha A1 de cada quadro aparece na tela e o projeto sai em PDF (uma página por quadro) e em DXF
+ * para o AutoCAD (App.QuadroDesenho).
  */
 window.App = window.App || {};
 
@@ -15,24 +17,24 @@ window.App = window.App || {};
   function QC() { return App.QuadroCalc; }
   function QD() { return App.QuadroDesenho; }
 
-  function cliente(q) { return (q && q.clienteId && S.get('clientes', q.clienteId)) || null; }
-  function contexto(q) { return { empresa: S.config().empresa || {}, cliente: cliente(q) || {} }; }
-  function rotuloCli(q) { const c = cliente(q); return (c && c.nome) || q.obra || '—'; }
-  function nomeArquivo(q, ext) {
-    const c = cliente(q);
-    return ['Quadro', U.slug(q.nome || 'QD'), U.slug((c && c.nome) || q.obra || 'Obra')].join('-') + '.' + ext;
+  function cliente(p) { return (p && p.clienteId && S.get('clientes', p.clienteId)) || null; }
+  function contexto(p) { return { empresa: S.config().empresa || {}, cliente: cliente(p) || {} }; }
+  function rotulo(p) { const c = cliente(p); return (c && c.nome) || p.obra || '—'; }
+  function nomeArquivo(p, ext) {
+    const c = cliente(p);
+    return ['Quadros', U.slug((c && c.nome) || p.obra || 'Obra')].join('-') + '.' + ext;
   }
 
-  async function baixarPdf(q, botao) {
+  async function baixarPdf(p, botao) {
     const rot = botao ? botao.textContent : '';
     if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
     try {
-      const des = QD().montar(q, contexto(q));
+      const lista = QD().montarProjeto(p, contexto(p));
       let logo = null;
       try { logo = (await App.Documento.prepararLogo((S.config().empresa || {}).logo)).dataURL; } catch (e) { logo = null; }
-      const bytes = await QD().pdf(des, { logo: logo, titulo: 'Quadro de cargas e diagramas - ' + (q.nome || 'QD') });
-      U.download(new Blob([bytes], { type: 'application/pdf' }), nomeArquivo(q, 'pdf'));
-      UI.toast('Prancha gerada: ' + nomeArquivo(q, 'pdf'), 'ok');
+      const bytes = await QD().pdf(lista, { logo: logo, titulo: 'Quadros de cargas e diagramas - ' + rotulo(p) });
+      U.download(new Blob([bytes], { type: 'application/pdf' }), nomeArquivo(p, 'pdf'));
+      UI.toast('Pranchas geradas (' + lista.length + (lista.length > 1 ? ' folhas' : ' folha') + '): ' + nomeArquivo(p, 'pdf'), 'ok');
     } catch (e) {
       console.error(e);
       UI.toast('Falha ao gerar o PDF: ' + e.message, 'erro');
@@ -41,11 +43,11 @@ window.App = window.App || {};
     }
   }
 
-  function baixarDxf(q) {
+  function baixarDxf(p) {
     try {
-      const des = QD().montar(q, contexto(q));
-      U.download(new Blob([QD().dxf(des)], { type: 'application/dxf' }), nomeArquivo(q, 'dxf'));
-      UI.toast('DXF gerado: ' + nomeArquivo(q, 'dxf') + ' (abre no AutoCAD; folha A1 em mm).', 'ok');
+      const lista = QD().montarProjeto(p, contexto(p));
+      U.download(new Blob([QD().dxf(lista)], { type: 'application/dxf' }), nomeArquivo(p, 'dxf'));
+      UI.toast('DXF gerado: ' + nomeArquivo(p, 'dxf') + ' (abre no AutoCAD; folhas A1 em mm' + (lista.length > 1 ? ', lado a lado' : '') + ').', 'ok');
     } catch (e) {
       console.error(e);
       UI.toast('Falha ao gerar o DXF: ' + e.message, 'erro');
@@ -58,44 +60,46 @@ window.App = window.App || {};
     const filtro = { q: '' };
     const box = h('div.card.sem-pad');
     function desenhar() {
-      let lista = S.list(COL);
+      let lista = S.list(COL).map(function (x) { return QC().normalizar(U.clone(x)); });
       const t = filtro.q.trim().toLowerCase();
-      if (t) lista = lista.filter(function (q) { return [q.nome, q.descricao, q.obra, rotuloCli(q)].join(' ').toLowerCase().indexOf(t) >= 0; });
+      if (t) lista = lista.filter(function (p) { return [p.obra, rotulo(p), p.quadros.map(function (q) { return q.nome + ' ' + q.descricao; }).join(' ')].join(' ').toLowerCase().indexOf(t) >= 0; });
       lista.sort(function (a, b) { return String(b.atualizadoEm || '').localeCompare(String(a.atualizadoEm || '')); });
       box.innerHTML = '';
       if (!lista.length) {
-        box.appendChild(h('div.vazio', h('p', S.list(COL).length ? 'Nenhum quadro encontrado.' : 'Nenhum quadro elétrico ainda.'),
-          h('a.btn.primario', { href: '#/quadro/novo' }, '+ Novo quadro')));
+        box.appendChild(h('div.vazio', h('p', S.list(COL).length ? 'Nenhum projeto encontrado.' : 'Nenhum quadro elétrico ainda.'),
+          h('a.btn.primario', { href: '#/quadro/novo' }, '+ Novo projeto de quadros')));
         return;
       }
       const tb = h('tbody');
-      lista.forEach(function (q) {
-        let d = null;
-        try { d = QC().dimensionar(q); } catch (e) { d = null; }
-        tb.appendChild(h('tr', { onclick: function (e) { if (!e.target.closest('button')) UI.ir('#/quadro/' + q.id); } },
-          h('td', h('strong', q.nome || 'QD'), h('div.mini', q.descricao || '')),
-          h('td', rotuloCli(q)),
-          h('td.num', String((q.circuitos || []).length)),
-          h('td.num', d ? U.fmt(d.inst / 1000, 2) + ' kW' : '—'),
-          h('td', d ? d.dg.polos + 'P ' + d.dg.corrente + ' A' : '—'),
-          h('td', U.dataBR(String(q.atualizadoEm || '').slice(0, 10))),
+      lista.forEach(function (p) {
+        let r = null;
+        try { r = QC().dimensionarProjeto(p); } catch (e) { r = null; }
+        const raizes = r ? r.ordem.filter(function (id) { return !r.pai[id]; }) : [];
+        const inst = raizes.reduce(function (a, id) { return a + r.porQuadro[id].inst; }, 0);
+        tb.appendChild(h('tr', { onclick: function (e) { if (!e.target.closest('button')) UI.ir('#/quadro/' + p.id); } },
+          h('td', h('strong', rotulo(p)), h('div.mini', p.obra && cliente(p) ? p.obra : '')),
+          h('td', p.quadros.map(function (q) { return q.nome; }).join(', ')),
+          h('td.num', String(p.quadros.reduce(function (a, q) { return a + q.circuitos.filter(function (c) { return c.tipo !== 'quadro'; }).length; }, 0))),
+          h('td.num', r ? U.fmt(inst / 1000, 2) + ' kW' : '—'),
+          h('td', r ? raizes.map(function (id) { return r.quadros[id].nome + ' ' + r.porQuadro[id].dg.polos + 'P ' + r.porQuadro[id].dg.corrente + ' A'; }).join(', ') : '—'),
+          h('td', U.dataBR(String(p.atualizadoEm || '').slice(0, 10))),
           h('td.acoes-col',
-            h('button.btn-icone', { type: 'button', title: 'PDF da prancha', 'aria-label': 'PDF da prancha', onclick: function (ev) { baixarPdf(q, ev.currentTarget); } }, '⬇'),
+            h('button.btn-icone', { type: 'button', title: 'PDF das pranchas', 'aria-label': 'PDF das pranchas', onclick: function (ev) { baixarPdf(p, ev.currentTarget); } }, '⬇'),
             h('button.btn-icone.perigo', {
               type: 'button', title: 'Excluir', 'aria-label': 'Excluir', onclick: async function () {
-                if (await UI.confirmar('Excluir o quadro ' + (q.nome || '') + '? Esta ação não pode ser desfeita.', 'Excluir', true)) {
-                  S.remove(COL, q.id); UI.toast('Quadro excluído.'); desenhar();
+                if (await UI.confirmar('Excluir o projeto de quadros de ' + rotulo(p) + ' (' + p.quadros.length + (p.quadros.length > 1 ? ' quadros' : ' quadro') + ')? Esta ação não pode ser desfeita.', 'Excluir', true)) {
+                  S.remove(COL, p.id); UI.toast('Projeto excluído.'); desenhar();
                 }
               }
             }, '🗑'))));
       });
       box.appendChild(h('div.tabela-rolagem', h('table.tabela',
-        h('thead', h('tr', h('th', 'Quadro'), h('th', 'Cliente / obra'), h('th.num', 'Circuitos'), h('th.num', 'Instalada'), h('th', 'Disjuntor geral'), h('th', 'Atualizado'), h('th.acoes-col', ''))),
+        h('thead', h('tr', h('th', 'Cliente / obra'), h('th', 'Quadros'), h('th.num', 'Circuitos'), h('th.num', 'Instalada'), h('th', 'Disjuntor geral'), h('th', 'Atualizado'), h('th.acoes-col', ''))),
         tb)));
     }
-    const busca = h('input.busca', { type: 'search', placeholder: 'Quadro, cliente ou obra…', oninput: function () { filtro.q = busca.value; desenhar(); } });
-    cont.appendChild(UI.cabecalho('Quadros elétricos', 'Quadro de cargas e diagramas unifilar e multifilar dos quadros de distribuição (NBR 5410, padrão AltoQi), em PDF e DXF.', [
-      busca, h('a.btn.primario', { href: '#/quadro/novo' }, '+ Novo quadro')
+    const busca = h('input.busca', { type: 'search', placeholder: 'Cliente, obra ou quadro…', oninput: function () { filtro.q = busca.value; desenhar(); } });
+    cont.appendChild(UI.cabecalho('Quadros elétricos', 'Quadro de cargas e diagramas unifilar e multifilar dos quadros de distribuição (NBR 5410, padrão AltoQi) — um ou mais quadros por obra, em PDF e DXF.', [
+      busca, h('a.btn.primario', { href: '#/quadro/novo' }, '+ Novo projeto de quadros')
     ]));
     cont.appendChild(box);
     desenhar();
@@ -107,112 +111,186 @@ window.App = window.App || {};
   UI.rota('/quadro/:id', function (cont, params) { editor(cont, params.id); });
 
   function editor(cont, id, qs) {
-    let q;
+    let p;
     if (id) {
       const salvo = S.get(COL, id);
-      if (!salvo) { UI.toast('Quadro não encontrado.', 'erro'); UI.ir('#/quadros'); return; }
-      q = U.clone(salvo);
-      const base = QC().novo();
-      Object.keys(base).forEach(function (k) {
-        if (q[k] === undefined) q[k] = U.clone(base[k]);
-        else if (base[k] && typeof base[k] === 'object' && !Array.isArray(base[k])) Object.keys(base[k]).forEach(function (j) { if (q[k][j] === undefined) q[k][j] = base[k][j]; });
-      });
+      if (!salvo) { UI.toast('Projeto não encontrado.', 'erro'); UI.ir('#/quadros'); return; }
+      p = QC().normalizar(U.clone(salvo));
     } else {
-      q = QC().novo();
-      q.data = U.todayISO();
-      if (qs && qs.get('cliente')) q.clienteId = qs.get('cliente');
-      QC().balancear(q);
+      p = QC().novoProjeto();
+      p.data = U.todayISO();
+      if (qs && qs.get('cliente')) p.clienteId = qs.get('cliente');
+      QC().balancearQuadro(p, p.quadros[0].id);
     }
     let sujo = !id;
-    UI.guarda = function () { return !sujo || confirm('O quadro tem alterações não salvas. Deseja sair mesmo assim?'); };
+    let sel = p.quadros[0].id;
+    UI.guarda = function () { return !sujo || confirm('O projeto tem alterações não salvas. Deseja sair mesmo assim?'); };
 
-    const titulo = h('h1', id ? 'Quadro ' + (q.nome || '') : 'Novo quadro');
-    const btnPdf = h('button.btn.primario', { type: 'button', onclick: function () { if (salvar(false)) baixarPdf(q, btnPdf); } }, '⬇ PDF (A1)');
-    const btnDxf = h('button.btn', { type: 'button', onclick: function () { if (salvar(false)) baixarDxf(q); } }, '⬇ DXF (AutoCAD)');
+    const quadro = function () { return p.quadros.find(function (q) { return q.id === sel; }) || p.quadros[0]; };
+    const titulo = h('h1', id ? 'Quadros — ' + rotulo(p) : 'Novo projeto de quadros');
+    const btnPdf = h('button.btn.primario', { type: 'button', onclick: function () { if (salvar(false)) baixarPdf(p, btnPdf); } }, '⬇ PDF (A1)');
+    const btnDxf = h('button.btn', { type: 'button', onclick: function () { if (salvar(false)) baixarDxf(p); } }, '⬇ DXF (AutoCAD)');
     cont.appendChild(h('div.pagina-topo',
-      h('div', titulo, h('p.sub', 'Quadro de cargas, diagrama unifilar e diagrama multifilar no padrão AltoQi. Os circuitos são dimensionados pela NBR 5410 enquanto você digita.')),
+      h('div', titulo, h('p.sub', 'Um ou mais quadros por obra (QDG, QD-1…), cada um alimentado pelo padrão de entrada ou por outro quadro. Os circuitos são dimensionados pela NBR 5410 enquanto você digita; o PDF sai com uma prancha A1 por quadro.')),
       h('div.acoes', h('a.btn', { href: '#/quadros' }, '← Quadros'), h('button.btn', { type: 'button', onclick: function () { salvar(true); } }, 'Salvar'), btnDxf, btnPdf)));
 
     function mudou() { sujo = true; agendar(); }
 
-    // ---- dados do quadro
+    // ---- dados da obra (comuns a todos os quadros)
     const clientes = S.list('clientes').slice().sort(function (a, b) { return String(a.nome).localeCompare(String(b.nome), 'pt-BR'); });
-    const defsQuadro = [
-      { k: 'nome', label: 'Nome do quadro', placeholder: 'QDG' },
-      { k: 'descricao', label: 'Descrição', placeholder: 'Quadro de distribuição geral' },
+    const defsObra = [
       { k: 'clienteId', label: 'Cliente (carimbo)', type: 'select', options: [{ v: '', t: '— sem cliente —' }].concat(clientes.map(function (c) { return { v: c.id, t: c.nome }; })) },
-      { k: 'obra', label: 'Obra (carimbo)', placeholder: 'Ex.: Restaurante — reforma elétrica e aumento de carga' },
-      { k: 'endereco', label: 'Endereço da obra', placeholder: 'Vazio = endereço do cliente', cls: 'span2' },
+      { k: 'obra', label: 'Obra (carimbo)', placeholder: 'Ex.: Restaurante — reforma elétrica e aumento de carga', cls: 'span2' },
       { k: 'data', label: 'Data', type: 'date' },
-      { k: 'folha', label: 'Folha', placeholder: '01/01' },
+      { k: 'endereco', label: 'Endereço da obra', placeholder: 'Vazio = endereço do cliente', cls: 'span2' },
       { k: 'tensao', label: 'Tensão (F-N / F-F)', type: 'select', options: [{ v: '127/220', t: '127/220 V' }, { v: '220/380', t: '220/380 V' }] },
-      { k: 'ligacao', label: 'Ligação do quadro', type: 'select', options: [{ v: 'tri', t: 'Trifásica (3F+N)' }, { v: 'bi', t: 'Bifásica (2F+N)' }, { v: 'mono', t: 'Monofásica (F+N)' }] },
       { k: 'aterramento', label: 'Esquema de aterramento', type: 'select', options: ['TN-S', 'TN-C-S', 'TT'] },
-      { k: 'montagem', label: 'Quadro', type: 'select', options: [{ v: 'sobrepor', t: 'De sobrepor' }, { v: 'embutir', t: 'De embutir' }] },
-      { k: 'fd', label: 'Fator de demanda', type: 'number', help: 'Potência demandada = instalada × FD (alimentador e disjuntor geral).' },
       { k: 'temperatura', label: 'Temperatura ambiente', type: 'number', suffix: '°C' },
       { k: 'metodo', label: 'Método de instalação dos circuitos', type: 'select', options: [{ v: 'B1', t: 'B1 — eletroduto embutido/aparente' }, { v: 'D', t: 'D — eletroduto enterrado' }] },
       { k: 'dvCircuito', label: 'Queda máx. no circuito', type: 'number', suffix: '%' },
-      { k: 'dvTotal', label: 'Queda máx. total', type: 'number', suffix: '%' },
+      { k: 'dvTotal', label: 'Queda máx. total (desde a entrada)', type: 'number', suffix: '%' },
       { k: 'iccCircuitos', label: 'Icc dos disjuntores dos circuitos', type: 'number', suffix: 'kA' },
       { k: 'disjuntorMin', label: 'Menor disjuntor adotado', type: 'select', options: [{ v: 6, t: '6 A' }, { v: 10, t: '10 A' }, { v: 16, t: '16 A' }] },
-      { k: 'condutoMin', label: 'Menor eletroduto adotado', type: 'select', options: ['1/2"', '3/4"', '1"'] },
-      { k: 'reservaModulos', label: 'Reserva de módulos no quadro', type: 'number', suffix: '%' }
+      { k: 'condutoMin', label: 'Menor eletroduto adotado', type: 'select', options: ['1/2"', '3/4"', '1"'] }
     ];
-    const defsAlim = [
-      { k: 'alimentador.comprimento', label: 'Comprimento do alimentador', type: 'number', suffix: 'm' },
-      { k: 'alimentador.isolacao', label: 'Cabo do alimentador', type: 'select', options: [{ v: 'EPR', t: 'EPR/XLPE 90 °C 0,6/1 kV' }, { v: 'PVC', t: 'PVC 70 °C 450/750 V' }] },
-      { k: 'alimentador.metodo', label: 'Instalação do alimentador', type: 'select', options: [{ v: 'B1', t: 'B1 — eletroduto aparente/embutido' }, { v: 'D', t: 'D — eletroduto enterrado' }] },
-      { k: 'alimentador.secao', label: 'Seção do alimentador (vazio = automática)', type: 'select', options: [{ v: '', t: 'Automática' }].concat(QC().SECOES.map(function (s) { return { v: s, t: QC().fmtSec(s) + ' mm²' }; })) },
-      { k: 'alimentador.conduto', label: 'Eletroduto do alimentador', type: 'select', options: [{ v: '', t: 'Automático' }].concat(QC().ELETRODUTOS.map(function (e) { return e[0]; })) },
-      { k: 'dg.corrente', label: 'Disjuntor geral (vazio = automático)', type: 'select', options: [{ v: '', t: 'Automático' }].concat(QC().DISJUNTORES.filter(function (d) { return d >= 16; }).map(function (d) { return { v: d, t: d + ' A' }; })) },
-      { k: 'dg.icc', label: 'Icc do disjuntor geral', type: 'number', suffix: 'kA' },
-      { k: 'dg.curva', label: 'Curva do disjuntor geral', type: 'select', options: ['B', 'C', 'D'] },
-      { k: 'dps.ativo', label: 'DPS no quadro (cada fase e o neutro para o PE)', type: 'checkbox' },
-      { k: 'dps.classe', label: 'Classe do DPS', type: 'select', options: ['I', 'II', 'I+II'] },
-      { k: 'dps.uc', label: 'Uc do DPS', type: 'number', suffix: 'V' },
-      { k: 'dps.imax', label: 'Imáx do DPS', type: 'number', suffix: 'kA' },
-      { k: 'modulosExtras', label: 'Outros módulos DIN no quadro', type: 'int', help: 'Programador horário, contatores, relés… (entram na contagem de módulos).' },
-      { k: 'itensExtras', label: 'Itens extras na lista de materiais (um por linha, "2 x Contator 25 A")', type: 'textarea', cls: 'span2' }
-    ];
-    const cardQuadro = h('div.card', h('h3', 'Dados do quadro'), UI.grade(defsQuadro, q, function (k) {
-      if (k === 'ligacao') { q.circuitos.forEach(function (c) { c.fases = QC().fasesCircuito(c, q); }); desenharCircuitos(); }
-      if (k === 'nome') titulo.textContent = 'Quadro ' + (q.nome || '');
+    cont.appendChild(h('div.card', h('h3', 'Dados da obra (todos os quadros)'), UI.grade(defsObra, p, function (k) {
+      if (k === 'clienteId' || k === 'obra') titulo.textContent = 'Quadros — ' + rotulo(p);
       mudou();
-    }, 4));
-    const cardAlim = h('div.card', h('h3', 'Alimentador e proteção geral'), UI.grade(defsAlim, q, mudou, 4));
+    }, 4)));
 
-    // ---- circuitos
-    const resumoBox = h('div.quadro-resumo');
-    const avisosBox = h('div.quadro-avisos');
-    const tabelaBox = h('div.tabela-rolagem');
-    const cardCirc = h('div.card',
-      h('div.quadro-circ-topo', h('h3', 'Circuitos'),
-        h('div.acoes',
-          h('button.btn', { type: 'button', title: 'Redistribui as fases dos circuitos mono e bifásicos para equilibrar a carga', onclick: function () { QC().balancear(q); desenharCircuitos(); mudou(); UI.toast('Fases balanceadas.', 'ok'); } }, '⚖ Balancear fases'),
-          h('button.btn.primario', { type: 'button', onclick: function () { q.circuitos.push(novoCircuito()); desenharCircuitos(); mudou(); } }, '+ Circuito'))),
-      h('p.ajuda-sec', 'Cargas no formato "quantidade x potência" (ex.: 12x36 + 2x18) ou a potência em W. Comprimento até o ponto mais distante; agrupamento = nº de circuitos no mesmo eletroduto (FCA). Seção e disjuntor mostram em azul o valor calculado; digite só para fixar outro.'),
-      tabelaBox, resumoBox, avisosBox);
+    // ---- quadros: abas
+    const abas = h('div.quadro-abas');
+    const painel = h('div');
+    cont.appendChild(h('div.card.quadro-card-abas',
+      h('div.quadro-circ-topo', h('h3', 'Quadros da obra'),
+        h('div.acoes', h('button.btn', {
+          type: 'button', title: 'Novo quadro alimentado pelo quadro aberto', onclick: function () {
+            const n = p.quadros.length;
+            const novo = QC().novoQuadro('QD-' + n, 'Quadro de distribuição');
+            novo.origem = sel;
+            novo.circuitos = [];
+            p.quadros.push(novo);
+            QC().sincronizar(p);
+            sel = novo.id; sujo = true; redesenharTudo();
+            UI.toast(novo.nome + ' incluído, alimentado pelo ' + (p.quadros.find(function (q) { return q.id === novo.origem; }) || {}).nome + '. Ajuste em "Alimentado por".', 'ok');
+          }
+        }, '+ Quadro'))),
+      h('p.ajuda-sec', 'Cada quadro tem a sua prancha. O quadro alimentado por outro entra como circuito no de origem (em verde), com a potência instalada, as fases e o cabo e o disjuntor do seu alimentador; a queda de tensão total conta desde o padrão de entrada.'),
+      abas));
+    cont.appendChild(painel);
 
-    function novoCircuito() {
-      return { desc: '', tipo: 'tug', esquema: q.ligacao === 'mono' ? 'F+N+T' : 'F+N+T', fases: '', cargas: '', fp: 1, comprimento: 15, agrupamento: 1, dr: true, secao: '', disjuntor: '' };
+    function desenharAbas() {
+      abas.innerHTML = '';
+      p.quadros.forEach(function (q) {
+        const orig = q.origem ? (p.quadros.find(function (x) { return x.id === q.origem; }) || {}).nome : 'entrada';
+        abas.appendChild(h('button.quadro-aba' + (q.id === sel ? '.ativa' : ''), {
+          type: 'button', title: 'Abrir o ' + (q.nome || 'quadro'),
+          onclick: function () { sel = q.id; redesenharTudo(); }
+        }, h('strong', q.nome || 'QD'), h('small', ' ← ' + orig)));
+      });
     }
 
-    const opcoesFases = function (c) {
+    // ---- painel do quadro aberto
+    let celulas = [], resumoBox, avisosBox, tabelaBox, previa, aplicarZoom;
+    function desenharPainel() {
+      painel.innerHTML = '';
+      const q = quadro();
+      const desc = QC().descendentes(p, q.id);
+      const origens = [{ v: '', t: 'Padrão de entrada (medição)' }].concat(p.quadros.filter(function (x) { return x.id !== q.id && desc.indexOf(x.id) < 0; }).map(function (x) { return { v: x.id, t: x.nome }; }));
+      const defsQuadro = [
+        { k: 'nome', label: 'Nome do quadro', placeholder: 'QDG' },
+        { k: 'descricao', label: 'Descrição', placeholder: 'Quadro de distribuição geral', cls: 'span2' },
+        { k: 'origem', label: 'Alimentado por', type: 'select', options: origens },
+        { k: 'ligacao', label: 'Ligação do quadro', type: 'select', options: [{ v: 'tri', t: 'Trifásica (3F+N)' }, { v: 'bi', t: 'Bifásica (2F+N)' }, { v: 'mono', t: 'Monofásica (F+N)' }] },
+        { k: 'fd', label: 'Fator de demanda', type: 'number', help: 'Demandada = instalada × FD (alimentador e disjuntor geral deste quadro).' },
+        { k: 'montagem', label: 'Quadro', type: 'select', options: [{ v: 'sobrepor', t: 'De sobrepor' }, { v: 'embutir', t: 'De embutir' }] },
+        { k: 'reservaModulos', label: 'Reserva de módulos', type: 'number', suffix: '%' }
+      ];
+      const cardQ = h('div.card', h('div.quadro-circ-topo', h('h3', 'Quadro ' + (q.nome || '')),
+        h('div.acoes',
+          h('button.btn', {
+            type: 'button', onclick: function () {
+              const c = U.clone(q); c.id = ''; c.nome = (q.nome || 'QD') + ' (cópia)';
+              c.circuitos = c.circuitos.filter(function (x) { return x.tipo !== 'quadro'; });
+              const nq = Object.assign(QC().novoQuadro(c.nome), c); nq.id = QC().novoQuadro().id;
+              p.quadros.push(nq); QC().sincronizar(p); sel = nq.id; sujo = true; redesenharTudo();
+            }
+          }, '⧉ Duplicar quadro'),
+          h('button.btn.perigo', {
+            type: 'button', onclick: async function () {
+              if (p.quadros.length < 2) { UI.toast('O projeto precisa de pelo menos um quadro.', 'erro'); return; }
+              if (!(await UI.confirmar('Excluir o quadro ' + q.nome + '? Os quadros alimentados por ele passam para a origem dele.', 'Excluir', true))) return;
+              p.quadros.forEach(function (x) { if (x.origem === q.id) x.origem = q.origem || ''; });
+              p.quadros = p.quadros.filter(function (x) { return x.id !== q.id; });
+              QC().sincronizar(p); sel = p.quadros[0].id; sujo = true; redesenharTudo();
+            }
+          }, '🗑 Excluir quadro'))),
+      UI.grade(defsQuadro, q, function (k) {
+        if (k === 'ligacao') { q.circuitos.forEach(function (c) { if (c.tipo !== 'quadro') c.fases = QC().fasesCircuito(c, q); }); }
+        if (k === 'origem' || k === 'ligacao' || k === 'nome') { QC().sincronizar(p); sujo = true; desenharAbas(); if (k !== 'nome') { desenharPainel(); return; } }
+        mudou();
+      }, 4));
+      painel.appendChild(cardQ);
+
+      const defsAlim = [
+        { k: 'alimentador.comprimento', label: q.origem ? 'Comprimento do alimentador (desde o quadro de origem)' : 'Comprimento do alimentador', type: 'number', suffix: 'm' },
+        { k: 'alimentador.isolacao', label: 'Cabo do alimentador', type: 'select', options: [{ v: 'EPR', t: 'EPR/XLPE 90 °C 0,6/1 kV' }, { v: 'PVC', t: 'PVC 70 °C 450/750 V' }] },
+        { k: 'alimentador.metodo', label: 'Instalação do alimentador', type: 'select', options: [{ v: 'B1', t: 'B1 — eletroduto aparente/embutido' }, { v: 'D', t: 'D — eletroduto enterrado' }] },
+        { k: 'alimentador.agrupamento', label: 'Circuitos no mesmo eletroduto', type: 'int', help: 'FCA do alimentador (1 = sozinho).' },
+        { k: 'alimentador.secao', label: 'Seção do alimentador', type: 'select', options: [{ v: '', t: 'Automática' }].concat(QC().SECOES.map(function (s) { return { v: s, t: QC().fmtSec(s) + ' mm²' }; })) },
+        { k: 'alimentador.conduto', label: 'Eletroduto do alimentador', type: 'select', options: [{ v: '', t: 'Automático' }].concat(QC().ELETRODUTOS.map(function (e) { return e[0]; })) },
+        { k: 'dg.corrente', label: 'Disjuntor geral', type: 'select', options: [{ v: '', t: 'Automático' }].concat(QC().DISJUNTORES.filter(function (d) { return d >= 16; }).map(function (d) { return { v: d, t: d + ' A' }; })) },
+        { k: 'dg.icc', label: 'Icc do disjuntor geral', type: 'number', suffix: 'kA' },
+        { k: 'dg.curva', label: 'Curva do disjuntor geral', type: 'select', options: ['B', 'C', 'D'] },
+        { k: 'dps.ativo', label: 'DPS no quadro (cada fase e o neutro para o PE)', type: 'checkbox' },
+        { k: 'dps.classe', label: 'Classe do DPS', type: 'select', options: ['I', 'II', 'I+II'] },
+        { k: 'dps.uc', label: 'Uc do DPS', type: 'number', suffix: 'V' },
+        { k: 'dps.imax', label: 'Imáx do DPS', type: 'number', suffix: 'kA' },
+        { k: 'modulosExtras', label: 'Outros módulos DIN no quadro', type: 'int', help: 'Programador horário, contatores, relés… (entram na contagem de módulos).' },
+        { k: 'itensExtras', label: 'Itens extras na lista de materiais (um por linha, "2 x Contator 25 A")', type: 'textarea', cls: 'span2' }
+      ];
+      painel.appendChild(h('div.card', h('h3', q.origem ? 'Alimentador (circuito no quadro de origem) e proteção geral' : 'Alimentador e proteção geral'), UI.grade(defsAlim, q, mudou, 4)));
+
+      // circuitos
+      resumoBox = h('div.quadro-resumo');
+      avisosBox = h('div.quadro-avisos');
+      tabelaBox = h('div.tabela-rolagem');
+      painel.appendChild(h('div.card',
+        h('div.quadro-circ-topo', h('h3', 'Circuitos do ' + (q.nome || 'quadro')),
+          h('div.acoes',
+            h('button.btn', { type: 'button', title: 'Redistribui as fases dos circuitos mono e bifásicos para equilibrar a carga', onclick: function () { QC().balancearQuadro(p, q.id); desenharCircuitos(); mudou(); UI.toast('Fases balanceadas.', 'ok'); } }, '⚖ Balancear fases'),
+            h('button.btn.primario', { type: 'button', onclick: function () { q.circuitos.push(novoCircuito()); desenharCircuitos(); mudou(); } }, '+ Circuito'))),
+        h('p.ajuda-sec', 'Cargas no formato "quantidade x potência" (ex.: 12x36 + 2x18) ou a potência em W. Comprimento até o ponto mais distante; agrupamento = nº de circuitos no mesmo eletroduto (FCA). Seção e disjuntor mostram em azul o valor calculado; digite só para fixar outro. Os quadros alimentados (em verde) vêm do "Alimentado por" de cada quadro.'),
+        tabelaBox, resumoBox, avisosBox));
+
+      // prévia
+      previa = h('div.quadro-previa');
+      const zoom = { v: 100 };
+      const zoomIn = h('input', { type: 'range', min: '60', max: '400', step: '20', value: '100', 'aria-label': 'Zoom da prancha', oninput: function () { zoom.v = Number(zoomIn.value); aplicarZoom(); } });
+      aplicarZoom = function () { const s = previa.querySelector('svg'); if (s) s.style.width = zoom.v + '%'; };
+      painel.appendChild(h('div.card', h('div.quadro-circ-topo', h('h3', 'Prancha A1 do ' + (q.nome || 'quadro') + ' (prévia)'), h('label.quadro-zoom', 'Zoom ', zoomIn)), previa));
+      desenharCircuitos();
+    }
+
+    function novoCircuito() {
+      return { desc: '', tipo: 'tug', esquema: 'F+N+T', fases: '', cargas: '', fp: 1, comprimento: 15, agrupamento: 1, dr: true, secao: '', disjuntor: '' };
+    }
+
+    function opcoesFases(c, q) {
       const nf = QC().esquema(c.esquema).nf, disp = QC().fasesDisponiveis(q);
       if (nf === 1) return disp;
       if (nf === 2) return disp.length === 3 ? ['RS', 'ST', 'TR'] : [disp.join('')];
       return [disp.join('')];
-    };
+    }
 
-    let celulas = [];
     function desenharCircuitos() {
+      const q = quadro();
       tabelaBox.innerHTML = '';
       celulas = [];
       const tb = h('tbody');
+      const tiposVisiveis = QC().TIPOS.filter(function (t) { return !t.interno; });
       q.circuitos.forEach(function (c, i) {
-        const tp = QC().tipo(c.tipo);
-        const sel = function (opts, k, aria, depois, cls) {
+        const sel2 = function (opts, k, aria, depois, cls) {
           const s = h('select' + (cls ? '.' + cls : ''), { 'aria-label': aria, onchange: function () { c[k] = s.value; if (depois) depois(); mudou(); } },
             opts.map(function (o) { const v = typeof o === 'object' ? o.v : o, t = typeof o === 'object' ? o.t : o; return h('option', { value: v }, t); }));
           s.value = c[k] == null ? '' : String(c[k]);
@@ -221,6 +299,24 @@ window.App = window.App || {};
         const inp = function (k, aria, cls, ph) {
           return h('input' + (cls ? '.' + cls : ''), { type: 'text', value: c[k] == null ? '' : String(c[k]), placeholder: ph || '', 'aria-label': aria, oninput: function (ev) { c[k] = ev.target.value; mudou(); } });
         };
+        const subir = h('button.btn-icone', { type: 'button', title: 'Subir', 'aria-label': 'Subir', disabled: i === 0, onclick: function () { q.circuitos.splice(i - 1, 0, q.circuitos.splice(i, 1)[0]); desenharCircuitos(); mudou(); } }, '↑');
+        if (c.tipo === 'quadro') {
+          // quadro alimentado: só as fases e a posição se editam aqui
+          const fq = p.quadros.find(function (x) { return x.id === c.quadroId; }) || {};
+          c.fases = QC().fasesCircuito(c, q);
+          const out = { p: h('td.num'), ip: h('td.num'), dv: h('td.num'), sec: h('span.calc'), dj: h('span.calc') };
+          celulas[i] = out;
+          tb.appendChild(h('tr.quadro-alimentado',
+            h('td.num', String(i + 1)),
+            h('td', h('button.link-quadro', { type: 'button', title: 'Abrir o ' + (fq.nome || 'quadro'), onclick: function () { sel = c.quadroId; redesenharTudo(); } }, (fq.nome || 'Quadro') + (fq.descricao ? ' - ' + fq.descricao : ''))),
+            h('td', 'Quadro'), h('td', c.esquema || ''),
+            h('td', sel2(opcoesFases(c, q), 'fases', 'Fases', null, 'fs')),
+            h('td.mini', 'alimenta o ' + (fq.nome || 'quadro')), h('td', '—'), h('td', U.fmt(QC().num(fq.alimentador && fq.alimentador.comprimento, 15), 1)), h('td', String((fq.alimentador && fq.alimentador.agrupamento) || 1)), h('td.centro', '—'),
+            out.p, out.ip, h('td', out.sec), h('td', out.dj), out.dv,
+            h('td.acoes-col', subir)));
+          return;
+        }
+        const tp = QC().tipo(c.tipo);
         c.fases = QC().fasesCircuito(c, q);
         const out = { p: h('td.num'), ip: h('td.num'), dv: h('td.num'), sec: inp('secao', 'Seção (vazio = automática)', 'curto.auto'), dj: inp('disjuntor', 'Disjuntor (vazio = automático)', 'curto.auto') };
         out.sec.title = 'Vazio = seção calculada (mostrada em azul). Digite para fixar a seção (mm²).';
@@ -229,19 +325,18 @@ window.App = window.App || {};
         tb.appendChild(h('tr' + (c.tipo === 'reserva' ? '.reserva' : ''),
           h('td.num', String(i + 1)),
           h('td', inp('desc', 'Descrição do circuito ' + (i + 1), 'desc', tp.t)),
-          h('td', sel(QC().TIPOS.map(function (t) { return { v: t.id, t: t.curto }; }), 'tipo', 'Tipo', function () {
+          h('td', sel2(tiposVisiveis.map(function (t) { return { v: t.id, t: t.curto }; }), 'tipo', 'Tipo', function () {
             const t2 = QC().tipo(c.tipo); c.fp = t2.fp; c.dr = t2.dr; if (c.tipo === 'reserva') c.cargas = ''; desenharCircuitos();
           }, 'tipo')),
-          h('td', sel(QC().ESQUEMAS.filter(function (e) { return e.nf <= QC().fasesDisponiveis(q).length; }).map(function (e) { return { v: e.id, t: e.id }; }), 'esquema', 'Esquema', function () { c.fases = ''; c.fases = QC().fasesCircuito(c, q); desenharCircuitos(); }, 'esq')),
-          h('td', sel(opcoesFases(c), 'fases', 'Fases', null, 'fs')),
+          h('td', sel2(QC().ESQUEMAS.filter(function (e) { return e.nf <= QC().fasesDisponiveis(q).length; }).map(function (e) { return { v: e.id, t: e.id }; }), 'esquema', 'Esquema', function () { c.fases = ''; c.fases = QC().fasesCircuito(c, q); desenharCircuitos(); }, 'esq')),
+          h('td', sel2(opcoesFases(c, q), 'fases', 'Fases', null, 'fs')),
           h('td', inp('cargas', 'Cargas do circuito ' + (i + 1), 'cargas', c.tipo === 'reserva' ? '—' : '12x36 + 2x18')),
           h('td', inp('fp', 'Fator de potência', 'curto')),
           h('td', inp('comprimento', 'Comprimento (m)', 'curto')),
           h('td', inp('agrupamento', 'Circuitos no mesmo eletroduto', 'curto')),
           h('td.centro', h('input', { type: 'checkbox', checked: !!c.dr, 'aria-label': 'DR 30 mA', onchange: function (ev) { c.dr = ev.target.checked; mudou(); } })),
           out.p, out.ip, h('td', out.sec), h('td', out.dj), out.dv,
-          h('td.acoes-col',
-            h('button.btn-icone', { type: 'button', title: 'Subir', 'aria-label': 'Subir', disabled: i === 0, onclick: function () { q.circuitos.splice(i - 1, 0, q.circuitos.splice(i, 1)[0]); desenharCircuitos(); mudou(); } }, '↑'),
+          h('td.acoes-col', subir,
             h('button.btn-icone', { type: 'button', title: 'Duplicar', 'aria-label': 'Duplicar', onclick: function () { q.circuitos.splice(i + 1, 0, U.clone(c)); desenharCircuitos(); mudou(); } }, '⧉'),
             h('button.btn-icone.perigo', { type: 'button', title: 'Remover', 'aria-label': 'Remover', onclick: function () { q.circuitos.splice(i, 1); desenharCircuitos(); mudou(); } }, '×'))));
       });
@@ -253,25 +348,22 @@ window.App = window.App || {};
       calcular();
     }
 
-    // ---- resultado, avisos e prévia
-    const previa = h('div.quadro-previa');
-    const zoom = { v: 100 };
-    const zoomIn = h('input', { type: 'range', min: '60', max: '400', step: '20', value: '100', 'aria-label': 'Zoom da prancha', oninput: function () { zoom.v = Number(zoomIn.value); aplicarZoom(); } });
-    function aplicarZoom() { const s = previa.querySelector('svg'); if (s) s.style.width = zoom.v + '%'; }
-    const cardPrevia = h('div.card', h('div.quadro-circ-topo', h('h3', 'Prancha A1 (prévia)'), h('label.quadro-zoom', 'Zoom ', zoomIn)), previa);
-
     function calcular() {
-      let d;
-      try { d = QC().dimensionar(q); } catch (e) { console.error(e); return; }
+      let r;
+      try { r = QC().dimensionarProjeto(p); } catch (e) { console.error(e); return; }
+      const q = quadro(), d = r.porQuadro[q.id];
+      if (!d) return;
       d.linhas.forEach(function (l, i) {
         const o = celulas[i]; if (!o) return;
         o.p.textContent = l.reserva ? '—' : U.fmt(l.p, 0);
         o.ip.textContent = l.reserva ? '—' : U.fmt(l.ip, 1);
-        o.sec.placeholder = l.sec;
-        o.dj.placeholder = String(l.dj);
-        o.dj.parentNode.title = l.polos + 'P ' + l.dj + ' A curva ' + l.curva + (l.dr ? ' + IDR ' + l.idr + ' A 30 mA' : '');
+        if (l.tipo === 'quadro') { o.sec.textContent = l.sec; o.dj.textContent = l.polos + 'P ' + l.dj; } else {
+          o.sec.placeholder = l.sec;
+          o.dj.placeholder = String(l.dj);
+          o.dj.parentNode.title = l.polos + 'P ' + l.dj + ' A curva ' + l.curva + (l.dr ? ' + IDR ' + l.idr + ' A 30 mA' : '');
+        }
         o.dv.textContent = l.reserva ? '—' : U.fmt(l.dv, 2);
-        o.dv.classList.toggle('erro-txt', l.dv > (U.num(q.dvCircuito) || 2) + 1e-9);
+        o.dv.classList.toggle('erro-txt', l.dv > (U.num(p.dvCircuito) || 2) + 1e-9);
       });
       resumoBox.innerHTML = '';
       const fs = d.fases.map(function (f) { return f + ' ' + U.fmt(d.tot[f], 0) + ' W'; }).join(' · ');
@@ -279,18 +371,16 @@ window.App = window.App || {};
         h('span', h('strong', 'Instalada: '), U.fmt(d.inst, 0) + ' W'),
         h('span', h('strong', 'Demandada: '), U.fmt(d.dem, 0) + ' W (FD ' + U.fmt(d.fd, 2) + ')'),
         h('span', h('strong', 'Fases: '), fs + ' (desequilíbrio ' + U.fmt(d.deseq, 1) + '%)'),
-        h('span', h('strong', 'Alimentador: '), d.alim.texto + ' · ' + d.alim.isolacaoTxt + ' · ø' + d.alim.conduto + ' · ΔV ' + U.fmt(d.alim.dv, 2) + '%'),
+        h('span', h('strong', 'Alimentador: '), d.alim.texto + ' · ' + d.alim.isolacaoTxt + ' · ø' + d.alim.conduto + ' · ΔV ' + U.fmt(d.alim.dv, 2) + '%' +
+          (d.origem ? ' (do ' + d.origem.nome + '; ΔV acima: ' + U.fmt(d.dvAcima, 2) + '%)' : '')),
         h('span', h('strong', 'Disjuntor geral: '), d.dg.polos + 'P ' + d.dg.corrente + ' A'),
         h('span', h('strong', 'Quadro: '), d.caixa + ' módulos DIN (' + d.modulos + ' ocupados)')));
       avisosBox.innerHTML = '';
       const av = d.avisos.filter(function (a) { return a.nivel !== 'info'; });
       if (av.length) avisosBox.appendChild(h('ul.quadro-avisos-lista', av.map(function (a) { return h('li.' + a.nivel, (a.nivel === 'erro' ? '⛔ ' : '⚠ ') + a.txt); })));
-      desenharPrevia();
-    }
-
-    function desenharPrevia() {
       try {
-        const des = QD().montar(q, contexto(q));
+        const i = r.ordem.indexOf(q.id), n = r.ordem.length, dois = function (x) { return (x < 10 ? '0' : '') + x; };
+        const des = QD().montar(r.quadros[q.id], contexto(p), { d: d, folha: dois(i + 1) + '/' + dois(n) });
         previa.innerHTML = QD().svg(des);
         aplicarZoom();
       } catch (e) { console.error(e); previa.textContent = 'Não foi possível desenhar a prancha: ' + e.message; }
@@ -298,24 +388,26 @@ window.App = window.App || {};
 
     const agendar = U.debounce(calcular, 250);
 
+    function redesenharTudo() { desenharAbas(); desenharPainel(); }
+
     function salvar(avisar) {
-      if (!String(q.nome || '').trim()) { UI.toast('Informe o nome do quadro.', 'erro'); return false; }
-      if (!q.circuitos.length) { UI.toast('Inclua ao menos um circuito.', 'erro'); return false; }
-      q.circuitos.forEach(function (c) { c.fases = QC().fasesCircuito(c, q); });
-      const novo = !q.id;
-      try { S.save(COL, q); } catch (e) { UI.toast(e.message, 'erro'); return false; }
+      QC().sincronizar(p);
+      const semNome = p.quadros.find(function (q) { return !String(q.nome || '').trim(); });
+      if (semNome) { UI.toast('Informe o nome de todos os quadros.', 'erro'); sel = semNome.id; redesenharTudo(); return false; }
+      const nomes = {};
+      const rep = p.quadros.find(function (q) { const k = q.nome.trim().toUpperCase(); if (nomes[k]) return true; nomes[k] = 1; return false; });
+      if (rep) { UI.toast('Há dois quadros chamados ' + rep.nome + ': use nomes diferentes.', 'erro'); return false; }
+      p.quadros.forEach(function (q) { q.circuitos.forEach(function (c) { c.fases = QC().fasesCircuito(c, q); }); });
+      const novo = !p.id;
+      try { S.save(COL, p); } catch (e) { UI.toast(e.message, 'erro'); return false; }
       sujo = false;
-      if (novo) UI.substituirHash('#/quadro/' + q.id);
-      titulo.textContent = 'Quadro ' + (q.nome || '');
-      if (avisar) UI.toast('Quadro ' + q.nome + ' salvo.', 'ok');
+      if (novo) UI.substituirHash('#/quadro/' + p.id);
+      titulo.textContent = 'Quadros — ' + rotulo(p);
+      if (avisar) UI.toast('Projeto salvo (' + p.quadros.length + (p.quadros.length > 1 ? ' quadros' : ' quadro') + ').', 'ok');
       return true;
     }
 
-    cont.appendChild(cardQuadro);
-    cont.appendChild(cardAlim);
-    cont.appendChild(cardCirc);
-    cont.appendChild(cardPrevia);
-    desenharCircuitos();
+    redesenharTudo();
   }
 
   App.Quadros = { baixarPdf: baixarPdf, baixarDxf: baixarDxf };

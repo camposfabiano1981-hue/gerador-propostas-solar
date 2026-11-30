@@ -3255,6 +3255,54 @@
     const nText = (txt.match(/\r\n0\r\nTEXT\r\n/g) || []).length;
     ok('quadros: DXF R12 (cabeçalho, camadas, um TEXT por texto, acentos em ANSI 1252, EOF)', /^0\r\nSECTION\r\n2\r\nHEADER/.test(txt) && txt.indexOf('AC1009') > 0 &&
       txt.indexOf('QD-MULTIFILAR') > 0 && nText === textos.length && txt.indexOf('FORNO EL\xc9TRICO TRIF\xc1SICO') > 0 && /EOF\r\n$/.test(txt), nText + ' x ' + textos.length);
+    // mais de um quadro na obra (QDG → QD-1 → QD-2)
+    const mk = function (a) { return { desc: a[0], tipo: a[1], esquema: a[2], fases: a[3], cargas: a[4], fp: a[5], comprimento: a[6], agrupamento: a[7], dr: a[8] }; };
+    const pj = QC.novoProjeto();
+    const g0 = pj.quadros[0];
+    g0.alimentador.comprimento = 18;
+    g0.circuitos = [['Iluminação salão', 'ilum', 'F+N+T', 'R', '12x36', 0.95, 16.8, 4, false], ['Ar-condicionado', 'tue', 'F+F+T', 'ST', '3600', 0.9, 14.8, 4, false]].map(mk);
+    const q1 = QC.novoQuadro('QD-1', 'Quadro da cozinha'); q1.origem = g0.id; q1.alimentador.comprimento = 12;
+    q1.circuitos = [['Forno trifásico', 'tue', '3F+N+T', 'RST', '9000', 1, 10.9, 2, false], ['Tomadas bancadas', 'tug', 'F+N+T', 'R', '4x600', 1, 8.2, 1, true]].map(mk);
+    const q2 = QC.novoQuadro('QD-2', 'Quadro do vestiário'); q2.origem = q1.id; q2.ligacao = 'bi'; q2.alimentador.comprimento = 10;
+    q2.circuitos = [['Chuveiro', 'tue', 'F+F+T', 'RS', '5500', 1, 6, 1, true], ['Iluminação', 'ilum', 'F+N+T', 'R', '4x18', 0.95, 8, 1, false]].map(mk);
+    pj.quadros.push(q1, q2);
+    const rp = QC.dimensionarProjeto(pj);
+    const dG = rp.porQuadro[g0.id], d1 = rp.porQuadro[q1.id], d2 = rp.porQuadro[q2.id];
+    const l1 = dG.linhas.find(function (l) { return l.quadroId === q1.id; }), l2 = d1.linhas.find(function (l) { return l.quadroId === q2.id; });
+    ok('quadros: projeto — o quadro alimentado entra como circuito no de origem (potência, cabo, disjuntor e queda do alimentador)', l1 && l2 && l1.tipo === 'quadro' &&
+      l1.p === d1.inst && l1.s === d1.alim.s && l1.dj === d1.dg.corrente && l1.dv === d1.alim.dv && l1.esquema === '3F+N+T' && l1.fases === 'RST' &&
+      l2.esquema === 'F+F+N+T' && l2.fases.length === 2 && l2.p === d2.inst, [l1 && l1.p, d1.inst, l2 && l2.esquema]);
+    perto('quadros: projeto — a instalada do QDG soma a dos quadros alimentados', dG.inst, 432 + 3600 + 9000 + 2400 + 5500 + 72, 0.01);
+    ok('quadros: projeto — cargas por fase do quadro alimentado chegam às fases do de origem', Math.abs(dG.tot.R + dG.tot.S + dG.tot.T - dG.inst) < 0.01 && Math.abs(l1.fw.R - d1.tot.R) < 0.01);
+    perto('quadros: projeto — queda acumulada desde a entrada (QD-2 = alimentador do QDG + do QD-1)', d2.dvAcima, dG.alim.dv + d1.alim.dv, 1e-9);
+    ok('quadros: projeto — queda total dos circuitos inclui os alimentadores acima', Math.abs(d2.linhas[0].dvt - (d2.linhas[0].dv + d2.alim.dv + d2.dvAcima)) < 1e-9 && d2.linhas.every(function (l) { return l.dvt <= 4 + 1e-9; }));
+    ok('quadros: projeto — disjuntor geral acima do maior disjuntor dos circuitos (seletividade)', d2.dg.corrente > 25 && d2.dg.corrente === 32 && d2.alim.iz >= 32, d2.dg.corrente);
+    ok('quadros: projeto — origem do alimentador indicada', d1.origem && d1.origem.nome === 'QDG' && d1.origem.n === 3 && d2.origem.nome === 'QD-1' && dG.origem === null, d1.origem);
+    ok('quadros: projeto — ordem das folhas da origem para os alimentados', rp.ordem.join() === [g0.id, q1.id, q2.id].join());
+    // mudar a origem move a linha; ciclo é desfeito
+    q2.origem = g0.id; QC.sincronizar(pj);
+    ok('quadros: projeto — mudar "Alimentado por" tira o circuito do quadro antigo e põe no novo', !q1.circuitos.some(function (c) { return c.tipo === 'quadro'; }) &&
+      g0.circuitos.filter(function (c) { return c.tipo === 'quadro'; }).length === 2);
+    g0.origem = q2.id; QC.sincronizar(pj);
+    ok('quadros: projeto — um quadro não alimenta a própria origem (ciclo desfeito)', g0.origem === '' && q2.origem === g0.id);
+    ok('quadros: projeto — descendentes (para a escolha da origem)', QC.descendentes(pj, g0.id).sort().join() === [q1.id, q2.id].sort().join() && QC.descendentes(pj, q1.id).length === 0);
+    // registro antigo (um quadro só) vira projeto
+    const velho = QC.novo(); velho.id = 'v1'; velho.nome = 'QDX'; velho.obra = 'Obra X';
+    const nv = QC.normalizar(JSON.parse(JSON.stringify(velho)));
+    ok('quadros: registro antigo vira projeto com um quadro (dados da obra e do quadro separados)', nv.quadros.length === 1 && nv.quadros[0].nome === 'QDX' &&
+      nv.quadros[0].circuitos.length === velho.circuitos.length && nv.obra === 'Obra X' && nv.tensao === '127/220' && nv.circuitos === undefined && nv.nome === undefined && nv.id === 'v1');
+    // folhas, PDF/DXF
+    q2.origem = q1.id; g0.origem = ''; QC.sincronizar(pj);
+    const folhas = QD.montarProjeto(pj, { empresa: {}, cliente: {} });
+    const txts = function (f) { return f.itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; }); };
+    ok('quadros: projeto — uma folha por quadro, numeradas', folhas.length === 3 && txts(folhas[0]).indexOf('01/03') >= 0 && txts(folhas[2]).indexOf('03/03') >= 0 &&
+      txts(folhas[1]).indexOf('DIAGRAMA MULTIFILAR - QD-1') >= 0);
+    ok('quadros: projeto — no unifilar o quadro alimentado (verde) e a origem do alimentador', txts(folhas[0]).some(function (t) { return /^3 - QD-1 - QUADRO DA COZINHA$/.test(t); }) &&
+      txts(folhas[1]).indexOf('Alimentado pelo QDG (circuito 3)') >= 0 && folhas[0].itens.some(function (o) { return o.t === 'x' && /QD-1 - QUADRO DA COZINHA/.test(o.s) && o.c === '0,140,0'; }));
+    const bx = QD.dxf(folhas);
+    let tx = ''; for (let i = 0; i < bx.length; i++) tx += String.fromCharCode(bx[i]);
+    ok('quadros: projeto — DXF com as folhas lado a lado', (tx.match(/\r\n0\r\nTEXT\r\n/g) || []).length === folhas.reduce(function (a, f) { return a + txts(f).length; }, 0) &&
+      tx.indexOf('DIAGRAMA MULTIFILAR - QD-2') > 0 && new RegExp('\\$EXTMAX\\r\\n10\\r\\n' + (841 * 3 + 120)).test(tx));
     ok('quadros: coleção na sincronização e no backup', App.Store.COLECOES.indexOf('quadros') >= 0);
   })();
 

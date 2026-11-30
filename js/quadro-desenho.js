@@ -4,6 +4,8 @@
  * cada condutor ligado ao seu barramento, DR em série com fase e neutro, PE de cada circuito até a barra PE), notas, lista de
  * materiais do quadro e carimbo. O desenho é uma lista de primitivas em mm (linhas, polilinhas com bulge, círculos, discos,
  * retângulos cheios e textos com altura de maiúscula e alinhamento do AutoCAD), da qual saem a tela (SVG), o PDF e o DXF.
+ * Projeto com mais de um quadro: uma folha por quadro (montarProjeto), o PDF com uma página por folha e o DXF com as folhas lado a lado;
+ * o quadro alimentado aparece no de origem como circuito em verde, com o símbolo de quadro, e o seu alimentador indica a origem.
  */
 window.App = window.App || {};
 
@@ -211,7 +213,8 @@ window.App = window.App || {};
       ['Disjuntor geral', d.dg.polos + 'P ' + d.dg.corrente + ' A - curva ' + d.dg.curva + ' - ' + d.dg.icc + ' kA'],
       ['Alimentador', d.alim.texto + ' - ' + d.alim.isolacaoTxt + ' - ø' + d.alim.conduto],
       ['Queda de tensão no alimentador', dec(d.alim.dv, 2) + ' % (' + br(d.alim.L, 1) + ' m)'],
-      ['Tensão / esquema de aterramento', tensao + ' - ' + (q.aterramento || 'TN-S')]
+      ['Tensão / esquema de aterramento', tensao + ' - ' + (q.aterramento || 'TN-S')],
+      ['Alimentado por', d.origem ? d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Padrão de entrada (medição)']
     ];
     g.tabela(0, 0, [66, 74], linhas, 5.4, 1.9, ['L', 'L']);
     return g;
@@ -259,7 +262,8 @@ window.App = window.App || {};
     const passo = 12.6, yA = 412;
     const yTopo = 446, yBase = 433 - (n - 1) * passo - 10;
     titulo(g, 210, 456, 'DIAGRAMA UNIFILAR - ' + (q.nome || 'QD'), 'SEM ESCALA');
-    g.txt(34, 428, 'Alimentador', 2.0, 'BL'); g.txt(34, 424.5, A.texto, 1.8, 'BL'); g.txt(34, 421, A.isolacaoTxt + ' - ø' + A.conduto, 1.8, 'BL');
+    g.txt(34, 428, d.origem ? 'Alimentado pelo ' + d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Alimentador', 2.0, 'BL');
+    g.txt(34, 424.5, A.texto, 1.8, 'BL'); g.txt(34, 421, A.isolacaoTxt + ' - ø' + A.conduto, 1.8, 'BL');
     g.ln(34, yA, 60, yA); simbDisj(g, 60, yA);
     g.txt(63.5, yA + 3, d.dg.corrente + ' A', 1.8, 'BC'); g.txt(69, yA + 1.2, d.dg.icc + ' kA', 1.5, 'BL');
     g.ln(68, yA, 100, yA);
@@ -290,10 +294,14 @@ window.App = window.App || {};
         ks.push('T');
         ks.forEach(function (k, j) { marcaFio(g, 145 + j * 1.4, y, k); });
         g.txt(146.5, y - 2.6, c.sec, 1.6, 'TC');
-        g.txt(158, y + 0.8, 'Unipolar - PVC (70°C)', 1.7, 'BL');
+        g.txt(158, y + 0.8, c.iso === 'EPR' ? 'Unipolar - EPR (90°C)' : 'Unipolar - PVC (70°C)', 1.7, 'BL');
       }
       g.txt(251, y + 0.8, '(' + br(c.p) + ' W)', 1.7, 'BR'); g.txt(251, y - 0.8, c.fases, 1.6, 'TR');
-      g.txt(254, y, c.n + ' (' + c.desc.toUpperCase() + ')', 1.9, 'ML');
+      if (c.tipo === 'quadro') {
+        // quadro alimentado: símbolo de quadro e o nome em verde (como no AltoQi)
+        g.ret(253, y - 2.2, 258.5, y + 2.2, 0.25).ln(253, y - 2.2, 258.5, y + 2.2);
+        g.cor(VERDE).txt(260, y, c.n + ' - ' + c.desc.toUpperCase(), 1.9, 'ML').cor(PRETO);
+      } else g.txt(254, y, c.n + ' (' + c.desc.toUpperCase() + ')', 1.9, 'ML');
     });
     return g;
   }
@@ -415,14 +423,16 @@ window.App = window.App || {};
     const desc = c.reserva ? 'Reserva' : c.desc, pot = c.reserva ? '-' : br(c.p) + ' W';
     if (esq) {
       g.ln(424, yb, 424, yt); g.ln(446, yb, 446, yt);
-      g.txt(420, ym, String(c.n), 1.9, 'MC'); g.txtCabe(435, ym, pot, 1.8, 'MC', 20); g.txtCabe(447.2, ym, desc, 1.8, 'ML', 79);
+      g.txt(420, ym, String(c.n), 1.9, 'MC'); g.txtCabe(435, ym, pot, 1.8, 'MC', 20);
+      g.cor(c.tipo === 'quadro' ? VERDE : PRETO).txtCabe(447.2, ym, desc, 1.8, 'ML', 79).cor(PRETO);
     } else {
       g.ln(790, yb, 790, yt); g.ln(812, yb, 812, yt);
-      g.txtCabe(709.2, ym, desc, 1.8, 'ML', 79); g.txtCabe(801, ym, pot, 1.8, 'MC', 20); g.txt(816, ym, String(c.n), 1.9, 'MC');
+      g.cor(c.tipo === 'quadro' ? VERDE : PRETO).txtCabe(709.2, ym, desc, 1.8, 'ML', 79).cor(PRETO);
+      g.txtCabe(801, ym, pot, 1.8, 'MC', 20); g.txt(816, ym, String(c.n), 1.9, 'MC');
     }
     let rymPE = null;
     if (!c.reserva) {
-      g.txt(xmid, ys[ys.length - 1] - 2.4, 'Unipolar - Cobre - PVC (70°C) - 450/750V', 1.6, 'TC');
+      g.txt(xmid, ys[ys.length - 1] - 2.4, 'Unipolar - Cobre - ' + (c.iso === 'EPR' ? 'EPR (90°C) - 0,6/1kV' : 'PVC (70°C) - 450/750V'), 1.6, 'TC');
       g.txt(xmid, ys[ys.length - 1] - 5.0, 'ø' + c.conduto + '(PVC)', 1.6, 'TC');
       const xv = esq ? 411 : 825;
       g.ln(xout, ym, xv, ym); g.disco(xv, ym, 0.35);
@@ -437,7 +447,7 @@ window.App = window.App || {};
     const g = new Grupo().camada('QD-NOTAS');
     const t = ['NOTAS:',
       '1. Dimensionamento pela NBR 5410: Ip = P / (V x FP); In\' = Ip / (FCT x FCA); seção pela capacidade de condução (método ' + (q.metodo || 'B1') + ') e pela queda de tensão; disjuntor com Ip <= In <= Iz.',
-      '2. Queda de tensão máxima: ' + dec(Number(q.dvCircuito) || 2, 1) + ' % no circuito e ' + dec(Number(q.dvTotal) || 4, 1) + ' % no total (com o alimentador); cobre a 70 °C.',
+      '2. Queda de tensão máxima: ' + dec(Number(q.dvCircuito) || 2, 1) + ' % no circuito e ' + dec(Number(q.dvTotal) || 4, 1) + ' % no total, desde o padrão de entrada (alimentadores dos quadros de origem incluídos); cobre a 70 °C.',
       '3. DR (IDR 30 mA) nos circuitos indicados (tomadas, áreas molhadas e chuveiros); fase(s) e neutro do circuito passam pelo DR.',
       d.dps.ativo ? '4. DPS classe ' + d.dps.classe + ', ' + d.dps.uc + ' V, ' + d.dps.imax + ' kA, ligados após o disjuntor geral, de cada fase e do neutro para a barra PE.' : '4. Sem DPS no quadro (proteção contra surtos em outro ponto da instalação).',
       '5. Esquema ' + (q.aterramento || 'TN-S') + ': N e PE em barras isoladas; o PE de cada circuito parte da barra PE do quadro.',
@@ -523,8 +533,10 @@ window.App = window.App || {};
   /* ------------------------------------------------------------ montagem da folha */
 
   /** Desenho completo: {w, h, itens, logo}. ctx: {empresa, cliente}. */
-  function montar(q, ctx) {
-    const d = App.QuadroCalc.dimensionar(q);
+  function montar(q, ctx, opc) {
+    opc = opc || {};
+    const d = opc.d || App.QuadroCalc.dimensionar(q);
+    if (opc.folha) q = Object.assign({}, q, { folha: opc.folha });
     const itens = [];
     moldura(itens);
     encaixar(itens, quadroCargas(q, d), [30, 470, 520, 582], 'TL');
@@ -536,7 +548,14 @@ window.App = window.App || {};
     encaixar(itens, notas(q, d), [30, 160, 398, yN], 'TL');
     encaixar(itens, listaMateriais(q, d), [30, 14, 398, 156], 'TL');
     const c = carimbo(itens, q, d, ctx);
-    return { w: FOLHA.w, h: FOLHA.h, itens: itens, logo: c.logo, dados: d };
+    return { w: FOLHA.w, h: FOLHA.h, itens: itens, logo: c.logo, dados: d, nome: q.nome || 'QD' };
+  }
+
+  /** Uma folha por quadro do projeto, da origem para os alimentados, com a numeração das folhas (01/03, 02/03…). */
+  function montarProjeto(p, ctx) {
+    const r = App.QuadroCalc.dimensionarProjeto(p);
+    const n = r.ordem.length, dois = function (x) { return (x < 10 ? '0' : '') + x; };
+    return r.ordem.map(function (id, i) { return montar(r.quadros[id], ctx, { d: r.porQuadro[id], folha: dois(i + 1) + '/' + dois(n) }); });
   }
 
   /* ------------------------------------------------------------ saídas: SVG, PDF e DXF */
@@ -616,16 +635,26 @@ window.App = window.App || {};
       .replace(/[^\x20-\x7e\xa0-\xff]/g, '?');
   }
 
-  /** PDF A1 (bytes). logo: dataURL opcional da empresa. */
-  async function pdf(des, opc) {
+  /** PDF A1 (bytes), uma página por folha (des ou lista de des). logo: dataURL opcional da empresa. */
+  async function pdf(lista, opc) {
     opc = opc || {};
+    lista = Array.isArray(lista) ? lista : [lista];
     await carregarPdfLib();
     const P = window.PDFLib;
     const doc = await P.PDFDocument.create();
     const k = 72 / 25.4;
-    const pg = doc.addPage([des.w * k, des.h * k]);
     const fonte = await doc.embedFont(P.StandardFonts.Helvetica);
     const cor = function (c) { const v = String(c).split(',').map(Number); return P.rgb(v[0] / 255, v[1] / 255, v[2] / 255); };
+    let img = null;
+    if (opc.logo) {
+      try {
+        const bytes = App.U && App.U.dataURLtoBytes ? App.U.dataURLtoBytes(opc.logo) : null;
+        if (bytes) img = /^data:image\/png/i.test(opc.logo) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+      } catch (e) { img = null; /* logo em formato não suportado: segue sem */ }
+    }
+    lista.forEach(function (des) { pagina(des); });
+    function pagina(des) {
+    const pg = doc.addPage([des.w * k, des.h * k]);
     des.itens.forEach(function (o) {
       if (o.t === 'f') pg.drawRectangle({ x: o.x0 * k, y: o.y0 * k, width: (o.x1 - o.x0) * k, height: (o.y1 - o.y0) * k, color: cor(o.c) });
       else if (o.t === 'p') {
@@ -646,15 +675,10 @@ window.App = window.App || {};
         pg.drawText(s, { x: x, y: y, size: size, font: fonte, color: cor(o.c), rotate: P.degrees(o.r || 0) });
       }
     });
-    if (opc.logo && des.logo) {
-      try {
-        const bytes = App.U && App.U.dataURLtoBytes ? App.U.dataURLtoBytes(opc.logo) : null;
-        if (bytes) {
-          const img = /^data:image\/png/i.test(opc.logo) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-          const L = des.logo, esc = Math.min(L.w / img.width, L.h / img.height);
-          pg.drawImage(img, { x: (L.x + (L.w - img.width * esc) / 2) * k, y: (L.y + (L.h - img.height * esc) / 2) * k, width: img.width * esc * k, height: img.height * esc * k });
-        }
-      } catch (e) { /* logo em formato não suportado: segue sem */ }
+    if (img && des.logo) {
+      const L = des.logo, esc = Math.min(L.w / img.width, L.h / img.height);
+      pg.drawImage(img, { x: (L.x + (L.w - img.width * esc) / 2) * k, y: (L.y + (L.h - img.height * esc) / 2) * k, width: img.width * esc * k, height: img.height * esc * k });
+    }
     }
     doc.setTitle(opc.titulo || 'Quadro de cargas e diagramas');
     doc.setCreator('CRM Solar');
@@ -679,8 +703,21 @@ window.App = window.App || {};
     return out;
   }
 
-  /** DXF (AutoCAD R12, mm, escala 1:1 da folha) em bytes ANSI 1252. */
-  function dxf(des) {
+  /** DXF (AutoCAD R12, mm, escala 1:1 da folha) em bytes ANSI 1252; com várias folhas, lado a lado (60 mm entre elas). */
+  function dxf(lista) {
+    lista = Array.isArray(lista) ? lista : [lista];
+    const passo = FOLHA.w + 60;
+    const des = { w: lista[0].w + passo * (lista.length - 1), h: lista[0].h, itens: [] };
+    lista.forEach(function (f, i) {
+      const dx = i * passo;
+      if (!dx) { des.itens = des.itens.concat(f.itens); return; }
+      f.itens.forEach(function (o) {
+        const t = Object.assign({}, o);
+        if (o.t === 'p') t.p = o.p.map(function (q) { return [q[0] + dx, q[1], q[2]]; });
+        else if (o.t === 'f') { t.x0 = o.x0 + dx; t.x1 = o.x1 + dx; } else t.x = o.x + dx;
+        des.itens.push(t);
+      });
+    });
     const L = [];
     const p = function (cod, v) { L.push(String(cod), String(v)); };
     const n = function (v) { return (Math.round(v * 10000) / 10000).toString(); };
@@ -733,5 +770,5 @@ window.App = window.App || {};
     return bytes;
   }
 
-  App.QuadroDesenho = { montar: montar, svg: svg, pdf: pdf, dxf: dxf, caixa: caixa, Grupo: Grupo, FOLHA: FOLHA };
+  App.QuadroDesenho = { montar: montar, montarProjeto: montarProjeto, svg: svg, pdf: pdf, dxf: dxf, caixa: caixa, Grupo: Grupo, FOLHA: FOLHA };
 })(window.App);
