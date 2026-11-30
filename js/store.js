@@ -10,7 +10,7 @@ window.App = window.App || {};
   const VERSAO = 15;
   // equipamentos cadastrados a partir do datasheet (sem catálogo de fábrica desde a versão 7)
   const TIPOS_DATASHEET = ['modulo', 'inversor', 'micro', 'hibrido', 'bateria'];
-  const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'leads', 'campanhas'];
+  const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'leads', 'campanhas', 'quadros'];
 
   const mem = {}; // fallback quando o localStorage não estiver disponível
 
@@ -253,6 +253,7 @@ window.App = window.App || {};
     gravar('col.ordens', []);
     gravar('col.compras', []);
     gravar('col.kits', []);
+    gravar('col.quadros', []);
     gravar('col.lancamentos', []);
     gravar('col.contasFin', U.clone(D.contasFin));
     gravar('col.categoriasFin', U.clone(D.categoriasFin));

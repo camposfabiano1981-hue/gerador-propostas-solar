@@ -1,0 +1,737 @@
+/*
+ * Desenho dos quadros elétricos numa folha A1 (841 × 594 mm), no padrão do AltoQi: quadro de cargas, resumo da demanda,
+ * diagrama unifilar (circuitos na horizontal), diagrama multifilar no formato do AltoQi Builder (barramentos R-S-T-N-PE,
+ * cada condutor ligado ao seu barramento, DR em série com fase e neutro, PE de cada circuito até a barra PE), notas, lista de
+ * materiais do quadro e carimbo. O desenho é uma lista de primitivas em mm (linhas, polilinhas com bulge, círculos, discos,
+ * retângulos cheios e textos com altura de maiúscula e alinhamento do AutoCAD), da qual saem a tela (SVG), o PDF e o DXF.
+ */
+window.App = window.App || {};
+
+(function (App) {
+  'use strict';
+
+  const PRETO = '0,0,0', VERM = '220,0,0', ROXO = '128,0,160', VERDE = '0,140,0', CIANO = '0,150,220', AZUL = '0,0,190', BRANCO = '255,255,255';
+  const FOLHA = { w: 841, h: 594 };
+  const LARG = 0.62; // largura média de um caractere em alturas de maiúscula (Arial/Helvetica)
+
+  function br(v, nd) {
+    const n = Number(v) || 0;
+    return n.toLocaleString('pt-BR', { minimumFractionDigits: nd || 0, maximumFractionDigits: nd || 0 });
+  }
+  function dec(v, nd) { return (Number(v) || 0).toFixed(nd).replace('.', ','); }
+  function largTexto(s, h) { return String(s).length * h * LARG; }
+
+  /* ------------------------------------------------------------ grupo de primitivas */
+
+  function Grupo() { this.itens = []; this.c = PRETO; this.k = 'QD-GERAL'; }
+  Grupo.prototype.cor = function (c) { this.c = c || PRETO; return this; };
+  Grupo.prototype.camada = function (k) { this.k = k; return this; };
+  Grupo.prototype.add = function (o) { o.c = o.c || this.c; o.k = this.k; this.itens.push(o); return this; };
+  Grupo.prototype.ln = function (x1, y1, x2, y2, w) { return this.add({ t: 'p', p: [[x1, y1, 0], [x2, y2, 0]], w: w || 0 }); };
+  Grupo.prototype.pl = function (pts, w, fechado) {
+    return this.add({ t: 'p', p: pts.map(function (q) { return [q[0], q[1], q[2] || 0]; }), w: w || 0, f: !!fechado });
+  };
+  Grupo.prototype.ret = function (x0, y0, x1, y1, w) { return this.pl([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], w, true); };
+  Grupo.prototype.cheio = function (x0, y0, x1, y1, cor) {
+    return this.add({ t: 'f', x0: Math.min(x0, x1), y0: Math.min(y0, y1), x1: Math.max(x0, x1), y1: Math.max(y0, y1), c: cor || BRANCO });
+  };
+  Grupo.prototype.circ = function (x, y, r, w) { return this.add({ t: 'c', x: x, y: y, r: r, w: w || 0 }); };
+  Grupo.prototype.disco = function (x, y, r) { return this.add({ t: 'd', x: x, y: y, r: r }); };
+  Grupo.prototype.txt = function (x, y, s, h, j, rot) {
+    if (s == null || s === '') return this;
+    return this.add({ t: 'x', x: x, y: y, s: String(s), h: h, j: j || 'BL', r: rot || 0 });
+  };
+  /** Texto que não passa da largura: diminui a altura até caber. */
+  Grupo.prototype.txtCabe = function (x, y, s, h, j, larg) {
+    const w = largTexto(s, h);
+    return this.txt(x, y, s, w > larg && larg > 0 ? h * larg / w : h, j);
+  };
+  Grupo.prototype.tracejado = function (pts, w, tr, esp) {
+    tr = tr || 1.2; esp = esp || 0.7;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (!L) continue;
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+      for (let s = 0; s < L; s += tr + esp) {
+        const e = Math.min(L, s + tr);
+        this.ln(a[0] + ux * s, a[1] + uy * s, a[0] + ux * e, a[1] + uy * e, w);
+      }
+    }
+    return this;
+  };
+  Grupo.prototype.tabela = function (x0, y0, cols, linhas, rh, h, alinh) {
+    const W = cols.reduce(function (a, b) { return a + b; }, 0);
+    this.ret(x0, y0 - rh * linhas.length, x0 + W, y0, 0.25);
+    for (let i = 1; i < linhas.length; i++) this.ln(x0, y0 - rh * i, x0 + W, y0 - rh * i);
+    let x = x0;
+    cols.slice(0, -1).forEach(function (cw) { x += cw; this.ln(x, y0, x, y0 - rh * linhas.length); }, this);
+    linhas.forEach(function (row, i) {
+      const yc = y0 - rh * i - rh / 2;
+      let xx = x0;
+      row.forEach(function (v, j) {
+        const cw = cols[j], a = alinh ? alinh[j] : 'C';
+        if (a === 'L') this.txtCabe(xx + h * 0.5, yc, v, h, 'ML', cw - h);
+        else if (a === 'R') this.txtCabe(xx + cw - h * 0.5, yc, v, h, 'MR', cw - h);
+        else this.txtCabe(xx + cw / 2, yc, v, h, 'MC', cw - h * 0.6);
+        xx += cw;
+      }, this);
+    }, this);
+    return y0 - rh * linhas.length;
+  };
+
+  /** Caixa envolvente aproximada (textos pela largura média). */
+  function caixa(itens) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const inc = function (x, y) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; };
+    itens.forEach(function (o) {
+      if (o.t === 'p') o.p.forEach(function (q) { inc(q[0], q[1]); });
+      else if (o.t === 'c' || o.t === 'd') { inc(o.x - o.r, o.y - o.r); inc(o.x + o.r, o.y + o.r); } else if (o.t === 'f') { inc(o.x0, o.y0); inc(o.x1, o.y1); } else if (o.t === 'x') {
+        const w = largTexto(o.s, o.h), hz = o.j[1], vt = o.j[0];
+        if (o.r) { inc(o.x - o.h, o.y - w / 2); inc(o.x + o.h, o.y + w / 2); return; }
+        const xa = hz === 'L' ? o.x : hz === 'C' ? o.x - w / 2 : o.x - w;
+        const ya = vt === 'B' ? o.y : vt === 'M' ? o.y - o.h / 2 : o.y - o.h;
+        inc(xa, ya); inc(xa + w, ya + o.h);
+      }
+    });
+    return { x0: x0, y0: y0, x1: x1, y1: y1 };
+  }
+
+  /** Coloca o grupo na região [x0, y0, x1, y1] da folha, reduzindo (nunca ampliando) para caber. al: 'TL' | 'TC' | 'C'. */
+  function encaixar(dest, g, reg, al) {
+    const b = caixa(g.itens);
+    if (!isFinite(b.x0)) return 1;
+    const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+    const s = Math.min(1, (reg[2] - reg[0]) / bw, (reg[3] - reg[1]) / bh);
+    const dx = (al === 'TC' || al === 'C' ? reg[0] + ((reg[2] - reg[0]) - bw * s) / 2 : reg[0]) - b.x0 * s;
+    const dy = (al === 'C' ? reg[1] + ((reg[3] - reg[1]) - bh * s) / 2 : reg[3] - bh * s) - b.y0 * s;
+    g.itens.forEach(function (o) {
+      const t = Object.assign({}, o);
+      if (o.t === 'p') { t.p = o.p.map(function (q) { return [q[0] * s + dx, q[1] * s + dy, q[2]]; }); t.w = o.w * s; } else if (o.t === 'f') { t.x0 = o.x0 * s + dx; t.x1 = o.x1 * s + dx; t.y0 = o.y0 * s + dy; t.y1 = o.y1 * s + dy; } else { t.x = o.x * s + dx; t.y = o.y * s + dy; if (o.r != null && o.t !== 'x') t.r = o.r * s; if (o.t === 'x') t.h = o.h * s; if (o.w) t.w = o.w * s; }
+      dest.push(t);
+    });
+    return s;
+  }
+
+  function titulo(g, x, y, t, sub) {
+    g.txt(x, y, t, 5.0, 'BC');
+    const w = String(t).length * 5.0 * 0.8;
+    g.ln(x - w / 2, y - 1.5, x + w / 2, y - 1.5, 0.3);
+    if (sub) g.txt(x, y - 6.5, sub, 3.0, 'BC');
+  }
+
+  /* ------------------------------------------------------------ quadro de cargas */
+
+  function quadroCargas(q, d) {
+    const g = new Grupo().camada('QD-QUADRO-CARGAS');
+    const L = d.linhas;
+    const pIlum = {}, pTom = {};
+    L.forEach(function (l) { Object.keys(l.ilum).forEach(function (w) { pIlum[w] = 1; }); Object.keys(l.tom).forEach(function (w) { pTom[w] = 1; }); });
+    const wIlum = Object.keys(pIlum).map(Number).sort(function (a, b) { return a - b; });
+    const wTom = Object.keys(pTom).map(Number).sort(function (a, b) { return a - b; });
+    const fs = d.fases;
+    const cols = [], cab = [];
+    const col = function (w, t) { cols.push(w); cab.push(t); };
+    col(11, 'Circuito'); col(52, 'Descrição'); col(15, 'Esquema'); col(11, 'Método|de inst.'); col(11, 'Tensão|(V)');
+    const iIlum = cols.length; wIlum.forEach(function (w) { col(9, String(w)); });
+    const iTom = cols.length; wTom.forEach(function (w) { col(9, String(w)); });
+    col(13, 'TUE|(W)'); col(15, 'Pot. total|(VA)'); col(15, 'Pot. total|(W)'); col(11, 'Fases');
+    fs.forEach(function (f) { col(14, 'Pot. ' + f + '|(W)'); });
+    col(9, 'FCT'); col(9, 'FCA'); col(11, "In'|(A)"); col(11, 'Ip|(A)'); col(12, 'Seção|(mm²)'); col(10, 'Ic|(A)'); col(10, 'Icc|(kA)');
+    col(10, 'Disj.|(A)'); col(12, 'DR|(A)'); col(13, 'dV parc.|(%)'); col(13, 'dV total|(%)');
+    const W = cols.reduce(function (a, b) { return a + b; }, 0);
+    const h = 1.8, rh = 5.4, x0 = 0, y0 = 0;
+    const f0 = function (v) { return v ? br(v) : '-'; };
+    const lin = L.map(function (c) {
+      const r = [String(c.n), c.desc, c.reserva ? '-' : c.esquema, c.metodo, String(c.v)];
+      wIlum.forEach(function (w) { r.push(c.ilum[w] ? String(c.ilum[w]) : ''); });
+      wTom.forEach(function (w) { r.push(c.tom[w] ? String(c.tom[w]) : ''); });
+      r.push(f0(c.tue), f0(c.va), f0(c.p), c.fases);
+      fs.forEach(function (f) { r.push(f0(c.fw[f])); });
+      r.push(dec(c.fct, 2), dec(c.fca, 2), c.p ? dec(c.inl, 1) : '-', c.p ? dec(c.ip, 1) : '-', c.sec, br(c.ic), String(c.icc), String(c.dj),
+        c.dr ? String(c.idr) : '-', c.p ? dec(c.dv, 2) : '-', c.p ? dec(c.dvt, 2) : '-');
+      return r;
+    });
+    const tot = ['TOTAL', '', '', '', ''];
+    wIlum.forEach(function (w) { tot.push(String(L.reduce(function (a, c) { return a + (c.ilum[w] || 0); }, 0))); });
+    wTom.forEach(function (w) { tot.push(String(L.reduce(function (a, c) { return a + (c.tom[w] || 0); }, 0))); });
+    tot.push(br(L.reduce(function (a, c) { return a + c.tue; }, 0)), br(d.vaInst), br(d.inst), fs.join('+'));
+    fs.forEach(function (f) { tot.push(br(d.tot[f])); });
+    while (tot.length < cols.length) tot.push('');
+    lin.push(tot);
+    titulo(g, W / 2, 6, 'QUADRO DE CARGAS (' + (q.nome || 'QD') + ')');
+    const yh = y0 - 2 * rh, yb = yh - rh * lin.length;
+    g.ret(x0, yb, x0 + W, y0, 0.3);
+    g.ln(x0, yh, x0 + W, yh);
+    const grupos = [[iIlum, wIlum.length, 'Ilum. (W)'], [iTom, wTom.length, 'Tomadas (W)']];
+    const dentroGrupo = function (j) { return grupos.some(function (gr) { return gr[1] && j > gr[0] && j < gr[0] + gr[1]; }); };
+    const ehGrupo = function (j) { return grupos.some(function (gr) { return gr[1] && j >= gr[0] && j < gr[0] + gr[1]; }); };
+    let x = x0;
+    cols.forEach(function (cw, j) {
+      if (j) g.ln(x, dentroGrupo(j) ? y0 - rh : y0, x, yb);
+      const partes = cab[j].split('|');
+      if (ehGrupo(j)) g.txt(x + cw / 2, yh + rh / 2, cab[j], h, 'MC');
+      else partes.forEach(function (p, k) { g.txtCabe(x + cw / 2, y0 - rh + (partes.length - 1) * 1.25 - k * 2.5, p, h, 'MC', cw - 0.8); });
+      x += cw;
+    });
+    grupos.forEach(function (gr) {
+      if (!gr[1]) return;
+      const xa = x0 + cols.slice(0, gr[0]).reduce(function (a, b) { return a + b; }, 0);
+      const wg = cols.slice(gr[0], gr[0] + gr[1]).reduce(function (a, b) { return a + b; }, 0);
+      g.ln(xa, y0 - rh, xa + wg, y0 - rh);
+      g.txtCabe(xa + wg / 2, y0 - rh / 2, gr[2], h, 'MC', wg - 0.8);
+    });
+    lin.forEach(function (row, i) {
+      const yc = yh - rh * i - rh / 2;
+      g.ln(x0, yh - rh * (i + 1), x0 + W, yh - rh * (i + 1));
+      let xx = x0;
+      row.forEach(function (v, j) {
+        if (v !== '') {
+          if (j === 1) g.txtCabe(xx + 1, yc, v, h, 'ML', cols[j] - 2);
+          else g.txtCabe(xx + cols[j] / 2, yc, v, h, 'MC', cols[j] - 0.8);
+        }
+        xx += cols[j];
+      });
+    });
+    return g;
+  }
+
+  function resumo(q, d) {
+    const g = new Grupo().camada('QD-QUADRO-CARGAS');
+    g.txt(0, 3, 'RESUMO DA DEMANDA', 4.0, 'BL');
+    const fs = d.fases;
+    const tensao = d.tensao.fn + '/' + d.tensao.ff + ' V';
+    const linhas = [
+      ['Potência instalada', br(d.inst) + ' W'],
+      ['Fator de demanda (FD)', dec(d.fd, 2)],
+      ['Potência demandada', br(d.dem) + ' W (' + br(d.demVA) + ' VA)'],
+      ['Corrente demandada (fase mais carregada)', dec(d.iProj, 1) + ' A'],
+      ['Correntes nas fases (instalada)', fs.map(function (f) { return f + '=' + dec(d.va[f] / d.tensao.fn, 1); }).join('  ') + ' A'],
+      ['Desequilíbrio entre fases', dec(d.deseq, 1) + ' %'],
+      ['Disjuntor geral', d.dg.polos + 'P ' + d.dg.corrente + ' A - curva ' + d.dg.curva + ' - ' + d.dg.icc + ' kA'],
+      ['Alimentador', d.alim.texto + ' - ' + d.alim.isolacaoTxt + ' - ø' + d.alim.conduto],
+      ['Queda de tensão no alimentador', dec(d.alim.dv, 2) + ' % (' + br(d.alim.L, 1) + ' m)'],
+      ['Tensão / esquema de aterramento', tensao + ' - ' + (q.aterramento || 'TN-S')]
+    ];
+    g.tabela(0, 0, [66, 74], linhas, 5.4, 1.9, ['L', 'L']);
+    return g;
+  }
+
+  function marcaFio(g, x, y, k, a) {
+    a = a || 1.6;
+    g.cor(k === 'N' ? CIANO : k === 'T' ? VERDE : PRETO).ln(x, y - a, x, y + a, 0.25);
+    if (k === 'T') g.ln(x - 0.7, y + a, x + 0.7, y + a, 0.25);
+    if (k === 'R') g.ln(x, y - a, x + 1.0, y - a, 0.25);
+    g.cor(PRETO);
+  }
+
+  function legenda(q) {
+    const g = new Grupo().camada('QD-LEGENDA');
+    g.txt(0, 3, 'LEGENDA', 4.0, 'BL');
+    [['F', 'F (fase)'], ['N', 'N (neutro)'], ['T', 'T (terra / PE)']].forEach(function (p, k) {
+      const y = -6 - k * 6;
+      marcaFio(g, 2, y, p[0]); g.txt(6, y, p[1], 2.0, 'ML');
+    });
+    const y0 = -26;
+    simbDisj(g, 0, y0); g.txt(10, y0, 'Disjuntor termomagnético', 2.0, 'ML');
+    g.cor(VERM).ret(0.5, y0 - 8.5, 7.5, y0 - 4.5, 0.25).txt(4, y0 - 6.5, 'DR', 1.6, 'MC').cor(PRETO); g.txt(10, y0 - 6.5, 'Interruptor diferencial residual (IDR) 30 mA', 2.0, 'ML');
+    g.cor(PRETO).disco(4, y0 - 13, 0.5); g.txt(10, y0 - 13, 'Ligação ao barramento', 2.0, 'ML');
+    terra(g, 4, y0 - 17.5, 0.9); g.txt(10, y0 - 19.5, 'Aterramento', 2.0, 'ML');
+    const t = [(q.aterramento || 'TN-S') + ' - ' + (q.tensao || '127/220') + ' V', 'Método de instalação ' + (q.metodo || 'B1') + ' (eletroduto)',
+      'FCT pela temperatura ambiente (' + (q.temperatura || 30) + ' °C); FCA pelo nº de', 'circuitos no mesmo eletroduto (NBR 5410)'];
+    t.forEach(function (s, k) { g.txt(0, y0 - 28 - k * 4.6, s, 2.0, 'BL'); });
+    return g;
+  }
+
+  function simbDisj(g, x, y) {
+    g.cor(VERM).circ(x + 0.5, y, 0.5).circ(x + 7.5, y, 0.5).pl([[x + 1, y, -0.55], [x + 7, y, 0]], 0.25).cor(PRETO);
+  }
+  function terra(g, x, y, esc) {
+    const s = esc || 1;
+    g.ln(x, y, x, y - 3 * s); g.ln(x - 2.5 * s, y - 3 * s, x + 2.5 * s, y - 3 * s); g.ln(x - 1.7 * s, y - 4.2 * s, x + 1.7 * s, y - 4.2 * s); g.ln(x - 0.9 * s, y - 5.4 * s, x + 0.9 * s, y - 5.4 * s);
+  }
+
+  /* ------------------------------------------------------------ diagrama unifilar (padrão AltoQi) */
+
+  function unifilar(q, d) {
+    const g = new Grupo().camada('QD-UNIFILAR');
+    const L = d.linhas, n = L.length, A = d.alim;
+    const passo = 12.6, yA = 412;
+    const yTopo = 446, yBase = 433 - (n - 1) * passo - 10;
+    titulo(g, 210, 456, 'DIAGRAMA UNIFILAR - ' + (q.nome || 'QD'), 'SEM ESCALA');
+    g.txt(34, 428, 'Alimentador', 2.0, 'BL'); g.txt(34, 424.5, A.texto, 1.8, 'BL'); g.txt(34, 421, A.isolacaoTxt + ' - ø' + A.conduto, 1.8, 'BL');
+    g.ln(34, yA, 60, yA); simbDisj(g, 60, yA);
+    g.txt(63.5, yA + 3, d.dg.corrente + ' A', 1.8, 'BC'); g.txt(69, yA + 1.2, d.dg.icc + ' kA', 1.5, 'BL');
+    g.ln(68, yA, 100, yA);
+    if (d.dps.ativo) {
+      g.ln(80, yA, 80, 400); g.ret(78, 394, 82, 400, 0.25); g.pl([[80, 399], [79, 397.5], [81, 396.5], [80, 395]], 0.2);
+      g.ln(80, 394, 80, 389); terra(g, 80, 389, 1);
+      g.txt(77, 397.5, 'DPS ' + d.dps.qtd + 'x' + d.dps.uc + 'V - ' + d.dps.imax + 'kA', 1.7, 'MR'); g.txt(77, 394.5, '#10 mm²', 1.7, 'MR');
+    }
+    g.tracejado([[90, yBase], [388, yBase], [388, yTopo], [90, yTopo], [90, yBase]], 0.3, 2.5, 1.2);
+    g.cor(VERDE).txt(92, yTopo + 1.5, (q.nome || 'QD') + ' (' + br(d.inst) + ' W)', 2.4, 'BL').cor(PRETO);
+    g.ln(100, 440, 100, yBase + 4, 0.6);
+    terra(g, 100, yBase + 4, 0.9);
+    L.forEach(function (c, i) {
+      const y = 433 - i * passo;
+      g.disco(100, y, 0.5); g.ln(100, y, 112, y); simbDisj(g, 112, y);
+      g.txt(115.5, y + 3, c.dj + ' A', 1.8, 'BC'); g.txt(120.5, y + 1.2, c.icc + ' kA', 1.5, 'BL');
+      let x = 120;
+      if (c.dr) {
+        g.ln(x, y, 127, y); g.cor(VERM).ret(127, y - 2, 134, y + 2, 0.25).txt(130.5, y, 'DR', 1.5, 'MC').cor(PRETO);
+        g.txt(130.5, y + 2.6, c.idr + ' A', 1.6, 'BC');
+        x = 134;
+      }
+      g.ln(x, y, 252, y);
+      if (!c.reserva) {
+        const ks = [];
+        for (let k = 0; k < c.nf; k++) ks.push('F');
+        if (c.neutro) ks.push('N');
+        ks.push('T');
+        ks.forEach(function (k, j) { marcaFio(g, 145 + j * 1.4, y, k); });
+        g.txt(146.5, y - 2.6, c.sec, 1.6, 'TC');
+        g.txt(158, y + 0.8, 'Unipolar - PVC (70°C)', 1.7, 'BL');
+      }
+      g.txt(251, y + 0.8, '(' + br(c.p) + ' W)', 1.7, 'BR'); g.txt(251, y - 0.8, c.fases, 1.6, 'TR');
+      g.txt(254, y, c.n + ' (' + c.desc.toUpperCase() + ')', 1.9, 'ML');
+    });
+    return g;
+  }
+
+  /* ------------------------------------------------------------ diagrama multifilar (formato do AltoQi Builder) */
+
+  function multifilar(q, d) {
+    const g = new Grupo().camada('QD-MULTIFILAR');
+    const L = d.linhas, A = d.alim;
+    const fs = d.fases;
+    const XB = {};
+    const xs0 = 616 - (fs.length + 1) * 3.5;
+    fs.concat(['N', 'PE']).forEach(function (f, i) { XB[f] = xs0 + i * 7; });
+    const xPE = XB.PE;
+    const xMeio = (XB[fs[0]] + xPE) / 2;
+    const X0 = 408, X1 = 830, Y1 = 446;
+    titulo(g, 619, 456, 'DIAGRAMA MULTIFILAR - ' + (q.nome || 'QD'), 'SEM ESCALA');
+    g.cor(VERDE).txt(X0 + 2, Y1 + 1.5, (q.nome || 'QD') + ' (' + (q.descricao || 'Quadro de distribuição') + ')', 2.4, 'BL').cor(PRETO);
+    g.txt(xMeio, 442.5, 'Conduto ø' + A.conduto + '(PVC)', 1.9, 'BC'); g.txt(xMeio, 439.5, A.fiacao, 1.9, 'BC');
+    g.txt(xMeio, 436.5, 'Unipolar - Cobre - ' + A.isolacaoTxt, 1.9, 'BC');
+    g.pl([[XB[fs[0]] - 2.5, 435.3, 0.07], [xPE + 2.5, 435.3, 0]], 0.2);
+    // DG e DPS
+    fs.forEach(function (f) { disjV(g, XB[f], 428); });
+    if (fs.length > 1) g.cor(VERM).tracejado([[XB[fs[0]] - 1.53, 425], [XB[fs[fs.length - 1]] - 1.53, 425]], 0.15, 0.8, 0.5).cor(PRETO);
+    g.txt(XB[fs[0]] - 2.8, 425, d.dg.corrente + ' A', 1.9, 'MR'); g.txt(XB[fs[0]] - 2.8, 421.8, 'Geral ' + d.dg.polos + 'P', 1.6, 'MR');
+    if (d.dps.ativo) {
+      const alvo = fs.concat(['N']);
+      const xd0 = xPE + 18;
+      alvo.forEach(function (f, k) {
+        const y = 414 - k * 3, xd = xd0 + k * 7;
+        g.disco(XB[f], y, 0.45); g.ln(XB[f], y, xd, y); g.ln(xd, y, xd, 401);
+        g.ret(xd - 1.8, 393, xd + 1.8, 401, 0.25); g.txt(xd, 397, 'DPS', 1.3, 'MC', 90); g.ln(xd, 393, xd, 389);
+      });
+      const xdF = xd0 + (alvo.length - 1) * 7;
+      g.ln(xd0, 389, xdF, 389); g.ln(xd0, 389, xPE, 389); g.disco(xPE, 389, 0.45);
+      g.txt(xdF + 4, 399, 'DPS Classe ' + d.dps.classe + ' - ' + d.dps.uc + ' V - ' + d.dps.imax + ' kA (' + d.dps.qtd + 'x)', 1.8, 'ML');
+      g.txt(xdF + 4, 395.5, 'Interligação #10 mm² - Cobre - PVC (70°C) - 450/750V', 1.6, 'ML');
+    }
+    // circuitos: metade à esquerda, metade à direita
+    const metade = Math.ceil(L.length / 2);
+    const yms = { '-1': [], '1': [] };
+    const fim = { '-1': 378, '1': 378 };
+    [[-1, L.slice(0, metade)], [1, L.slice(metade)]].forEach(function (par) {
+      let y = 378;
+      par[1].forEach(function (c) {
+        const r = circuitoMF(g, c, y, par[0], XB);
+        y = r.prox; if (r.ym != null) yms[String(par[0])].push(r.ym);
+      });
+      fim[String(par[0])] = y;
+    });
+    // potências por fase (abaixo dos circuitos da esquerda)
+    const yTab = fim['-1'] + 4;
+    g.txt(418, yTab + 2, 'Potência instalada (W)', 2.0, 'BL');
+    const yT1 = g.tabela(418, yTab, [14, 26], fs.map(function (f) { return [f, br(d.tot[f])]; }).concat([['Total', br(d.inst)]]), 4.2, 1.8, ['L', 'R']);
+    g.txt(470, yTab + 2, 'Potência demandada (VA)', 2.0, 'BL');
+    const dem = {}; fs.forEach(function (f) { dem[f] = d.va[f] * d.fd; });
+    g.tabela(470, yTab, [14, 26], fs.map(function (f) { return [f, br(dem[f])]; }).concat([['Total', br(d.demVA)]]), 4.2, 1.8, ['L', 'R']);
+    const YBOT = Math.min(yT1 - 6, fim['1'] + 6);
+    // barramentos
+    g.cor(ROXO);
+    Object.keys(XB).forEach(function (f) {
+      const x = XB[f];
+      if (fs.indexOf(f) >= 0) { g.pl([[x, 434], [x, 428.45]], 0.35); g.pl([[x, 421.55], [x, YBOT]], 0.35); } else g.pl([[x, 434], [x, YBOT]], 0.35);
+      g.ret(x - 0.8, YBOT - 6, x + 0.8, YBOT, 0.2);
+    });
+    g.cor(PRETO);
+    Object.keys(XB).forEach(function (f) { g.txt(XB[f], YBOT - 7.5, f, 1.9, 'TC'); });
+    // retorno de terra (PE) dos circuitos até a barra PE, aterrada na origem
+    const YT = YBOT - 22, Y0 = YT - 9;
+    const xT = xPE + 10;
+    if (yms['-1'].length) g.ln(411, Math.max.apply(null, yms['-1']), 411, YT);
+    if (yms['1'].length) g.ln(825, YT, 825, Math.max.apply(null, yms['1']));
+    g.ln(411, YT, 825, YT);
+    g.ln(xPE + 0.8, YBOT - 3, xT, YBOT - 3); g.ln(xT, YBOT - 3, xT, YT); g.disco(xT, YT, 0.45);
+    g.txt(xT + 1.5, YT + 1.0, 'Verde', 1.7, 'BL'); g.ln(xT, YT, xT, Y0 - 2); terra(g, xT, Y0 - 2, 1);
+    g.txt(414, Y0 + 2.5, 'Obs.: quadro ' + (q.montagem === 'embutir' ? 'de embutir' : 'de sobrepor') + ', ' + d.caixa + ' módulos DIN (' + d.modulos +
+      ' ocupados); N e PE em barramentos isolados.', 1.8, 'BL');
+    g.tracejado([[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1], [X0, Y0]], 0.3, 2.5, 1.2);
+    return g;
+  }
+
+  function disjH(g, x0, y) {
+    g.cor(VERM).circ(x0, y, 0.45).circ(x0 + 6, y, 0.45).pl([[x0 + 0.45, y, -0.6], [x0 + 5.55, y, 0]], 0.2).ln(x0 + 3, y + 1.55, x0 + 3, y + 2.3).cor(PRETO);
+  }
+  function disjV(g, x, ya) {
+    g.cor(VERM).circ(x, ya, 0.45).circ(x, ya - 6, 0.45).pl([[x, ya - 0.45, 0.6], [x, ya - 5.55, 0]], 0.2).ln(x - 1.55, ya - 3, x - 2.3, ya - 3).cor(PRETO);
+  }
+  function drMF(g, xa, yt, yb, corr) {
+    g.cheio(xa, yb, xa + 7, yt, BRANCO);
+    g.cor(VERM).ret(xa, yb, xa + 7, yt, 0.25).txt(xa + 3.5, (yt + yb) / 2, 'DR', 1.8, 'MC');
+    g.ln(xa + 3.5, yt, xa + 3.5, yt + 1.2).ln(xa + 2.6, yt + 1.2, xa + 4.4, yt + 1.2).cor(PRETO);
+    g.txt(xa + 3.5, yt + 1.7, corr + ' A', 1.7, 'BC');
+  }
+
+  function circuitoMF(g, c, ytop, lado, XB) {
+    const LS = 4.0;
+    const cond = c.fases.split('').concat(c.neutro && !c.reserva ? ['N'] : []);
+    const ys = cond.map(function (_, k) { return ytop - k * LS; });
+    const esq = lado < 0;
+    const xin = esq ? 528 : 708, xout = esq ? 416 : 820, xb = esq ? 572 : 652, xdr = esq ? 552 : 671, xmid = esq ? 564 : 669;
+    cond.forEach(function (f, k) {
+      const y = ys[k], xbus = XB[f];
+      g.disco(xbus, y, 0.45);
+      if (f !== 'N') {
+        if (esq) { g.ln(xbus, y, xb + 6.45, y); g.ln(xb - 0.45, y, xin, y); } else { g.ln(xbus, y, xb - 0.45, y); g.ln(xb + 6.45, y, xin, y); }
+        disjH(g, xb, y);
+      } else g.ln(xbus, y, xin, y);
+    });
+    if (c.nf > 1) g.cor(VERM).tracejado([[xb + 3, ys[0] + 1.53], [xb + 3, ys[c.nf - 1] + 1.53]], 0.15, 0.8, 0.5).cor(PRETO);
+    g.txt(xb + 3, ys[0] + 2.7, c.dj + ' A', 1.8, 'BC');
+    if (!c.reserva) {
+      if (esq) g.txt(xb - 1.2, ys[0] + 0.6, c.sec, 1.7, 'BR'); else g.txt(xb + 7.2, ys[0] + 0.6, c.sec, 1.7, 'BL');
+      if (c.dr) drMF(g, xdr, ys[0] + 1.8, ys[ys.length - 1] - 1.8, c.idr);
+    }
+    const yt = ys[0] + 2.5, yb = ys[ys.length - 1] - 2.5, ym = (yt + yb) / 2;
+    const xa = Math.min(xin, xout), xz = Math.max(xin, xout);
+    g.cheio(xa, yb, xz, yt, BRANCO);
+    g.ret(xa, yb, xz, yt, 0.25);
+    const desc = c.reserva ? 'Reserva' : c.desc, pot = c.reserva ? '-' : br(c.p) + ' W';
+    if (esq) {
+      g.ln(424, yb, 424, yt); g.ln(446, yb, 446, yt);
+      g.txt(420, ym, String(c.n), 1.9, 'MC'); g.txtCabe(435, ym, pot, 1.8, 'MC', 20); g.txtCabe(447.2, ym, desc, 1.8, 'ML', 79);
+    } else {
+      g.ln(790, yb, 790, yt); g.ln(812, yb, 812, yt);
+      g.txtCabe(709.2, ym, desc, 1.8, 'ML', 79); g.txtCabe(801, ym, pot, 1.8, 'MC', 20); g.txt(816, ym, String(c.n), 1.9, 'MC');
+    }
+    let rymPE = null;
+    if (!c.reserva) {
+      g.txt(xmid, ys[ys.length - 1] - 2.4, 'Unipolar - Cobre - PVC (70°C) - 450/750V', 1.6, 'TC');
+      g.txt(xmid, ys[ys.length - 1] - 5.0, 'ø' + c.conduto + '(PVC)', 1.6, 'TC');
+      const xv = esq ? 411 : 825;
+      g.ln(xout, ym, xv, ym); g.disco(xv, ym, 0.35);
+      rymPE = ym;
+    }
+    return { prox: ys[ys.length - 1] - 18, ym: rymPE };
+  }
+
+  /* ------------------------------------------------------------ notas, materiais, carimbo e moldura */
+
+  function notas(q, d) {
+    const g = new Grupo().camada('QD-NOTAS');
+    const t = ['NOTAS:',
+      '1. Dimensionamento pela NBR 5410: Ip = P / (V x FP); In\' = Ip / (FCT x FCA); seção pela capacidade de condução (método ' + (q.metodo || 'B1') + ') e pela queda de tensão; disjuntor com Ip <= In <= Iz.',
+      '2. Queda de tensão máxima: ' + dec(Number(q.dvCircuito) || 2, 1) + ' % no circuito e ' + dec(Number(q.dvTotal) || 4, 1) + ' % no total (com o alimentador); cobre a 70 °C.',
+      '3. DR (IDR 30 mA) nos circuitos indicados (tomadas, áreas molhadas e chuveiros); fase(s) e neutro do circuito passam pelo DR.',
+      d.dps.ativo ? '4. DPS classe ' + d.dps.classe + ', ' + d.dps.uc + ' V, ' + d.dps.imax + ' kA, ligados após o disjuntor geral, de cada fase e do neutro para a barra PE.' : '4. Sem DPS no quadro (proteção contra surtos em outro ponto da instalação).',
+      '5. Esquema ' + (q.aterramento || 'TN-S') + ': N e PE em barras isoladas; o PE de cada circuito parte da barra PE do quadro.',
+      '6. Cores: fases preto, vermelho e marrom; neutro azul-claro; PE verde-amarelo (ou verde).',
+      '7. Eletrodutos com taxa de ocupação máxima de 40 %; diâmetros dos cabos aproximados (conferir no catálogo do fabricante).'];
+    let y = 0;
+    t.forEach(function (s, k) {
+      const partes = quebrar(s, 2.2, 368);
+      partes.forEach(function (p) { g.txt(0, y, p, k === 0 ? 2.6 : 2.2, 'TL'); y -= k === 0 ? 4.6 : 3.6; });
+    });
+    return g;
+  }
+
+  function quebrar(s, h, larg) {
+    const max = Math.max(10, Math.floor(larg / (h * LARG)));
+    const out = []; let linha = '';
+    String(s).split(' ').forEach(function (w) {
+      if ((linha + ' ' + w).trim().length > max) { if (linha) out.push(linha); linha = w; } else linha = (linha + ' ' + w).trim();
+    });
+    if (linha) out.push(linha);
+    return out;
+  }
+
+  function listaMateriais(q, d) {
+    const g = new Grupo().camada('QD-MATERIAIS');
+    g.txt(0, 2, 'LISTA DE MATERIAIS - ' + (q.nome || 'QD') + '  (' + d.modulos + ' módulos ocupados + reserva)', 3.0, 'BL');
+    const lin = [['ITEM', 'DESCRIÇÃO', 'QTD.']].concat(d.materiais.map(function (m, i) { return [String(i + 1), m.desc, m.qtd]; }));
+    g.tabela(0, 0, [12, 160, 16], lin, 4.6, 1.9, ['C', 'L', 'C']);
+    return g;
+  }
+
+  function moldura(dest) {
+    const g = new Grupo().camada('QD-FOLHA');
+    g.ret(25, 10, 831, 584, 0.5);
+    dest.push.apply(dest, g.itens);
+  }
+
+  function carimbo(dest, q, d, ctx) {
+    const g = new Grupo().camada('QD-CARIMBO');
+    const emp = (ctx && ctx.empresa) || {}, cli = (ctx && ctx.cliente) || {};
+    const x0 = 651, x1 = 831, y0 = 10;
+    const nomeEmp = emp.razao || emp.nomeFantasia || emp.nomeCurto || '';
+    const contato = [emp.telefone ? 'Fone: ' + emp.telefone : '', emp.email || ''].filter(Boolean).join(' - ');
+    const endEmp = [emp.endereco, [emp.cidade, emp.uf].filter(Boolean).join(' - ')].filter(Boolean).join(', ');
+    const reg = emp.registro ? (emp.registroTipo || 'CFT-BR') + ' nº ' + emp.registro : '';
+    const linhas = [[y0, 12], [y0 + 12, 10], [y0 + 22, 22], [y0 + 44, 20], [y0 + 64, 16], [y0 + 80, 7]];
+    const yTopo = y0 + 87;
+    g.ret(x0, y0, x1, yTopo, 0.5);
+    linhas.forEach(function (r) { g.ln(x0, r[0] + r[1], x1, r[0] + r[1], 0.25); });
+    // cabeçalho
+    g.cor(AZUL).txt((x0 + x1) / 2, y0 + 83.5, 'DADOS DO PROJETO', 2.6, 'MC').cor(PRETO);
+    // empresa
+    g.txtCabe(x0 + 3, y0 + 75, nomeEmp, 3.0, 'ML', 132);
+    g.txtCabe(x0 + 3, y0 + 70, [emp.cnpj ? 'CNPJ: ' + emp.cnpj : '', endEmp].filter(Boolean).join(' - '), 2.0, 'ML', 132);
+    g.txtCabe(x0 + 3, y0 + 66.5, contato, 2.0, 'ML', 132);
+    // obra e endereço
+    g.cor(AZUL).txt(x0 + 2, y0 + 60, 'Obra:', 2.2, 'ML').txt(x0 + 2, y0 + 49, 'Endereço:', 2.2, 'ML').cor(PRETO);
+    g.txtCabe(x0 + 15, y0 + 60, q.obra || cli.nome || '', 2.4, 'ML', 160);
+    g.txtCabe(x0 + 21, y0 + 49, q.endereco || [cli.endereco, cli.numero, cli.bairro, [cli.cidade, cli.uf].filter(Boolean).join(' - ')].filter(Boolean).join(', '), 2.4, 'ML', 154);
+    // responsável técnico e proprietário
+    const xm = (x0 + x1) / 2;
+    g.ln(xm, y0 + 22, xm, y0 + 44, 0.25);
+    g.cor(AZUL).txt(x0 + 2, y0 + 41, 'Resp. Técnico:', 2.2, 'ML').txt(xm + 2, y0 + 41, 'Proprietário:', 2.2, 'ML').cor(PRETO);
+    g.txtCabe((x0 + xm) / 2, y0 + 30, (emp.responsavel || '').toUpperCase(), 2.3, 'MC', 86);
+    g.txtCabe((x0 + xm) / 2, y0 + 26, reg, 2.0, 'MC', 86);
+    g.txtCabe((xm + x1) / 2, y0 + 30, (cli.nome || '').toUpperCase(), 2.3, 'MC', 86);
+    g.txtCabe((xm + x1) / 2, y0 + 26, cli.documento ? 'CPF/CNPJ: ' + cli.documento : '', 2.0, 'MC', 86);
+    // projeto
+    g.cor(AZUL).txt(x0 + 2, y0 + 17, 'Projeto:', 2.2, 'ML').cor(PRETO);
+    g.txtCabe(x0 + 17, y0 + 17, 'QUADRO DE CARGAS E DIAGRAMAS UNIFILAR E MULTIFILAR - ' + (q.nome || 'QD'), 2.3, 'ML', 160);
+    // data, escala, desenho, folha
+    const xs = [x0, x0 + 40, x0 + 80, x0 + 130, x1];
+    xs.slice(1, -1).forEach(function (x) { g.ln(x, y0, x, y0 + 12, 0.25); });
+    const dataBR = q.data ? q.data.split('-').reverse().join('/') : '';
+    [['Data:', dataBR], ['Escala:', 'SEM ESCALA'], ['Desenho:', q.desenhista || ''], ['Folha:', q.folha || '01/01']].forEach(function (p, i) {
+      g.cor(AZUL).txt(xs[i] + 1.5, y0 + 9.5, p[0], 1.8, 'ML').cor(PRETO);
+      g.txtCabe((xs[i] + xs[i + 1]) / 2, y0 + 4, p[1], i === 3 ? 3.2 : 2.2, 'MC', xs[i + 1] - xs[i] - 2);
+    });
+    dest.push.apply(dest, g.itens);
+    return { logo: { x: x1 - 40, y: y0 + 64.8, w: 37, h: 14.4 } };
+  }
+
+  /* ------------------------------------------------------------ montagem da folha */
+
+  /** Desenho completo: {w, h, itens, logo}. ctx: {empresa, cliente}. */
+  function montar(q, ctx) {
+    const d = App.QuadroCalc.dimensionar(q);
+    const itens = [];
+    moldura(itens);
+    encaixar(itens, quadroCargas(q, d), [30, 470, 520, 582], 'TL');
+    encaixar(itens, resumo(q, d), [528, 500, 676, 582], 'TL');
+    encaixar(itens, legenda(q), [688, 500, 826, 582], 'TL');
+    encaixar(itens, unifilar(q, d), [28, 228, 402, 464], 'TC');
+    encaixar(itens, multifilar(q, d), [404, 108, 830, 464], 'TC');
+    const yN = 222;
+    encaixar(itens, notas(q, d), [30, 160, 398, yN], 'TL');
+    encaixar(itens, listaMateriais(q, d), [30, 14, 398, 156], 'TL');
+    const c = carimbo(itens, q, d, ctx);
+    return { w: FOLHA.w, h: FOLHA.h, itens: itens, logo: c.logo, dados: d };
+  }
+
+  /* ------------------------------------------------------------ saídas: SVG, PDF e DXF */
+
+  function rgb(c) { return 'rgb(' + c + ')'; }
+  function escXml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  /** Pontos de um arco dado por bulge entre a e b (aproximação por segmentos). */
+  function arcoPts(a, b, bulge, n) {
+    const th = 4 * Math.atan(bulge);
+    const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
+    const dx = b[0] - a[0], dy = b[1] - a[1], cdist = Math.hypot(dx, dy);
+    if (!cdist || !bulge) return [b];
+    const r = cdist / (2 * Math.sin(th / 2));
+    const h = r * Math.cos(th / 2);
+    // centro: à esquerda do sentido a→b para bulge > 0
+    const ox = cx - dy / cdist * h, oy = cy + dx / cdist * h;
+    const a0 = Math.atan2(a[1] - oy, a[0] - ox);
+    const out = [];
+    for (let i = 1; i <= n; i++) {
+      const t = a0 + th * i / n;
+      out.push([ox + Math.abs(r) * Math.cos(t), oy + Math.abs(r) * Math.sin(t)]);
+    }
+    return out;
+  }
+  function linhaDe(o) {
+    const pts = [[o.p[0][0], o.p[0][1]]];
+    const seq = o.f ? o.p.concat([o.p[0]]) : o.p;
+    for (let i = 0; i + 1 < seq.length; i++) {
+      if (seq[i][2]) arcoPts(seq[i], seq[i + 1], seq[i][2], 10).forEach(function (q) { pts.push(q); });
+      else pts.push([seq[i + 1][0], seq[i + 1][1]]);
+    }
+    return pts;
+  }
+
+  /** SVG do desenho (y para baixo), para a tela. */
+  function svg(des, opc) {
+    opc = opc || {};
+    const H = des.h;
+    const out = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + des.w + ' ' + des.h + '" font-family="Arial, Helvetica, sans-serif"' +
+      (opc.classe ? ' class="' + opc.classe + '"' : '') + '><rect width="100%" height="100%" fill="#fff"/>'];
+    des.itens.forEach(function (o) {
+      const cor = rgb(o.c);
+      if (o.t === 'f') out.push('<rect x="' + o.x0.toFixed(2) + '" y="' + (H - o.y1).toFixed(2) + '" width="' + (o.x1 - o.x0).toFixed(2) + '" height="' + (o.y1 - o.y0).toFixed(2) + '" fill="' + cor + '"/>');
+      else if (o.t === 'p') {
+        const pts = linhaDe(o).map(function (q) { return q[0].toFixed(2) + ',' + (H - q[1]).toFixed(2); }).join(' ');
+        out.push('<polyline points="' + pts + '" fill="none" stroke="' + cor + '" stroke-width="' + Math.max(0.12, o.w || 0.18).toFixed(2) + '" stroke-linejoin="round"/>');
+      } else if (o.t === 'c') out.push('<circle cx="' + o.x.toFixed(2) + '" cy="' + (H - o.y).toFixed(2) + '" r="' + o.r.toFixed(2) + '" fill="none" stroke="' + cor + '" stroke-width="0.15"/>');
+      else if (o.t === 'd') out.push('<circle cx="' + o.x.toFixed(2) + '" cy="' + (H - o.y).toFixed(2) + '" r="' + o.r.toFixed(2) + '" fill="' + cor + '"/>');
+      else if (o.t === 'x') {
+        const anc = o.j[1] === 'L' ? 'start' : o.j[1] === 'C' ? 'middle' : 'end';
+        const dy = o.j[0] === 'B' ? 0 : o.j[0] === 'M' ? o.h / 2 : o.h;
+        const fs = o.h / 0.716;
+        if (o.r) {
+          out.push('<text transform="translate(' + o.x.toFixed(2) + ',' + (H - o.y).toFixed(2) + ') rotate(' + (-o.r) + ')" x="0" y="' + dy.toFixed(2) + '" font-size="' + fs.toFixed(2) + '" text-anchor="' + anc + '" fill="' + cor + '">' + escXml(o.s) + '</text>');
+        } else out.push('<text x="' + o.x.toFixed(2) + '" y="' + (H - o.y + dy).toFixed(2) + '" font-size="' + fs.toFixed(2) + '" text-anchor="' + anc + '" fill="' + cor + '">' + escXml(o.s) + '</text>');
+      }
+    });
+    out.push('</svg>');
+    return out.join('');
+  }
+
+  const PDF_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
+  function carregarPdfLib() {
+    if (window.PDFLib) return Promise.resolve();
+    const url = (App.HomologacaoPdf && App.HomologacaoPdf.LIBS && App.HomologacaoPdf.LIBS.pdfLib) || PDF_LIB;
+    return new Promise(function (res, rej) {
+      const el = document.createElement('script');
+      el.src = url; el.async = true; el.crossOrigin = 'anonymous';
+      el.onload = function () { res(); };
+      el.onerror = function () { el.remove(); rej(new Error('Não foi possível carregar o gerador de PDF. Verifique a internet e tente de novo.')); };
+      document.head.appendChild(el);
+    });
+  }
+  /** Texto que a Helvetica (WinAnsi) desenha. */
+  function winAnsi(s) {
+    return String(s).replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/√/g, 'raiz ').replace(/Ω/g, 'ohm').replace(/[‐-―]/g, '-')
+      .replace(/[^\x20-\x7e\xa0-\xff]/g, '?');
+  }
+
+  /** PDF A1 (bytes). logo: dataURL opcional da empresa. */
+  async function pdf(des, opc) {
+    opc = opc || {};
+    await carregarPdfLib();
+    const P = window.PDFLib;
+    const doc = await P.PDFDocument.create();
+    const k = 72 / 25.4;
+    const pg = doc.addPage([des.w * k, des.h * k]);
+    const fonte = await doc.embedFont(P.StandardFonts.Helvetica);
+    const cor = function (c) { const v = String(c).split(',').map(Number); return P.rgb(v[0] / 255, v[1] / 255, v[2] / 255); };
+    des.itens.forEach(function (o) {
+      if (o.t === 'f') pg.drawRectangle({ x: o.x0 * k, y: o.y0 * k, width: (o.x1 - o.x0) * k, height: (o.y1 - o.y0) * k, color: cor(o.c) });
+      else if (o.t === 'p') {
+        const pts = linhaDe(o);
+        const th = Math.max(0.12, o.w || 0.18) * k;
+        for (let i = 0; i + 1 < pts.length; i++) pg.drawLine({ start: { x: pts[i][0] * k, y: pts[i][1] * k }, end: { x: pts[i + 1][0] * k, y: pts[i + 1][1] * k }, thickness: th, color: cor(o.c), lineCap: P.LineCapStyle.Round });
+      } else if (o.t === 'c') pg.drawCircle({ x: o.x * k, y: o.y * k, size: o.r * k, borderColor: cor(o.c), borderWidth: 0.15 * k });
+      else if (o.t === 'd') pg.drawCircle({ x: o.x * k, y: o.y * k, size: o.r * k, color: cor(o.c) });
+      else if (o.t === 'x') {
+        const s = winAnsi(o.s);
+        const size = o.h / 0.716 * k;
+        const w = fonte.widthOfTextAtSize(s, size);
+        const dxp = o.j[1] === 'L' ? 0 : o.j[1] === 'C' ? -w / 2 : -w;
+        const dyp = o.j[0] === 'B' ? 0 : o.j[0] === 'M' ? -o.h * k / 2 : -o.h * k;
+        const ang = (o.r || 0) * Math.PI / 180;
+        const x = o.x * k + dxp * Math.cos(ang) - dyp * Math.sin(ang);
+        const y = o.y * k + dxp * Math.sin(ang) + dyp * Math.cos(ang);
+        pg.drawText(s, { x: x, y: y, size: size, font: fonte, color: cor(o.c), rotate: P.degrees(o.r || 0) });
+      }
+    });
+    if (opc.logo && des.logo) {
+      try {
+        const bytes = App.U && App.U.dataURLtoBytes ? App.U.dataURLtoBytes(opc.logo) : null;
+        if (bytes) {
+          const img = /^data:image\/png/i.test(opc.logo) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+          const L = des.logo, esc = Math.min(L.w / img.width, L.h / img.height);
+          pg.drawImage(img, { x: (L.x + (L.w - img.width * esc) / 2) * k, y: (L.y + (L.h - img.height * esc) / 2) * k, width: img.width * esc * k, height: img.height * esc * k });
+        }
+      } catch (e) { /* logo em formato não suportado: segue sem */ }
+    }
+    doc.setTitle(opc.titulo || 'Quadro de cargas e diagramas');
+    doc.setCreator('CRM Solar');
+    return doc.save();
+  }
+
+  // cores do AutoCAD (ACI) mais próximas
+  const ACI = [[1, [255, 0, 0]], [2, [255, 255, 0]], [3, [0, 255, 0]], [4, [0, 255, 255]], [5, [0, 0, 255]], [6, [255, 0, 255]], [7, [0, 0, 0]],
+    [8, [128, 128, 128]], [9, [192, 192, 192]], [30, [255, 127, 0]], [94, [0, 127, 0]], [140, [0, 127, 255]], [200, [127, 0, 255]], [250, [51, 51, 51]]];
+  function aci(c) {
+    const v = String(c).split(',').map(Number);
+    let melhor = 7, dm = Infinity;
+    ACI.forEach(function (a) { const d = Math.pow(a[1][0] - v[0], 2) + Math.pow(a[1][1] - v[1], 2) + Math.pow(a[1][2] - v[2], 2); if (d < dm) { dm = d; melhor = a[0]; } });
+    return melhor;
+  }
+  function dxfTexto(s) {
+    let out = '';
+    for (const ch of String(s)) {
+      const cp = ch.codePointAt(0);
+      out += cp < 256 ? ch : '\\U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+    }
+    return out;
+  }
+
+  /** DXF (AutoCAD R12, mm, escala 1:1 da folha) em bytes ANSI 1252. */
+  function dxf(des) {
+    const L = [];
+    const p = function (cod, v) { L.push(String(cod), String(v)); };
+    const n = function (v) { return (Math.round(v * 10000) / 10000).toString(); };
+    const camadas = {};
+    des.itens.forEach(function (o) { camadas[o.k] = 1; });
+    p(0, 'SECTION'); p(2, 'HEADER');
+    p(9, '$ACADVER'); p(1, 'AC1009'); p(9, '$DWGCODEPAGE'); p(3, 'ANSI_1252'); p(9, '$MEASUREMENT'); p(70, 1);
+    p(9, '$EXTMIN'); p(10, 0); p(20, 0); p(30, 0); p(9, '$EXTMAX'); p(10, n(des.w)); p(20, n(des.h)); p(30, 0);
+    p(9, '$LIMMIN'); p(10, 0); p(20, 0); p(9, '$LIMMAX'); p(10, n(des.w)); p(20, n(des.h));
+    p(0, 'ENDSEC');
+    p(0, 'SECTION'); p(2, 'TABLES');
+    p(0, 'TABLE'); p(2, 'LTYPE'); p(70, 1); p(0, 'LTYPE'); p(2, 'CONTINUOUS'); p(70, 0); p(3, 'Solid line'); p(72, 65); p(73, 0); p(40, 0); p(0, 'ENDTAB');
+    p(0, 'TABLE'); p(2, 'LAYER'); p(70, Object.keys(camadas).length + 1);
+    p(0, 'LAYER'); p(2, '0'); p(70, 0); p(62, 7); p(6, 'CONTINUOUS');
+    Object.keys(camadas).forEach(function (k) { p(0, 'LAYER'); p(2, k); p(70, 0); p(62, 7); p(6, 'CONTINUOUS'); });
+    p(0, 'ENDTAB');
+    p(0, 'TABLE'); p(2, 'STYLE'); p(70, 1); p(0, 'STYLE'); p(2, 'ARIAL'); p(70, 0); p(40, 0); p(41, 1); p(50, 0); p(71, 0); p(42, 2.5); p(3, 'arial.ttf'); p(4, ''); p(0, 'ENDTAB');
+    p(0, 'ENDSEC');
+    p(0, 'SECTION'); p(2, 'ENTITIES');
+    des.itens.forEach(function (o) {
+      const cor = aci(o.c);
+      if (o.t === 'p') {
+        if (o.p.length === 2 && !o.p[0][2] && !o.w) {
+          p(0, 'LINE'); p(8, o.k); p(62, cor); p(10, n(o.p[0][0])); p(20, n(o.p[0][1])); p(30, 0); p(11, n(o.p[1][0])); p(21, n(o.p[1][1])); p(31, 0);
+          return;
+        }
+        p(0, 'POLYLINE'); p(8, o.k); p(62, cor); p(66, 1); p(10, 0); p(20, 0); p(30, 0); p(70, o.f ? 1 : 0);
+        if (o.w) { p(40, n(o.w)); p(41, n(o.w)); }
+        o.p.forEach(function (q) { p(0, 'VERTEX'); p(8, o.k); p(10, n(q[0])); p(20, n(q[1])); p(30, 0); if (q[2]) p(42, n(q[2])); });
+        p(0, 'SEQEND'); p(8, o.k);
+      } else if (o.t === 'c') {
+        p(0, 'CIRCLE'); p(8, o.k); p(62, cor); p(10, n(o.x)); p(20, n(o.y)); p(30, 0); p(40, n(o.r));
+      } else if (o.t === 'd') {
+        // disco cheio = polilinha fechada de dois arcos com largura (como o DONUT do AutoCAD)
+        p(0, 'POLYLINE'); p(8, o.k); p(62, cor); p(66, 1); p(10, 0); p(20, 0); p(30, 0); p(70, 1); p(40, n(o.r)); p(41, n(o.r));
+        p(0, 'VERTEX'); p(8, o.k); p(10, n(o.x - o.r / 2)); p(20, n(o.y)); p(30, 0); p(42, 1);
+        p(0, 'VERTEX'); p(8, o.k); p(10, n(o.x + o.r / 2)); p(20, n(o.y)); p(30, 0); p(42, 1);
+        p(0, 'SEQEND'); p(8, o.k);
+      } else if (o.t === 'x') {
+        const hz = { L: 0, C: 1, R: 2 }[o.j[1]], vt = { B: 0, M: 2, T: 3 }[o.j[0]];
+        p(0, 'TEXT'); p(8, o.k); p(62, cor); p(7, 'ARIAL'); p(10, n(o.x)); p(20, n(o.y)); p(30, 0); p(40, n(o.h)); p(1, dxfTexto(o.s));
+        if (o.r) p(50, n(o.r));
+        if (hz || vt) { p(72, hz); p(11, n(o.x)); p(21, n(o.y)); p(31, 0); p(73, vt); }
+      }
+    });
+    p(0, 'ENDSEC'); p(0, 'EOF');
+    const txt = L.join('\r\n') + '\r\n';
+    const bytes = new Uint8Array(txt.length);
+    for (let i = 0; i < txt.length; i++) { const c = txt.charCodeAt(i); bytes[i] = c < 256 ? c : 63; }
+    return bytes;
+  }
+
+  App.QuadroDesenho = { montar: montar, svg: svg, pdf: pdf, dxf: dxf, caixa: caixa, Grupo: Grupo, FOLHA: FOLHA };
+})(window.App);

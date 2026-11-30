@@ -1017,3 +1017,29 @@ td.num.saida { color: var(--vermelho); }
 .leads-motivos { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
 .leads-motivos li { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--borda, #E2E8F0); padding-bottom: 3px; }
 @media (max-width: 900px) { .leads-quadro { grid-template-columns: repeat(6, 78vw); scroll-snap-type: x mandatory; } .lead-col { scroll-snap-align: start; } }
+
+/* ---------- quadros elétricos (quadro de cargas, unifilar e multifilar) */
+.quadro-circ-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.quadro-circ-topo h3 { margin: 0; }
+.quadro-circ-topo .acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.quadro-circ { min-width: 1120px; font-size: 13px; }
+.quadro-circ select.tipo { min-width: 98px; }
+.quadro-circ select.esq { min-width: 86px; }
+.quadro-circ select.fs { min-width: 60px; }
+.quadro-circ th, .quadro-circ td { padding: 4px 5px; white-space: nowrap; }
+.quadro-circ input, .quadro-circ select { width: 100%; min-width: 0; padding: 4px 6px; font-size: 13px; }
+.quadro-circ input.desc { min-width: 132px; }
+.quadro-circ input.cargas { min-width: 108px; }
+.quadro-circ input.curto { width: 50px; }
+.quadro-circ td.centro { text-align: center; }
+.quadro-circ input.auto::placeholder { color: #1D4ED8; opacity: 1; font-weight: 600; }
+.quadro-circ td.centro input { width: auto; }
+.quadro-circ tr.reserva td { background: #F9FAFB; color: var(--muted); }
+.quadro-circ .erro-txt { color: var(--erro, #DC2626); font-weight: 600; }
+.quadro-totais { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 10px; background: #FAFBFD; color: var(--texto-2); font-size: 13px; }
+.quadro-avisos-lista { margin: 10px 0 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.quadro-avisos-lista li.erro { color: #B91C1C; }
+.quadro-avisos-lista li.aviso { color: #92400E; }
+.quadro-previa { overflow: auto; max-height: 78vh; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
+.quadro-previa svg { display: block; width: 100%; height: auto; }
+.quadro-zoom { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--texto-2); }

@@ -1,0 +1,357 @@
+/*
+ * Quadros elétricos de distribuição: dimensionamento dos circuitos e do alimentador pela ABNT NBR 5410, no formato do
+ * quadro de cargas do AltoQi. Cada circuito: cargas (qtd × W), esquema (F+N+T, F+F+T, F+F+N+T, 3F+T, 3F+N+T), fases,
+ * fator de potência, comprimento e número de circuitos agrupados no mesmo eletroduto.
+ *  - corrente de projeto Ip = P / (V × FP) (trifásico: P / (√3 × V × FP)); corrigida In' = Ip / (FCT × FCA);
+ *  - seção: a menor a partir da mínima (1,5 mm² iluminação, 2,5 mm² força — tab. 47) com Ic ≥ In', disjuntor ≤ Iz e queda de
+ *    tensão dentro dos limites (circuito e total com o alimentador — 6.2.7);
+ *  - disjuntor: o menor comercial com In ≥ Ip e In ≤ Iz; DR (IDR 30 mA) com corrente comercial ≥ a do disjuntor;
+ *  - alimentador: corrente demandada da fase mais carregada (potência instalada × fator de demanda), seção, neutro, PE (tab. 58),
+ *    disjuntor geral e eletroduto (taxa de ocupação de 40%);
+ *  - DPS de cada fase e do neutro (TN-S), módulos DIN ocupados, tamanho do quadro e lista de materiais.
+ * Sem DOM: usado pela tela, pelos desenhos (unifilar, multifilar e quadro de cargas) e pelos testes.
+ */
+window.App = window.App || {};
+
+(function (App) {
+  'use strict';
+
+  const SECOES = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
+  // capacidade de condução (A), cobre, 30 °C — NBR 5410 tab. 36 (PVC 70 °C) e 37 (EPR/XLPE 90 °C): [2, 3] condutores carregados
+  const IC = {
+    PVC: {
+      B1: [[17.5, 15.5], [24, 21], [32, 28], [41, 36], [57, 50], [76, 68], [101, 89], [125, 110], [151, 134], [192, 171], [232, 207], [269, 239], [309, 275], [353, 314], [415, 370], [477, 426]],
+      D: [[22, 18], [29, 24], [38, 31], [47, 39], [63, 52], [81, 67], [104, 86], [125, 103], [148, 122], [183, 151], [216, 179], [246, 203], [278, 230], [312, 258], [361, 297], [408, 336]]
+    },
+    EPR: {
+      B1: [[23, 20], [31, 28], [42, 37], [54, 48], [75, 66], [100, 88], [133, 117], [164, 144], [198, 175], [253, 222], [306, 269], [354, 312], [407, 358], [464, 408], [546, 481], [628, 553]],
+      D: [[26, 22], [34, 29], [44, 37], [56, 46], [73, 61], [95, 79], [121, 101], [146, 122], [173, 144], [213, 178], [252, 211], [287, 240], [324, 271], [363, 304], [419, 351], [474, 396]]
+    }
+  };
+  // fator de correção de temperatura ambiente (tab. 40), PVC e EPR/XLPE
+  const FCT = {
+    PVC: { 10: 1.22, 15: 1.17, 20: 1.12, 25: 1.06, 30: 1.0, 35: 0.94, 40: 0.87, 45: 0.79, 50: 0.71, 55: 0.61, 60: 0.5 },
+    EPR: { 10: 1.15, 15: 1.12, 20: 1.08, 25: 1.04, 30: 1.0, 35: 0.96, 40: 0.91, 45: 0.87, 50: 0.82, 55: 0.76, 60: 0.71 }
+  };
+  // fator de agrupamento: circuitos no mesmo eletroduto (tab. 42, item 1)
+  const FCA = [1, 1.0, 0.8, 0.7, 0.65, 0.6, 0.57, 0.54, 0.52, 0.5, 0.5, 0.5, 0.45, 0.45, 0.45, 0.45, 0.41];
+  const DISJUNTORES = [6, 10, 16, 20, 25, 32, 40, 50, 63, 70, 80, 90, 100, 125, 150, 175, 200, 225, 250];
+  const IDR = [25, 40, 63, 80, 100, 125];
+  const RHO = 0.0206; // resistividade do cobre a 70 °C (Ω·mm²/m), a mesma das pranchas fotovoltaicas
+  // diâmetro externo aproximado dos cabos unipolares (mm): 450/750 V PVC e 0,6/1 kV EPR — conferir no catálogo do fabricante
+  const DIAM_CABO = {
+    PVC: { 1.5: 3.0, 2.5: 3.6, 4: 4.2, 6: 4.8, 10: 6.1, 16: 7.4, 25: 9.2, 35: 10.5, 50: 12.6, 70: 14.5, 95: 16.7, 120: 18.7, 150: 20.8, 185: 23.2, 240: 26.4, 300: 29.5 },
+    EPR: { 1.5: 5.4, 2.5: 5.9, 4: 6.6, 6: 7.2, 10: 8.4, 16: 9.5, 25: 11.4, 35: 12.7, 50: 14.6, 70: 16.6, 95: 18.9, 120: 20.8, 150: 23.0, 185: 25.6, 240: 28.9, 300: 32.0 }
+  };
+  // eletroduto rígido roscável: diâmetro interno (mm)
+  const ELETRODUTOS = [['1/2"', 16.4], ['3/4"', 21.3], ['1"', 27.0], ['1.1/4"', 35.4], ['1.1/2"', 41.4], ['2"', 52.7], ['2.1/2"', 66.1], ['3"', 77.9], ['4"', 101.6]];
+  const QUADROS_DIN = [12, 18, 24, 36, 48, 56, 70, 84, 96, 120, 144];
+
+  const ESQUEMAS = [
+    { id: 'F+N+T', nf: 1, n: true, desc: 'Fase + neutro + terra' },
+    { id: 'F+F+T', nf: 2, n: false, desc: 'Duas fases + terra' },
+    { id: 'F+F+N+T', nf: 2, n: true, desc: 'Duas fases + neutro + terra' },
+    { id: '3F+T', nf: 3, n: false, desc: 'Três fases + terra' },
+    { id: '3F+N+T', nf: 3, n: true, desc: 'Três fases + neutro + terra' }
+  ];
+  const TIPOS = [
+    { id: 'ilum', t: 'Iluminação', curto: 'Iluminação', secMin: 1.5, fp: 0.95, dr: false },
+    { id: 'tug', t: 'Tomadas de uso geral (TUG)', curto: 'TUG', secMin: 2.5, fp: 1.0, dr: true },
+    { id: 'tue', t: 'Uso específico (TUE)', curto: 'TUE', secMin: 2.5, fp: 1.0, dr: false },
+    { id: 'motor', t: 'Motor / compressor', curto: 'Motor', secMin: 2.5, fp: 0.85, dr: false },
+    { id: 'reserva', t: 'Reserva', curto: 'Reserva', secMin: 2.5, fp: 1.0, dr: false }
+  ];
+  const TENSOES = { '127/220': { fn: 127, ff: 220 }, '220/380': { fn: 220, ff: 380 } };
+  const FASES = ['R', 'S', 'T'];
+
+  function num(v, def) {
+    if (typeof v === 'number') return isFinite(v) ? v : (def == null ? 0 : def);
+    const s = String(v == null ? '' : v).trim().replace(/\s/g, '');
+    if (!s) return def == null ? 0 : def;
+    const n = Number(/,\d+$/.test(s) ? s.replace(/\./g, '').replace(',', '.') : s.replace(',', '.'));
+    return isFinite(n) ? n : (def == null ? 0 : def);
+  }
+  function esquema(id) { return ESQUEMAS.find(function (e) { return e.id === id; }) || ESQUEMAS[0]; }
+  function tipo(id) { return TIPOS.find(function (t) { return t.id === id; }) || TIPOS[0]; }
+  function tensao(q) { return TENSOES[q && q.tensao] || TENSOES['127/220']; }
+  function fasesDisponiveis(q) { return q && q.ligacao === 'mono' ? ['R'] : q && q.ligacao === 'bi' ? ['R', 'S'] : FASES.slice(); }
+  function isol(m) { return /epr|xlpe|hepr/i.test(m || '') ? 'EPR' : 'PVC'; }
+  function metodo(m) { return /^d/i.test(m || '') ? 'D' : 'B1'; }
+  function fct(temp, iso) {
+    const t = FCT[iso]; const k = Math.min(60, Math.max(10, Math.round(num(temp, 30) / 5) * 5));
+    return t[k] || 1;
+  }
+  function fca(n) { n = Math.max(1, Math.round(num(n, 1))); return n < FCA.length ? FCA[n] : FCA[FCA.length - 1]; }
+  function ic(s, carregados, iso, met) {
+    const i = SECOES.indexOf(s);
+    return i < 0 ? 0 : IC[iso][met][i][carregados >= 3 ? 1 : 0];
+  }
+  function disjuntor(ip, min) { return DISJUNTORES.find(function (d) { return d >= ip && d >= (min || 0); }) || DISJUNTORES[DISJUNTORES.length - 1]; }
+  function idr(dj) { return IDR.find(function (v) { return v >= dj; }) || IDR[IDR.length - 1]; }
+  /** PE pela tab. 58: S ≤ 16 → S; 16 < S ≤ 35 → 16; S > 35 → S/2 (seção comercial acima). */
+  function secaoPE(s) {
+    if (s <= 16) return s;
+    if (s <= 35) return 16;
+    return SECOES.find(function (x) { return x >= s / 2; }) || s;
+  }
+  function fmtSec(s) { return String(s).replace('.', ','); }
+
+  /** "12x36 + 2x18", "4 x 100; 600", "1500" → [{qtd, w}] e a potência total. */
+  function lerCargas(txt) {
+    const itens = [];
+    String(txt == null ? '' : txt).split(/[+;\n]+/).forEach(function (parte) {
+      const p = parte.trim().toLowerCase().replace(/w$/, '').trim();
+      if (!p) return;
+      const m = p.match(/^(\d+(?:[.,]\d+)?)\s*[x×*]\s*(\d+(?:[.,]\d+)?)$/);
+      if (m) itens.push({ qtd: num(m[1]), w: num(m[2]) });
+      else if (/^\d+(?:[.,]\d+)?$/.test(p)) itens.push({ qtd: 1, w: num(p) });
+    });
+    return { itens: itens, p: itens.reduce(function (a, i) { return a + i.qtd * i.w; }, 0), valido: !String(txt || '').trim() || itens.length > 0 };
+  }
+
+  /** Eletroduto pelo conjunto de cabos [{s, iso}] (40% com 3 ou mais, 31% com 2, 53% com 1), a partir do mínimo adotado. */
+  function eletroduto(cabos, minimo) {
+    const area = cabos.reduce(function (a, c) { const d = DIAM_CABO[c.iso || 'PVC'][c.s] || 3.6; return a + Math.PI * d * d / 4; }, 0);
+    const taxa = cabos.length >= 3 ? 0.40 : cabos.length === 2 ? 0.31 : 0.53;
+    const i0 = Math.max(0, ELETRODUTOS.findIndex(function (x) { return x[0] === minimo; }));
+    const e = ELETRODUTOS.slice(i0).find(function (x) { return Math.PI * x[1] * x[1] / 4 * taxa >= area; });
+    return e ? e[0] : ELETRODUTOS[ELETRODUTOS.length - 1][0];
+  }
+
+  /** Condutores de um circuito na ordem do diagrama: fases, neutro e terra. */
+  function condutores(c) {
+    const e = esquema(c.esquema);
+    return String(c.fases || '').split('').concat(e.n ? ['N'] : [], ['PE']);
+  }
+
+  /** Atribui as fases dos circuitos (exceto trifásicos) para equilibrar a carga: maiores primeiro, na fase/par menos carregado. */
+  function balancear(q) {
+    const disp = fasesDisponiveis(q);
+    const carga = {}; disp.forEach(function (f) { carga[f] = 0; });
+    const circ = (q.circuitos || []).map(function (c, i) { return { c: c, i: i, p: lerCargas(c.cargas).p / (num(c.fp, tipo(c.tipo).fp) || 1) }; });
+    circ.filter(function (x) { return esquema(x.c.esquema).nf === 3; }).forEach(function (x) {
+      x.c.fases = disp.length === 3 ? 'RST' : disp.join('');
+      disp.forEach(function (f) { carga[f] += x.p / disp.length; });
+    });
+    circ.filter(function (x) { return esquema(x.c.esquema).nf < 3; }).sort(function (a, b) { return b.p - a.p || a.i - b.i; }).forEach(function (x) {
+      const nf = Math.min(esquema(x.c.esquema).nf, disp.length);
+      const ops = nf === 1 ? disp.map(function (f) { return [f]; })
+        : disp.length === 3 ? [['R', 'S'], ['S', 'T'], ['T', 'R']] : [disp.slice(0, 2)];
+      // a opção que deixa as fases mais iguais (menor soma dos quadrados das cargas)
+      let melhor = null, nota = Infinity;
+      ops.forEach(function (op) {
+        const t = Object.assign({}, carga); op.forEach(function (f) { t[f] += x.p / op.length; });
+        const v = disp.reduce(function (a, f) { return a + t[f] * t[f]; }, 0);
+        if (v < nota * (1 - 1e-12)) { nota = v; melhor = op; }
+      });
+      x.c.fases = melhor.join('');
+      melhor.forEach(function (f) { carga[f] += x.p / melhor.length; });
+    });
+    return q;
+  }
+
+  /** Fases válidas do circuito (as gravadas, se coerentes com o esquema e a ligação; senão as primeiras disponíveis). */
+  function fasesCircuito(c, q) {
+    const e = esquema(c.esquema), disp = fasesDisponiveis(q);
+    const fs = String(c.fases || '').toUpperCase().split('').filter(function (f, i, a) { return disp.indexOf(f) >= 0 && a.indexOf(f) === i; });
+    if (fs.length === e.nf) return fs.join('');
+    return disp.slice(0, e.nf).join('');
+  }
+
+  /**
+   * Dimensiona o quadro. Devolve {linhas, tot (W por fase), va (VA por fase), inst, dem, demVA, fd, iProj, alim, dg, dps, idr,
+   * modulos, caixa, materiais, avisos}.
+   */
+  function dimensionar(q) {
+    q = q || {};
+    const V = tensao(q), disp = fasesDisponiveis(q);
+    const isoC = isol(q.isolacaoCircuitos || 'PVC'), metC = metodo(q.metodo || 'B1');
+    const ft = fct(q.temperatura, isoC);
+    const dvMaxC = num(q.dvCircuito, 2), dvMaxT = num(q.dvTotal, 4);
+    const fd = Math.min(1, Math.max(0.1, num(q.fd, 0.7)));
+    const djMin = num(q.disjuntorMin, 10), condMin = q.condutoMin || '3/4"';
+    const avisos = [];
+    const tot = { R: 0, S: 0, T: 0 }, va = { R: 0, S: 0, T: 0 };
+
+    // alimentador primeiro precisa das cargas: potências por fase
+    const base = (q.circuitos || []).map(function (c, i) {
+      const tp = tipo(c.tipo), e = esquema(c.esquema);
+      const cg = lerCargas(c.cargas);
+      if (!cg.valido) avisos.push({ nivel: 'erro', txt: 'Circuito ' + (i + 1) + ': cargas em formato inválido (use "12x36 + 2x18" ou a potência em W).' });
+      if (e.nf > disp.length) avisos.push({ nivel: 'erro', txt: 'Circuito ' + (i + 1) + ': esquema ' + e.id + ' não cabe na ligação ' + (q.ligacao || 'tri') + '.' });
+      const fs = fasesCircuito(c, q);
+      const fp = Math.min(1, Math.max(0.5, num(c.fp, tp.fp)));
+      const p = tp.id === 'reserva' ? 0 : cg.p;
+      fs.split('').forEach(function (f) { tot[f] += p / fs.length; va[f] += p / fp / fs.length; });
+      return { c: c, i: i, tp: tp, e: e, cg: cg, fs: fs, fp: fp, p: p };
+    });
+    const inst = tot.R + tot.S + tot.T;
+    const vaInst = va.R + va.S + va.T;
+    const dem = inst * fd, demVA = vaInst * fd;
+
+    // ---- alimentador
+    const A = q.alimentador || {};
+    const isoA = isol(A.isolacao || 'EPR'), metA = metodo(A.metodo || 'B1');
+    const ftA = fct(q.temperatura, isoA);
+    const carregA = q.ligacao === 'mono' ? 2 : 3;
+    const kA = q.ligacao === 'tri' ? Math.sqrt(3) : 2;
+    const vA = q.ligacao === 'mono' ? V.fn : V.ff;
+    const iA = q.ligacao === 'tri' ? Math.max.apply(null, disp.map(function (f) { return va[f]; })) * fd / V.fn
+      : q.ligacao === 'bi' ? Math.max(va.R, va.S) * fd / V.fn : vaInst * fd / V.fn;
+    const LA = num(A.comprimento, 15);
+    const dvMaxA = Math.max(0.5, dvMaxT - dvMaxC);
+    const dgMan = num(q.dg && q.dg.corrente, 0);
+    let sA = null, djA = null, izA = 0, dvA = 0;
+    const sManA = num(A.secao, 0);
+    for (let k = 0; k < SECOES.length; k++) {
+      const s = SECOES[k];
+      if (sManA && s < sManA) continue;
+      const iz = ic(s, carregA, isoA, metA) * ftA;
+      const dj = dgMan || disjuntor(iA);
+      const dv = kA * RHO * LA * iA / (s * (q.ligacao === 'tri' ? V.ff : vA)) * 100;
+      sA = s; djA = dj; izA = iz; dvA = dv;
+      if (sManA || (iz >= iA && dj <= iz && dv <= dvMaxA)) break;
+    }
+    if (djA > izA) avisos.push({ nivel: 'erro', txt: 'Alimentador: disjuntor geral de ' + djA + ' A acima da capacidade do cabo (' + izA.toFixed(0) + ' A).' });
+    if (dgMan && dgMan < iA) avisos.push({ nivel: 'erro', txt: 'Disjuntor geral de ' + dgMan + ' A abaixo da corrente demandada (' + iA.toFixed(1) + ' A).' });
+    const nfA = q.ligacao === 'mono' ? 1 : q.ligacao === 'bi' ? 2 : 3;
+    const peA = secaoPE(sA);
+    const caboA = [];
+    for (let k = 0; k < nfA + 1; k++) caboA.push({ s: sA, iso: isoA });
+    caboA.push({ s: peA, iso: isoA });
+    const alim = {
+      i: iA, s: sA, n: sA, pe: peA, nf: nfA, iz: izA, dv: dvA, L: LA, iso: isoA, metodo: metA,
+      isolacaoTxt: isoA === 'EPR' ? 'EPR 90°C 0,6/1kV' : 'PVC 70°C 450/750V',
+      conduto: String(A.conduto || '').trim() || eletroduto(caboA, condMin),
+      fiacao: nfA + '#' + fmtSec(sA) + '(' + fmtSec(sA) + ')' + fmtSec(peA) + 'mm²',
+      texto: (nfA === 1 ? '' : nfA) + 'F#' + fmtSec(sA) + ' + N#' + fmtSec(sA) + ' + PE#' + fmtSec(peA) + ' mm²'
+    };
+    const dg = { corrente: djA, polos: nfA, icc: num(q.dg && q.dg.icc, 10), curva: (q.dg && q.dg.curva) || 'C' };
+
+    // ---- circuitos terminais
+    const linhas = base.map(function (b) {
+      const c = b.c, tp = b.tp, e = b.e;
+      const nf = b.fs.length;
+      const v = nf === 1 ? V.fn : V.ff;
+      const tri = nf === 3;
+      const res = tp.id === 'reserva';
+      const ip = b.p > 0 ? (tri ? b.p / (Math.sqrt(3) * V.ff * b.fp) : b.p / (v * b.fp)) : 0;
+      const fa = fca(c.agrupamento);
+      const inl = ip / (ft * fa);
+      const carreg = tri || (nf === 2 && e.n) ? 3 : 2;
+      const k = tri ? Math.sqrt(3) : 2;
+      const L = num(c.comprimento, 10);
+      const secMin = Math.max(tp.secMin, num(c.secaoMin, 0));
+      const sMan = num(c.secao, 0);
+      const djMan = num(c.disjuntor, 0);
+      let s = null, iz = 0, dj = 0, dv = 0, icv = 0;
+      for (let kk = 0; kk < SECOES.length; kk++) {
+        const ss = SECOES[kk];
+        if (ss < (sMan || secMin)) continue;
+        icv = ic(ss, carreg, isoC, metC);
+        iz = icv * ft * fa;
+        dj = djMan || (res ? (nf === 1 ? 16 : 25) : disjuntor(ip, djMin));
+        dv = ip > 0 ? k * RHO * L * ip / (ss * (tri ? V.ff : v)) * 100 : 0;
+        s = ss;
+        if (sMan || res || (icv >= inl && dj <= iz && dv <= dvMaxC && dv + dvA <= dvMaxT)) break;
+      }
+      const n = b.i + 1;
+      if (!res && dj > iz) avisos.push({ nivel: 'erro', txt: 'Circuito ' + n + ': disjuntor de ' + dj + ' A acima da capacidade do cabo (' + iz.toFixed(1) + ' A).' });
+      if (!res && dj < ip) avisos.push({ nivel: 'erro', txt: 'Circuito ' + n + ': disjuntor de ' + dj + ' A abaixo da corrente de projeto (' + ip.toFixed(1) + ' A).' });
+      if (!res && dv > dvMaxC + 1e-9) avisos.push({ nivel: 'aviso', txt: 'Circuito ' + n + ': queda de tensão de ' + dv.toFixed(2) + '% acima de ' + dvMaxC + '%.' });
+      if (!res && b.p <= 0) avisos.push({ nivel: 'aviso', txt: 'Circuito ' + n + ': sem carga informada.' });
+      if (!res && s > secMin && !sMan) avisos.push({ nivel: 'info', txt: 'Circuito ' + n + ': seção aumentada para ' + fmtSec(s) + ' mm² (capacidade de condução ou queda de tensão).' });
+      const pe = secaoPE(s);
+      const cabos = [];
+      for (let kk = 0; kk < nf + (e.n ? 1 : 0); kk++) cabos.push({ s: s, iso: isoC });
+      cabos.push({ s: pe, iso: isoC });
+      // contagem do quadro de cargas: iluminação e tomadas por potência unitária
+      const ilum = {}, tom = {};
+      let tue = 0;
+      b.cg.itens.forEach(function (it) {
+        if (tp.id === 'ilum') ilum[it.w] = (ilum[it.w] || 0) + it.qtd;
+        else if (tp.id === 'tug') tom[it.w] = (tom[it.w] || 0) + it.qtd;
+        else tue += it.qtd * it.w;
+      });
+      return {
+        n: n, desc: String(c.desc || '').trim() || (res ? 'Reserva' : 'Circuito ' + n), tipo: tp.id, esquema: e.id, nf: nf, neutro: e.n,
+        fases: b.fs, fp: b.fp, p: b.p, va: b.p > 0 ? b.p / b.fp : 0, v: tri ? V.ff : v, ip: ip, fct: ft, fca: fa, inl: inl,
+        s: s, sec: fmtSec(s), pe: pe, ic: icv, iz: iz, dj: dj, curva: c.curva || (tp.id === 'motor' ? 'D' : 'C'),
+        polos: nf, icc: num(q.iccCircuitos, 3), dr: !res && !!c.dr, idr: !res && c.dr ? idr(dj) : 0, dv: dv, dvt: dv + dvA, L: L,
+        reserva: res, metodo: metC, conduto: String(c.conduto || '').trim() || eletroduto(cabos, condMin), ilum: ilum, tom: tom, tue: tue,
+        fw: (function () { const o = { R: 0, S: 0, T: 0 }; b.fs.split('').forEach(function (f) { o[f] += b.p / nf; }); return o; })()
+      };
+    });
+
+    // desequilíbrio entre fases (instalada)
+    const vals = disp.map(function (f) { return tot[f]; });
+    const mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals);
+    const deseq = mx > 0 && disp.length > 1 ? (mx - mn) / mx * 100 : 0;
+    if (deseq > 20) avisos.push({ nivel: 'aviso', txt: 'Desequilíbrio de ' + deseq.toFixed(1) + '% entre as fases: use "Balancear fases".' });
+
+    // ---- DPS, DR, módulos e quadro
+    const dpsAtivo = !q.dps || q.dps.ativo !== false;
+    const nDps = dpsAtivo ? nfA + 1 : 0;
+    const dps = { ativo: dpsAtivo, qtd: nDps, classe: (q.dps && q.dps.classe) || 'II', uc: num(q.dps && q.dps.uc, 275), imax: num(q.dps && q.dps.imax, 20) };
+    const nIdr = linhas.filter(function (l) { return l.dr; });
+    const extras = num(q.modulosExtras, 0);
+    const modulos = nfA + nDps + extras + linhas.reduce(function (a, l) { return a + l.polos; }, 0) +
+      nIdr.reduce(function (a, l) { return a + (l.nf + (l.neutro ? 1 : 0) <= 2 ? 2 : 4); }, 0);
+    const reserva = Math.max(0, num(q.reservaModulos, 20));
+    const caixa = QUADROS_DIN.find(function (m) { return m >= modulos * (1 + reserva / 100); }) || QUADROS_DIN[QUADROS_DIN.length - 1];
+
+    return {
+      linhas: linhas, tot: tot, va: va, inst: inst, vaInst: vaInst, dem: dem, demVA: demVA, fd: fd, deseq: deseq,
+      iProj: iA, alim: alim, dg: dg, dps: dps, modulos: modulos, caixa: caixa, tensao: V, fases: disp, avisos: avisos,
+      materiais: materiais(q, linhas, dg, dps, caixa)
+    };
+  }
+
+  function materiais(q, linhas, dg, dps, caixa) {
+    const lista = [];
+    const montagem = q.montagem === 'embutir' ? 'de embutir' : 'de sobrepor';
+    const barr = dg.polos === 3 ? 'trifásico' : dg.polos === 2 ? 'bifásico' : 'monofásico';
+    lista.push({ desc: 'Quadro de distribuição ' + montagem + ', barramento ' + barr + ' + N + PE isolados, trilho DIN ' + caixa + ' módulos', qtd: '1' });
+    lista.push({ desc: 'Disjuntor termomagnético ' + dg.polos + 'P ' + dg.corrente + ' A curva ' + dg.curva + ' - ' + dg.icc + ' kA (geral)', qtd: '1' });
+    const djs = {};
+    linhas.forEach(function (l) { const k = l.polos + 'P ' + l.dj + ' A curva ' + l.curva + ' - ' + l.icc + ' kA'; djs[k] = (djs[k] || 0) + 1; });
+    Object.keys(djs).sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10) || parseInt(a.split(' ')[1], 10) - parseInt(b.split(' ')[1], 10); })
+      .forEach(function (k) { lista.push({ desc: 'Disjuntor termomagnético ' + k, qtd: String(djs[k]) }); });
+    const drs = {};
+    linhas.filter(function (l) { return l.dr; }).forEach(function (l) {
+      const k = (l.nf + (l.neutro ? 1 : 0) <= 2 ? '2P' : '4P') + ' ' + l.idr + ' A - 30 mA'; drs[k] = (drs[k] || 0) + 1;
+    });
+    Object.keys(drs).sort().forEach(function (k) { lista.push({ desc: 'Interruptor diferencial residual (IDR) ' + k, qtd: String(drs[k]) }); });
+    if (dps.ativo) lista.push({ desc: 'DPS classe ' + dps.classe + ' ' + dps.uc + ' V - ' + dps.imax + ' kA (' + (dps.qtd - 1 === 3 ? 'R, S, T' : dps.qtd - 1 === 2 ? 'R, S' : 'R') + ' e N)', qtd: String(dps.qtd) });
+    String(q.itensExtras || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (s) {
+      const m = s.match(/^(\d+)\s*[x×-]\s*(.+)$/);
+      lista.push(m ? { desc: m[2], qtd: m[1] } : { desc: s, qtd: '1' });
+    });
+    lista.push({ desc: 'Barramento pente, barra de neutro e barra de terra', qtd: '1 cj' });
+    return lista;
+  }
+
+  /** Quadro novo: um QDG trifásico 127/220 V com circuitos de exemplo editáveis. */
+  function novo() {
+    return {
+      nome: 'QDG', descricao: 'Quadro de distribuição geral', clienteId: '', obra: '', endereco: '', data: '',
+      tensao: '127/220', ligacao: 'tri', aterramento: 'TN-S', temperatura: 30, metodo: 'B1', isolacaoCircuitos: 'PVC',
+      fd: 0.7, dvCircuito: 2, dvTotal: 4, iccCircuitos: 3, disjuntorMin: 10, condutoMin: '3/4"', montagem: 'sobrepor', reservaModulos: 20, modulosExtras: 0, itensExtras: '',
+      alimentador: { comprimento: 15, secao: '', isolacao: 'EPR', metodo: 'B1', conduto: '' },
+      dg: { corrente: '', icc: 10, curva: 'C' },
+      dps: { ativo: true, classe: 'II', uc: 275, imax: 20 },
+      circuitos: [
+        { desc: 'Iluminação', tipo: 'ilum', esquema: 'F+N+T', fases: '', cargas: '8x18', fp: 0.95, comprimento: 15, agrupamento: 1, dr: false },
+        { desc: 'Tomadas de uso geral', tipo: 'tug', esquema: 'F+N+T', fases: '', cargas: '6x100', fp: 1, comprimento: 15, agrupamento: 1, dr: true },
+        { desc: 'Reserva', tipo: 'reserva', esquema: 'F+N+T', fases: '', cargas: '', fp: 1, comprimento: 10, agrupamento: 1, dr: false }
+      ]
+    };
+  }
+
+  App.QuadroCalc = {
+    SECOES: SECOES, DISJUNTORES: DISJUNTORES, ESQUEMAS: ESQUEMAS, TIPOS: TIPOS, TENSOES: TENSOES, ELETRODUTOS: ELETRODUTOS,
+    num: num, lerCargas: lerCargas, esquema: esquema, tipo: tipo, fasesDisponiveis: fasesDisponiveis, fasesCircuito: fasesCircuito,
+    condutores: condutores, balancear: balancear, dimensionar: dimensionar, eletroduto: eletroduto, secaoPE: secaoPE, idr: idr,
+    disjuntor: disjuntor, fca: fca, fct: fct, ic: ic, fmtSec: fmtSec, novo: novo
+  };
+})(window.App);

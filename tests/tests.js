@@ -3175,5 +3175,88 @@
     ok('leads: coleções na sincronização e no backup', App.Store.COLECOES.indexOf('leads') >= 0 && App.Store.COLECOES.indexOf('campanhas') >= 0);
   })();
 
+  // ---------------------------------------------------------------- quadros elétricos (quadro de cargas, unifilar e multifilar)
+  (function () {
+    const QC = App.QuadroCalc, QD = App.QuadroDesenho;
+    const cg = QC.lerCargas('12x36 + 2 × 18; 600W');
+    ok('quadros: cargas "qtd x W" (12x36 + 2 × 18; 600W)', cg.valido && cg.p === 468 + 600 && cg.itens.length === 3 && cg.itens[1].qtd === 2 && cg.itens[1].w === 18, cg);
+    ok('quadros: cargas em formato inválido', QC.lerCargas('doze lâmpadas').valido === false && QC.lerCargas('').valido === true);
+    ok('quadros: PE pela tabela 58 (S <= 16: S; até 35: 16; acima: S/2)', QC.secaoPE(10) === 10 && QC.secaoPE(25) === 16 && QC.secaoPE(35) === 16 && QC.secaoPE(50) === 25 && QC.secaoPE(95) === 50);
+    ok('quadros: eletroduto pela taxa de ocupação (40%) a partir do mínimo', QC.eletroduto([{ s: 2.5 }, { s: 2.5 }, { s: 2.5 }], '3/4"') === '3/4"' &&
+      QC.eletroduto([{ s: 2.5 }, { s: 2.5 }, { s: 2.5 }], '1/2"') === '1/2"' && QC.eletroduto([16, 16, 16, 16, 16].map(function (x) { return { s: x, iso: 'EPR' }; }), '3/4"') === '1.1/4"');
+    function quadroRef() {
+      const q = QC.novo();
+      q.alimentador.comprimento = 18;
+      q.circuitos = [
+        ['Iluminação salão', 'ilum', 'F+N+T', 'R', '12x36', 0.95, 16.8, 4, false],
+        ['Iluminação cozinha e apoio', 'ilum', 'F+N+T', 'S', '6x36 + 7x18', 0.95, 14.2, 3, true],
+        ['Tomadas salão e caixa', 'tug', 'F+N+T', 'T', '4x100 + 2x300', 1, 21.6, 1, true],
+        ['Tomadas bancadas cozinha', 'tug', 'F+N+T', 'R', '4x600', 1, 8.2, 1, true],
+        ['Tomadas apoio e refrigeração', 'tug', 'F+N+T', 'S', '5x100 + 300 + 500', 1, 12.1, 1, true],
+        ['Fritadeira elétrica', 'tue', 'F+F+T', 'RS', '5000', 1, 9.9, 2, false],
+        ['Forno elétrico trifásico', 'tue', '3F+N+T', 'RST', '9000', 1, 10.9, 2, false],
+        ['Câmara fria (unid. condens.)', 'motor', '3F+T', 'RST', '3700', 0.85, 13.7, 3, false],
+        ['Ar-condicionado salão 1', 'tue', 'F+F+T', 'ST', '3600', 0.9, 14.8, 4, false],
+        ['Ar-condicionado salão 2', 'tue', 'F+F+T', 'TR', '3600', 0.9, 14.8, 4, false],
+        ['Exaustor da coifa (1,5 cv)', 'motor', '3F+T', 'RST', '1500', 0.85, 8.7, 3, false],
+        ['Chuveiro vestiário', 'tue', 'F+F+T', 'ST', '5500', 1, 6.1, 1, true],
+        ['Fachada e letreiro', 'ilum', 'F+N+T', 'T', '3x20 + 300', 0.95, 21.9, 4, false],
+        ['Reserva', 'reserva', 'F+N+T', 'R', '', 1, 10, 1, false],
+        ['Reserva', 'reserva', 'F+F+T', 'ST', '', 1, 10, 1, false]
+      ].map(function (a) { return { desc: a[0], tipo: a[1], esquema: a[2], fases: a[3], cargas: a[4], fp: a[5], comprimento: a[6], agrupamento: a[7], dr: a[8] }; });
+      return q;
+    }
+    const q = quadroRef();
+    const d = QC.dimensionar(q);
+    const L = d.linhas;
+    const sd = function (i) { return L[i].sec + '/' + L[i].dj; };
+    ok('quadros: seção e disjuntor por capacidade (FCA) e queda de tensão',
+      sd(0) === '1,5/10' && sd(1) === '1,5/10' && sd(2) === '4/10' && sd(3) === '4/20' && sd(4) === '2,5/16' && sd(5) === '4/25' && sd(6) === '6/25' &&
+      sd(7) === '4/16' && sd(10) === '2,5/10' && sd(11) === '4/25' && sd(12) === '1,5/10', L.map(function (l, i) { return (i + 1) + ':' + sd(i); }).join(' '));
+    perto('quadros: Ip do forno trifásico (P / (√3 x 220))', L[6].ip, 9000 / (Math.sqrt(3) * 220), 0.001);
+    perto("quadros: In' da fritadeira com FCA 0,80 (2 circuitos no eletroduto)", L[5].inl, 5000 / 220 / 0.8, 0.001);
+    ok('quadros: Ip <= In <= Iz em todos os circuitos com carga', L.every(function (l) { return l.reserva || (l.dj >= l.ip && l.dj <= l.iz + 1e-9); }));
+    ok('quadros: queda de tensão do circuito <= 2% e total <= 4%', L.every(function (l) { return l.dv <= 2 + 1e-9 && l.dvt <= 4 + 1e-9; }));
+    ok('quadros: IDR comercial >= disjuntor (25 A) só nos circuitos com DR', L.filter(function (l) { return l.dr; }).length === 5 && L[11].idr === 25 && L[0].idr === 0);
+    perto('quadros: potência instalada e demandada (FD 0,70)', d.inst + d.dem / 1000, 37734 + 26.4138, 0.01);
+    perto('quadros: potência na fase S', d.tot.S, 13425.333, 0.01);
+    ok('quadros: alimentador 3F#16 + N#16 + PE#16 EPR, disjuntor geral 3P 80 A',
+      d.alim.s === 16 && d.alim.pe === 16 && d.dg.corrente === 80 && d.dg.polos === 3 && d.alim.texto === '3F#16 + N#16 + PE#16 mm²' && d.alim.fiacao === '3#16(16)16mm²', d.alim);
+    ok('quadros: DPS de cada fase e do neutro, 43 módulos e quadro de 56', d.dps.qtd === 4 && d.modulos === 43 && d.caixa === 56, d.modulos + ' / ' + d.caixa);
+    ok('quadros: lista de materiais (quadro, geral, disjuntores agrupados, IDR e DPS)', d.materiais[0].desc.indexOf('56 módulos') > 0 &&
+      d.materiais.some(function (m) { return m.desc === 'Disjuntor termomagnético 2P 25 A curva C - 3 kA' && m.qtd === '3'; }) &&
+      d.materiais.some(function (m) { return /IDR\) 2P 25 A - 30 mA/.test(m.desc) && m.qtd === '5'; }) && d.materiais.some(function (m) { return /DPS classe II 275 V/.test(m.desc) && m.qtd === '4'; }), d.materiais);
+    const qb = quadroRef();
+    qb.circuitos.forEach(function (c) { c.fases = ''; });
+    QC.balancear(qb);
+    const db = QC.dimensionar(qb);
+    ok('quadros: balancear fases (desequilíbrio abaixo de 5%, trifásicos em RST)', db.deseq < 5 && qb.circuitos[6].fases === 'RST' && qb.circuitos[5].fases.length === 2, db.deseq);
+    const qm = QC.novo(); qm.ligacao = 'mono'; qm.circuitos[0].esquema = 'F+F+T';
+    ok('quadros: esquema sem fases suficientes na ligação vira aviso', QC.dimensionar(qm).avisos.some(function (a) { return a.nivel === 'erro' && /não cabe/.test(a.txt); }));
+    const qman = quadroRef(); qman.circuitos[0].disjuntor = '32';
+    const lman = QC.dimensionar(qman).linhas[0];
+    ok('quadros: disjuntor manual aumenta a seção até o cabo ficar protegido (Iz >= In)', lman.dj === 32 && lman.s === 10 && lman.iz >= 32, lman.sec + ' / ' + lman.iz);
+    qman.circuitos[0].secao = '1.5';
+    ok('quadros: disjuntor e seção manuais incompatíveis são apontados', QC.dimensionar(qman).avisos.some(function (a) { return /Circuito 1: disjuntor de 32 A acima/.test(a.txt); }));
+    // desenho
+    const des = QD.montar(q, { empresa: { razao: 'Empresa Teste', responsavel: 'Fulano', registroTipo: 'CFT-BR', registro: '123' }, cliente: { nome: 'Cliente Teste' } });
+    const doMF = des.itens.filter(function (o) { return o.k === 'QD-MULTIFILAR'; });
+    const nDots = doMF.filter(function (o) { return o.t === 'd'; }).length;
+    const esperado = L.reduce(function (a, l) { return a + l.nf + (l.neutro && !l.reserva ? 1 : 0) + (l.reserva ? 0 : 1); }, 0) + d.dps.qtd + 1 + 1;
+    ok('quadros: multifilar liga cada condutor ao seu barramento (fases, neutro, PE de cada circuito, DPS)', nDots === esperado, nDots + ' x ' + esperado);
+    const textos = des.itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    ok('quadros: folha com quadro de cargas, unifilar, multifilar, materiais e carimbo', ['QUADRO DE CARGAS (QDG)', 'DIAGRAMA UNIFILAR - QDG', 'DIAGRAMA MULTIFILAR - QDG',
+      'DADOS DO PROJETO', 'CLIENTE TESTE', 'FULANO', 'CFT-BR nº 123', '7 (FORNO ELÉTRICO TRIFÁSICO)'].every(function (t) { return textos.indexOf(t) >= 0; }));
+    ok('quadros: tudo dentro da folha A1 (moldura 25..831 x 10..584)', (function () { const b = QD.caixa(des.itens); return b.x0 >= 24 && b.x1 <= 832 && b.y0 >= 0 && b.y1 <= 585; })(), QD.caixa(des.itens));
+    const sv = QD.svg(des);
+    ok('quadros: SVG da prévia', /^<svg [^>]*viewBox="0 0 841 594"/.test(sv) && sv.indexOf('DIAGRAMA MULTIFILAR - QDG') > 0 && sv.indexOf('<text') > 0);
+    const bytes = QD.dxf(des);
+    let txt = ''; for (let i = 0; i < bytes.length; i++) txt += String.fromCharCode(bytes[i]);
+    const nText = (txt.match(/\r\n0\r\nTEXT\r\n/g) || []).length;
+    ok('quadros: DXF R12 (cabeçalho, camadas, um TEXT por texto, acentos em ANSI 1252, EOF)', /^0\r\nSECTION\r\n2\r\nHEADER/.test(txt) && txt.indexOf('AC1009') > 0 &&
+      txt.indexOf('QD-MULTIFILAR') > 0 && nText === textos.length && txt.indexOf('FORNO EL\xc9TRICO TRIF\xc1SICO') > 0 && /EOF\r\n$/.test(txt), nText + ' x ' + textos.length);
+    ok('quadros: coleção na sincronização e no backup', App.Store.COLECOES.indexOf('quadros') >= 0);
+  })();
+
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
 })();
