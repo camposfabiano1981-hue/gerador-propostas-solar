@@ -3224,7 +3224,7 @@
       d.alim.s === 16 && d.alim.pe === 16 && d.dg.corrente === 80 && d.dg.polos === 3 && d.alim.texto === '3F#16 + N#16 + PE#16 mm²' && d.alim.fiacao === '3#16(16)16mm²', d.alim);
     ok('quadros: DPS de cada fase e do neutro, 43 módulos e quadro de 56', d.dps.qtd === 4 && d.modulos === 43 && d.caixa === 56, d.modulos + ' / ' + d.caixa);
     ok('quadros: lista de materiais (quadro, geral, disjuntores agrupados, IDR e DPS)', d.materiais[0].desc.indexOf('56 módulos') > 0 &&
-      d.materiais.some(function (m) { return m.desc === 'Disjuntor termomagnético 2P 25 A curva C - 3 kA' && m.qtd === '3'; }) &&
+      d.materiais.some(function (m) { return m.desc === 'Disjuntor termomagnético (minidisjuntor DIN) 2P 25 A curva C - Icn 3 kA' && m.qtd === '3'; }) &&
       d.materiais.some(function (m) { return /IDR\) 2P 25 A - 30 mA/.test(m.desc) && m.qtd === '5'; }) && d.materiais.some(function (m) { return /DPS classe II 275 V/.test(m.desc) && m.qtd === '4'; }), d.materiais);
     const qb = quadroRef();
     qb.circuitos.forEach(function (c) { c.fases = ''; });
@@ -3316,6 +3316,36 @@
     let tx = ''; for (let i = 0; i < bx.length; i++) tx += String.fromCharCode(bx[i]);
     ok('quadros: projeto — DXF com as folhas lado a lado', (tx.match(/\r\n0\r\nTEXT\r\n/g) || []).length === folhas.reduce(function (a, f) { return a + txts(f).length; }, 0) &&
       tx.indexOf('DIAGRAMA MULTIFILAR - QD-2') > 0 && new RegExp('\\$EXTMAX\\r\\n10\\r\\n' + (841 * 3 + 120)).test(tx));
+    // disjuntores: minidisjuntor com curva até 125 A; acima, caixa moldada com térmico (Ir) e magnético (Im)
+    const dm = QC.escolherDisjuntor(18.2, { curva: 'C', min: 10 });
+    ok('quadros: minidisjuntor até 125 A pela curva (C: disparo garantido em 10 In)', dm.tipo === 'mini' && dm.In === 20 && dm.ir === 20 && dm.ia === 200 &&
+      QC.escolherDisjuntor(30, { curva: 'D' }).ia === 640 && QC.escolherDisjuntor(30, { curva: 'B' }).ia === 160);
+    const dc = QC.escolherDisjuntor(180, {});
+    ok('quadros: acima de 125 A, caixa moldada TMD (Ir ajustável 0,7-1 In; Im fixo 10 In; +20% de tolerância)', dc.tipo === 'cm' && dc.disparador === 'TMD' && dc.In === 200 &&
+      dc.irF === 0.9 && dc.ir === 180 && dc.imF === 10 && dc.im === 2000 && Math.abs(dc.ia - 2400) < 1e-9, dc);
+    const dtma = QC.escolherDisjuntor(180, { disparador: 'TMA', ikMin: 1800 });
+    ok('quadros: TMA ajusta o magnético (5-10 In) para disparar com a falta mínima', dtma.imF === 7 && dtma.im === 1400 && dtma.ia <= 1800, dtma);
+    const delt = QC.escolherDisjuntor(300, { disparador: 'ELT' });
+    ok('quadros: eletrônico com Ir 0,4-1 In e Isd sobre Ir', delt.In === 320 && delt.irF === 0.95 && Math.abs(delt.ir - 304) < 1e-9 && Math.abs(delt.im - 3040) < 1e-9, delt);
+    ok('quadros: TMF (térmico e magnético fixos) e caixa moldada escolhida abaixo de 125 A', QC.escolherDisjuntor(90, { tipo: 'cm', disparador: 'TMF' }).In === 100 &&
+      QC.escolherDisjuntor(90, { tipo: 'cm', disparador: 'TMF' }).ir === 100 && QC.escolherDisjuntor(90, { curva: 'CM' }).tipo === 'cm');
+    ok('quadros: especificação do disjuntor (lista de materiais)', QC.textoDisj(dc, 3, 25) === 'Disjuntor em caixa moldada 3P 200 A, disparador TMD — térmico ajustável, magnético fixo (Ir 0,9×In = 180 A; Im 10×In = 2.000 A) - Icu 25 kA' &&
+      QC.textoDisj(dm, 1, 3) === 'Disjuntor termomagnético (minidisjuntor DIN) 1P 20 A curva C - Icn 3 kA');
+    perto('quadros: corrente de falta mínima pelo método convencional (0,8 U0 S / (ρ (1+m) L))', QC.ikMinimo(127, 1.5, 1.5, 30, 'PVC'), 0.8 * 127 * 1.5 / (0.0225 * 2 * 30), 1e-9);
+    const qk = QC.novo(); qk.circuitos = [{ desc: 'Longo', tipo: 'ilum', esquema: 'F+N+T', fases: 'R', cargas: '4x18', fp: 0.95, comprimento: 60, agrupamento: 1, dr: false },
+      { desc: 'Longo com DR', tipo: 'ilum', esquema: 'F+N+T', fases: 'R', cargas: '4x18', fp: 0.95, comprimento: 60, agrupamento: 1, dr: true }];
+    const dk = QC.dimensionar(qk);
+    ok('quadros: sem DR, a seção cresce até a falta mínima alcançar o disparo magnético; com DR, não', dk.linhas[0].s === 4 && dk.linhas[0].okIk && dk.linhas[0].ikMin >= dk.linhas[0].disj.ia &&
+      dk.linhas[1].s === 1.5 && !dk.linhas[1].okIk && dk.avisos.some(function (a) { return /Circuito 2: .*fica com o DR/.test(a.txt); }), [dk.linhas[0].sec, dk.linhas[1].sec]);
+    const qg = QC.novo(); qg.circuitos = [{ desc: 'Carga trifásica', tipo: 'tue', esquema: '3F+N+T', fases: 'RST', cargas: '80000', fp: 1, comprimento: 10, agrupamento: 1, dr: false }];
+    qg.fd = 1;
+    const dgr = QC.dimensionar(qg);
+    ok('quadros: geral acima de 125 A em caixa moldada (fora do trilho DIN, com placa de montagem)', dgr.dg.tipo === 'cm' && dgr.dg.In >= 250 && dgr.dg.ir >= dgr.iProj && dgr.dg.ir <= dgr.alim.iz &&
+      dgr.materiais[0].desc.indexOf('placa de montagem') > 0 && /^Disjuntor em caixa moldada 3P/.test(dgr.materiais[1].desc) && dgr.linhas[0].disj.tipo === 'cm' && dgr.modulos === 4 &&
+      dgr.dg.In > dgr.linhas[0].dj, [dgr.dg.In, dgr.dg.ir, dgr.modulos]);
+    const fk = QD.montar(qg, {});
+    ok('quadros: quadro de cargas com curva/disparo e Ik mín; unifilar com Ir e Im da caixa moldada', fk.itens.some(function (o) { return o.t === 'x' && o.s === 'Ik mín'; }) &&
+      fk.itens.some(function (o) { return o.t === 'x' && /^Ir \d/.test(o.s) && o.k === 'QD-UNIFILAR'; }) && fk.itens.some(function (o) { return o.t === 'x' && o.s === 'Curva'; }));
     ok('quadros: coleção na sincronização e no backup', App.Store.COLECOES.indexOf('quadros') >= 0);
   })();
 

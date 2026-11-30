@@ -239,9 +239,15 @@ window.App = window.App || {};
         { k: 'alimentador.agrupamento', label: 'Circuitos no mesmo eletroduto', type: 'int', help: 'FCA do alimentador (1 = sozinho).' },
         { k: 'alimentador.secao', label: 'Seção do alimentador', type: 'select', options: [{ v: '', t: 'Automática' }].concat(QC().SECOES.map(function (s) { return { v: s, t: QC().fmtSec(s) + ' mm²' }; })) },
         { k: 'alimentador.conduto', label: 'Eletroduto do alimentador', type: 'select', options: [{ v: '', t: 'Automático' }].concat(QC().ELETRODUTOS.map(function (e) { return e[0]; })) },
-        { k: 'dg.corrente', label: 'Disjuntor geral', type: 'select', options: [{ v: '', t: 'Automático' }].concat(QC().DISJUNTORES.filter(function (d) { return d >= 16; }).map(function (d) { return { v: d, t: d + ' A' }; })) },
-        { k: 'dg.icc', label: 'Icc do disjuntor geral', type: 'number', suffix: 'kA' },
-        { k: 'dg.curva', label: 'Curva do disjuntor geral', type: 'select', options: ['B', 'C', 'D'] },
+        { k: 'dg.tipo', label: 'Tipo do disjuntor geral', type: 'select', options: [{ v: 'auto', t: 'Automático (mini até 125 A; acima, caixa moldada)' }, { v: 'mini', t: 'Minidisjuntor DIN (NBR NM 60898)' }, { v: 'cm', t: 'Caixa moldada (NBR IEC 60947-2)' }] },
+        { k: 'dg.corrente', label: 'Corrente nominal In', type: 'select', options: [{ v: '', t: 'Automática' }].concat(QC().DISJUNTORES.filter(function (d) { return d >= 16; }).map(function (d) { return { v: d, t: d + ' A' + (d > 125 ? ' (caixa moldada)' : '') }; })) },
+        { k: 'dg.icc', label: 'Capacidade de interrupção (Icn / Icu)', type: 'number', suffix: 'kA' },
+        { k: 'dg.curva', label: 'Curva (minidisjuntor)', type: 'select', options: [{ v: 'B', t: 'B — 3 a 5 In' }, { v: 'C', t: 'C — 5 a 10 In' }, { v: 'D', t: 'D — 10 a 20 In' }] },
+        { k: 'dg.disparador', label: 'Disparador (caixa moldada)', type: 'select', options: Object.keys(QC().DISPARADORES).map(function (k) { return { v: k, t: QC().DISPARADORES[k].t }; }) },
+        { k: 'dg.ir', label: 'Ajuste térmico Ir (× In)', type: 'select', options: [{ v: '', t: 'Automático (menor ≥ corrente)' }].concat([0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 1].map(function (f) { return { v: f, t: String(f).replace('.', ',') + ' × In' }; })),
+          help: 'Caixa moldada TMD/TMA: 0,7 a 1 In; eletrônico: 0,4 a 1 In; TMF: fixo em 1 In.' },
+        { k: 'dg.im', label: 'Ajuste magnético Im', type: 'select', options: [{ v: '', t: 'Automático (maior que dispara na falta mínima)' }].concat([1.5, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(function (f) { return { v: f, t: String(f).replace('.', ',') + ' ×' }; })),
+          help: 'TMF/TMD: fixo em 10 In; TMA: 5 a 10 In; eletrônico: Isd 1,5 a 10 × Ir.' },
         { k: 'dps.ativo', label: 'DPS no quadro (cada fase e o neutro para o PE)', type: 'checkbox' },
         { k: 'dps.classe', label: 'Classe do DPS', type: 'select', options: ['I', 'II', 'I+II'] },
         { k: 'dps.uc', label: 'Uc do DPS', type: 'number', suffix: 'V' },
@@ -304,7 +310,7 @@ window.App = window.App || {};
           // quadro alimentado: só as fases e a posição se editam aqui
           const fq = p.quadros.find(function (x) { return x.id === c.quadroId; }) || {};
           c.fases = QC().fasesCircuito(c, q);
-          const out = { p: h('td.num'), ip: h('td.num'), dv: h('td.num'), sec: h('span.calc'), dj: h('span.calc') };
+          const out = { p: h('td.num'), ip: h('td.num'), dv: h('td.num'), ik: h('td.num'), sec: h('span.calc'), dj: h('span.calc') };
           celulas[i] = out;
           tb.appendChild(h('tr.quadro-alimentado',
             h('td.num', String(i + 1)),
@@ -312,13 +318,14 @@ window.App = window.App || {};
             h('td', 'Quadro'), h('td', c.esquema || ''),
             h('td', sel2(opcoesFases(c, q), 'fases', 'Fases', null, 'fs')),
             h('td.mini', 'alimenta o ' + (fq.nome || 'quadro')), h('td', '—'), h('td', U.fmt(QC().num(fq.alimentador && fq.alimentador.comprimento, 15), 1)), h('td', String((fq.alimentador && fq.alimentador.agrupamento) || 1)), h('td.centro', '—'),
-            out.p, out.ip, h('td', out.sec), h('td', out.dj), out.dv,
+            h('td.mini', 'geral do ' + (fq.nome || 'quadro')),
+            out.p, out.ip, h('td', out.sec), h('td', out.dj), out.dv, out.ik,
             h('td.acoes-col', subir)));
           return;
         }
         const tp = QC().tipo(c.tipo);
         c.fases = QC().fasesCircuito(c, q);
-        const out = { p: h('td.num'), ip: h('td.num'), dv: h('td.num'), sec: inp('secao', 'Seção (vazio = automática)', 'curto.auto'), dj: inp('disjuntor', 'Disjuntor (vazio = automático)', 'curto.auto') };
+        const out = { p: h('td.num'), ip: h('td.num'), dv: h('td.num'), ik: h('td.num'), sec: inp('secao', 'Seção (vazio = automática)', 'curto.auto'), dj: inp('disjuntor', 'Disjuntor (vazio = automático)', 'curto.auto') };
         out.sec.title = 'Vazio = seção calculada (mostrada em azul). Digite para fixar a seção (mm²).';
         out.dj.title = 'Vazio = disjuntor calculado (mostrado em azul). Digite para fixar a corrente (A).';
         celulas[i] = out;
@@ -335,15 +342,17 @@ window.App = window.App || {};
           h('td', inp('comprimento', 'Comprimento (m)', 'curto')),
           h('td', inp('agrupamento', 'Circuitos no mesmo eletroduto', 'curto')),
           h('td.centro', h('input', { type: 'checkbox', checked: !!c.dr, 'aria-label': 'DR 30 mA', onchange: function (ev) { c.dr = ev.target.checked; mudou(); } })),
-          out.p, out.ip, h('td', out.sec), h('td', out.dj), out.dv,
+          h('td', out.cv = sel2([{ v: '', t: 'auto' }, { v: 'B', t: 'B' }, { v: 'C', t: 'C' }, { v: 'D', t: 'D' }, { v: 'CM', t: 'Cx. moldada' }], 'curva', 'Curva do disjuntor (B, C, D) ou caixa moldada', null, 'curva')),
+          out.p, out.ip, h('td', out.sec), h('td', out.dj), out.dv, out.ik,
           h('td.acoes-col', subir,
             h('button.btn-icone', { type: 'button', title: 'Duplicar', 'aria-label': 'Duplicar', onclick: function () { q.circuitos.splice(i + 1, 0, U.clone(c)); desenharCircuitos(); mudou(); } }, '⧉'),
             h('button.btn-icone.perigo', { type: 'button', title: 'Remover', 'aria-label': 'Remover', onclick: function () { q.circuitos.splice(i, 1); desenharCircuitos(); mudou(); } }, '×'))));
       });
       tabelaBox.appendChild(h('table.tabela.quadro-circ',
         h('thead', h('tr', h('th.num', 'Nº'), h('th', 'Descrição'), h('th', 'Tipo'), h('th', 'Esquema'), h('th', 'Fases'), h('th', 'Cargas (qtd x W)'),
-          h('th', 'FP'), h('th', 'Comp. (m)'), h('th', 'Agrup.'), h('th', 'DR'),
-          h('th.num', 'P (W)'), h('th.num', 'Ip (A)'), h('th', 'Seção (mm²)'), h('th', 'Disj. (A)'), h('th.num', 'ΔV (%)'), h('th.acoes-col', ''))),
+          h('th', 'FP'), h('th', 'Comp. (m)'), h('th', 'Agrup.'), h('th', 'DR'), h('th', { title: 'Curva do minidisjuntor (B, C, D) ou caixa moldada' }, 'Curva'),
+          h('th.num', 'P (W)'), h('th.num', 'Ip (A)'), h('th', 'Seção (mm²)'), h('th', 'Disj. (A)'), h('th.num', 'ΔV (%)'),
+          h('th.num', { title: 'Corrente de falta fase-PE mínima no fim do circuito (método convencional); deve alcançar o disparo magnético do disjuntor, ou o circuito precisa de DR' }, 'Ik mín (A)'), h('th.acoes-col', ''))),
         tb));
       calcular();
     }
@@ -357,11 +366,15 @@ window.App = window.App || {};
         const o = celulas[i]; if (!o) return;
         o.p.textContent = l.reserva ? '—' : U.fmt(l.p, 0);
         o.ip.textContent = l.reserva ? '—' : U.fmt(l.ip, 1);
-        if (l.tipo === 'quadro') { o.sec.textContent = l.sec; o.dj.textContent = l.polos + 'P ' + l.dj; } else {
+        if (l.tipo === 'quadro') { o.sec.textContent = l.sec; o.dj.textContent = l.polos + 'P ' + l.dj + (l.disj && l.disj.tipo === 'cm' ? ' (Ir ' + U.fmt(l.disj.ir, 0) + ')' : ''); } else {
           o.sec.placeholder = l.sec;
-          o.dj.placeholder = String(l.dj);
-          o.dj.parentNode.title = l.polos + 'P ' + l.dj + ' A curva ' + l.curva + (l.dr ? ' + IDR ' + l.idr + ' A 30 mA' : '');
+          o.dj.placeholder = String(l.dj) + (l.disj && l.disj.tipo === 'cm' ? ' Ir' + U.fmt(l.disj.ir, 0) : '');
+          o.dj.parentNode.title = QC().textoDisj(l.disj, l.polos, l.icc, true) + (l.dr ? ' + IDR ' + l.idr + ' A 30 mA' : '');
         }
+        if (o.cv && o.cv.options[0] && l.disj) o.cv.options[0].textContent = 'auto (' + (l.disj.tipo === 'cm' ? l.disj.disparador : l.disj.curva) + ')';
+        o.ik.textContent = l.reserva || !isFinite(l.ikMin) ? '—' : U.fmt(l.ikMin, 0);
+        o.ik.title = l.reserva || !l.disj ? '' : 'Disparo magnético garantido: ' + U.fmt(l.disj.ia, 0) + ' A' + (l.lmax ? ' · comprimento máximo ' + U.fmt(l.lmax, 0) + ' m' : '') + (l.okIk ? '' : l.dr ? ' · protegido pelo DR' : ' · NÃO ALCANÇA');
+        o.ik.classList.toggle('erro-txt', !l.reserva && !l.okIk && !l.dr);
         o.dv.textContent = l.reserva ? '—' : U.fmt(l.dv, 2);
         o.dv.classList.toggle('erro-txt', l.dv > (U.num(p.dvCircuito) || 2) + 1e-9);
       });
@@ -373,7 +386,7 @@ window.App = window.App || {};
         h('span', h('strong', 'Fases: '), fs + ' (desequilíbrio ' + U.fmt(d.deseq, 1) + '%)'),
         h('span', h('strong', 'Alimentador: '), d.alim.texto + ' · ' + d.alim.isolacaoTxt + ' · ø' + d.alim.conduto + ' · ΔV ' + U.fmt(d.alim.dv, 2) + '%' +
           (d.origem ? ' (do ' + d.origem.nome + '; ΔV acima: ' + U.fmt(d.dvAcima, 2) + '%)' : '')),
-        h('span', h('strong', 'Disjuntor geral: '), d.dg.polos + 'P ' + d.dg.corrente + ' A'),
+        h('span', h('strong', 'Disjuntor geral: '), QC().textoDisj(d.dg, d.dg.polos, d.dg.icc, true)),
         h('span', h('strong', 'Quadro: '), d.caixa + ' módulos DIN (' + d.modulos + ' ocupados)')));
       avisosBox.innerHTML = '';
       const av = d.avisos.filter(function (a) { return a.nivel !== 'info'; });

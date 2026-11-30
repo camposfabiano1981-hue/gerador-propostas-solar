@@ -5,7 +5,14 @@
  *  - corrente de projeto Ip = P / (V × FP) (trifásico: P / (√3 × V × FP)); corrigida In' = Ip / (FCT × FCA);
  *  - seção: a menor a partir da mínima (1,5 mm² iluminação, 2,5 mm² força — tab. 47) com Ic ≥ In', disjuntor ≤ Iz e queda de
  *    tensão dentro dos limites (circuito e total com o alimentador — 6.2.7);
- *  - disjuntor: o menor comercial com In ≥ Ip e In ≤ Iz; DR (IDR 30 mA) com corrente comercial ≥ a do disjuntor;
+ *  - disjuntor: minidisjuntor DIN (NBR NM 60898 / IEC 60898-1, até 125 A) com curva B (3–5 In), C (5–10 In) ou D (10–20 In); acima de
+ *    125 A (ou se escolhido), disjuntor em caixa moldada (NBR IEC 60947-2), especificado pelas correntes térmica (Ir) e magnética (Im)
+ *    nas tipologias de mercado — TMF (fixos), TMD (térmico ajustável 0,7–1 In, magnético fixo 10 In), TMA (térmico e magnético
+ *    ajustáveis, Im 5–10 In) e eletrônico (Ir 0,4–1 In, Isd 1,5–10 Ir); a coordenação é Ip ≤ Ir ≤ Iz (Ir = In no minidisjuntor);
+ *  - seccionamento automático no esquema TN: a corrente de falta fase-PE mínima no fim do circuito (método convencional,
+ *    Ik = 0,8 U0 S / (ρ (1 + m) L)) deve alcançar o disparo magnético (curva: limite superior; caixa moldada: Im + 20%); se não alcança,
+ *    a seção cresce — salvo nos circuitos com DR, que fazem essa proteção;
+ *  - DR (IDR 30 mA) com corrente comercial ≥ a do disjuntor;
  *  - alimentador: corrente demandada da fase mais carregada (potência instalada × fator de demanda), seção, neutro, PE (tab. 58),
  *    disjuntor geral e eletroduto (taxa de ocupação de 40%);
  *  - DPS de cada fase e do neutro (TN-S), módulos DIN ocupados, tamanho do quadro e lista de materiais.
@@ -38,7 +45,22 @@ window.App = window.App || {};
   };
   // fator de agrupamento: circuitos no mesmo eletroduto (tab. 42, item 1)
   const FCA = [1, 1.0, 0.8, 0.7, 0.65, 0.6, 0.57, 0.54, 0.52, 0.5, 0.5, 0.5, 0.45, 0.45, 0.45, 0.45, 0.41];
-  const DISJUNTORES = [6, 10, 16, 20, 25, 32, 40, 50, 63, 70, 80, 90, 100, 125, 150, 175, 200, 225, 250];
+  // minidisjuntores DIN (até 125 A) e disparadores de caixa moldada (In) mais comuns no mercado
+  const MINI = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125];
+  const CAIXA = [16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 320, 400, 500, 630, 800, 1000, 1250, 1600];
+  const DISJUNTORES = MINI.concat(CAIXA).filter(function (d, i, a) { return a.indexOf(d) === i; }).sort(function (a, b) { return a - b; });
+  // curvas do minidisjuntor: faixa do disparo instantâneo em múltiplos de In
+  const CURVAS = { B: [3, 5], C: [5, 10], D: [10, 20] };
+  // disparadores da caixa moldada: ajustes do térmico (× In) e do magnético (× In; no eletrônico, Isd × Ir)
+  const DISPARADORES = {
+    TMF: { t: 'TMF — térmico e magnético fixos', ir: [1], im: [10] },
+    TMD: { t: 'TMD — térmico ajustável, magnético fixo', ir: [0.7, 0.8, 0.9, 1], im: [10] },
+    TMA: { t: 'TMA — térmico e magnético ajustáveis', ir: [0.7, 0.8, 0.9, 1], im: [5, 6, 7, 8, 9, 10] },
+    ELT: { t: 'Eletrônico (LSI)', ir: [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 1], im: [1.5, 2, 3, 4, 5, 6, 8, 10], deIr: true }
+  };
+  const TOL_IM = 1.2;   // tolerância do disparo magnético da caixa moldada (+20%)
+  // resistividade na temperatura máxima de serviço (1,25 e 1,28 × ρ a 20 °C), para a corrente de falta (método convencional)
+  const RHO_FALTA = { PVC: 0.0225, EPR: 0.023 };
   const IDR = [25, 40, 63, 80, 100, 125];
   const RHO = 0.0206; // resistividade do cobre a 70 °C (Ω·mm²/m), a mesma das pranchas fotovoltaicas
   // diâmetro externo aproximado dos cabos unipolares (mm): 450/750 V PVC e 0,6/1 kV EPR — conferir no catálogo do fabricante
@@ -92,6 +114,69 @@ window.App = window.App || {};
     return i < 0 ? 0 : IC[iso][met][i][carregados >= 3 ? 1 : 0];
   }
   function disjuntor(ip, min) { return DISJUNTORES.find(function (d) { return d >= ip && d >= (min || 0); }) || DISJUNTORES[DISJUNTORES.length - 1]; }
+
+  /**
+   * Disjuntor para a corrente de projeto ib. o: {tipo 'auto' | 'mini' | 'cm', curva, disparador, corrente (In fixado), irF (ajuste
+   * térmico × In), imF (ajuste magnético), min (menor In), ikMin (corrente de falta mínima, para o ajuste magnético automático)}.
+   * Devolve {tipo, In, ir (corrente que protege o cabo), im (disparo magnético), ia (disparo garantido), curva | disparador, irF, imF}.
+   */
+  function escolherDisjuntor(ib, o) {
+    o = o || {};
+    const inMan = num(o.corrente, 0), min = num(o.min, 0);
+    let tipo = o.tipo === 'mini' || o.tipo === 'cm' ? o.tipo : 'auto';
+    if (o.curva === 'CM') tipo = 'cm';
+    if (tipo === 'auto') tipo = Math.max(inMan, ib, min) > 125 ? 'cm' : 'mini';
+    if (tipo === 'mini' && Math.max(inMan, ib) > 125) tipo = 'cm';
+    if (tipo === 'mini') {
+      const In = inMan || MINI.find(function (d) { return d >= ib - 1e-9 && d >= min; }) || 125;
+      const curva = CURVAS[o.curva] ? o.curva : 'C';
+      const ia = CURVAS[curva][1] * In;
+      return { tipo: 'mini', In: In, ir: In, irF: 1, im: ia, imF: CURVAS[curva][1], ia: ia, curva: curva, disparador: '', norma: 'NBR NM 60898' };
+    }
+    const dsp = DISPARADORES[o.disparador] ? o.disparador : 'TMD';
+    const D = DISPARADORES[dsp];
+    const In = inMan || CAIXA.find(function (d) { return d >= ib - 1e-9 && d >= min; }) || CAIXA[CAIXA.length - 1];
+    let irF = num(o.irF, 0);
+    if (irF > 0) irF = Math.min(1, Math.max(D.ir[0], irF));
+    else irF = D.ir.find(function (f) { return f * In >= ib - 1e-9; }) || 1;
+    const ir = irF * In;
+    let imF = num(o.imF, 0);
+    if (imF > 0) imF = Math.min(D.im[D.im.length - 1], Math.max(D.im[0], imF));
+    else {
+      // automático: o maior ajuste (melhor seletividade) que ainda dispara com a corrente de falta mínima
+      const ops = D.im.slice().sort(function (a, b) { return b - a; });
+      imF = ops[0];
+      if (o.ikMin > 0 && isFinite(o.ikMin)) imF = ops.find(function (m) { return TOL_IM * m * (D.deIr ? ir : In) <= o.ikMin; }) || ops[ops.length - 1];
+    }
+    const im = imF * (D.deIr ? ir : In);
+    return { tipo: 'cm', In: In, ir: ir, irF: irF, im: im, imF: imF, ia: TOL_IM * im, curva: '', disparador: dsp, norma: 'NBR IEC 60947-2' };
+  }
+
+  /** Corrente de falta fase-PE mínima no fim do circuito (TN, método convencional): Ik = 0,8 U0 S / (ρ (1 + m) L). */
+  function ikMinimo(u0, s, pe, L, iso) {
+    if (!(L > 0)) return Infinity;
+    const fR = s >= 240 ? 1.25 : s >= 185 ? 1.2 : s >= 150 ? 1.15 : 1;
+    return 0.8 * u0 * s / ((RHO_FALTA[iso] || RHO_FALTA.PVC) * fR * (1 + s / pe) * L);
+  }
+  /** Comprimento máximo protegido pelo disparo magnético (Lmax = 0,8 U0 S / (ρ (1 + m) Ia)). */
+  function lmax(u0, s, pe, ia, iso) {
+    const fR = s >= 240 ? 1.25 : s >= 185 ? 1.2 : s >= 150 ? 1.15 : 1;
+    return 0.8 * u0 * s / ((RHO_FALTA[iso] || RHO_FALTA.PVC) * fR * (1 + s / pe) * ia);
+  }
+
+  function fmtN(v) { return String(Math.round(v * 100) / 100).replace('.', ','); }
+  function fmtMil(v) { return String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+  /** Especificação do disjuntor (lista de materiais e resumo). */
+  function textoDisj(d, polos, icc, curto) {
+    if (!d) return '';
+    if (d.tipo === 'cm') {
+      const aj = 'Ir ' + fmtN(d.irF) + '×In = ' + fmtMil(d.ir) + ' A; Im ' + fmtN(d.imF) + '×' + (d.disparador === 'ELT' ? 'Ir' : 'In') + ' = ' + fmtMil(d.im) + ' A';
+      return curto ? 'Caixa moldada ' + polos + 'P ' + d.In + ' A ' + d.disparador + ' (' + aj + ') - Icu ' + icc + ' kA'
+        : 'Disjuntor em caixa moldada ' + polos + 'P ' + d.In + ' A, disparador ' + DISPARADORES[d.disparador].t + ' (' + aj + ') - Icu ' + icc + ' kA';
+    }
+    return curto ? 'Minidisjuntor ' + polos + 'P ' + d.In + ' A curva ' + d.curva + ' - Icn ' + icc + ' kA'
+      : 'Disjuntor termomagnético (minidisjuntor DIN) ' + polos + 'P ' + d.In + ' A curva ' + d.curva + ' - Icn ' + icc + ' kA';
+  }
   function idr(dj) { return IDR.find(function (v) { return v >= dj; }) || IDR[IDR.length - 1]; }
   /** PE pela tab. 58: S ≤ 16 → S; 16 < S ≤ 35 → 16; S > 35 → S/2 (seção comercial acima). */
   function secaoPE(s) {
@@ -182,6 +267,7 @@ window.App = window.App || {};
     const dvMaxC = num(q.dvCircuito, 2), dvMaxT = num(q.dvTotal, 4);
     const fd = Math.min(1, Math.max(0.1, num(q.fd, 0.7)));
     const djMin = num(q.disjuntorMin, 10), condMin = q.condutoMin || '3/4"';
+    const tn = !/^TT/i.test(q.aterramento || 'TN-S');
     const avisos = [];
     const tot = { R: 0, S: 0, T: 0 }, va = { R: 0, S: 0, T: 0 };
 
@@ -231,8 +317,9 @@ window.App = window.App || {};
     const LA = num(A.comprimento, 15);
     const faA = fca(A.agrupamento);
     const dvMaxA = Math.max(0.5, dvMaxT - dvMaxC - dvAcima);
-    const dgMan = num(q.dg && q.dg.corrente, 0);
-    let sA = null, djA = null, izA = 0, dvA = 0, icA = 0;
+    const QG = q.dg || {};
+    const dgMan = num(QG.corrente, 0);
+    let sA = null, djA = null, izA = 0, dvA = 0, icA = 0, ikA = Infinity;
     const sManA = num(A.secao, 0);
     /** Seção do alimentador para o disjuntor geral dado (ou o da corrente demandada). */
     function dimAlim(djFixo) {
@@ -241,10 +328,11 @@ window.App = window.App || {};
         if (sManA && s < sManA) continue;
         icA = ic(s, carregA, isoA, metA);
         const iz = icA * ftA * faA;
-        const dj = djFixo || disjuntor(iA);
+        const ik = ikMinimo(V.fn, s, secaoPE(s), LA, isoA);
+        const dj = escolherDisjuntor(iA, { tipo: QG.tipo, curva: QG.curva, disparador: QG.disparador, irF: QG.ir, imF: QG.im, corrente: djFixo, ikMin: ik });
         const dv = kA * RHO * LA * iA / (s * (q.ligacao === 'tri' ? V.ff : vA)) * 100;
-        sA = s; djA = dj; izA = iz; dvA = dv;
-        if (sManA || (iz >= iA && dj <= iz && dv <= dvMaxA)) break;
+        sA = s; djA = dj; izA = iz; dvA = dv; ikA = ik;
+        if (sManA || (iz >= iA && dj.ir <= iz && dv <= dvMaxA && (!tn || dj.ia <= ik))) break;
       }
     }
     dimAlim(dgMan);
@@ -266,23 +354,29 @@ window.App = window.App || {};
       const secMin = Math.max(tp.secMin, num(c.secaoMin, 0));
       const sMan = num(c.secao, 0);
       const djMan = num(c.disjuntor, 0);
-      let s = null, iz = 0, dj = 0, dv = 0, icv = 0;
+      const curvaC = c.curva || (tp.id === 'motor' ? 'D' : 'C');
+      const comDr = !res && !!c.dr;
+      let s = null, iz = 0, dj = null, dv = 0, icv = 0, ik = Infinity;
       for (let kk = 0; kk < SECOES.length; kk++) {
         const ss = SECOES[kk];
         if (ss < (sMan || secMin)) continue;
         icv = ic(ss, carreg, isoC, metC);
         iz = icv * ft * fa;
-        dj = djMan || (res ? (nf === 1 ? 16 : 25) : disjuntor(ip, djMin));
+        ik = ikMinimo(V.fn, ss, secaoPE(ss), L, isoC);
+        dj = escolherDisjuntor(res ? 0 : ip, { curva: curvaC, disparador: c.disparador, corrente: djMan || (res ? (nf === 1 ? 16 : 25) : 0), min: djMin, ikMin: ik });
         dv = ip > 0 ? k * RHO * L * ip / (ss * (tri ? V.ff : v)) * 100 : 0;
         s = ss;
-        if (sMan || res || (icv >= inl && dj <= iz && dv <= dvMaxC && dv + dvA + dvAcima <= dvMaxT)) break;
+        if (sMan || res || (icv >= inl && dj.ir <= iz && dv <= dvMaxC && dv + dvA + dvAcima <= dvMaxT && (!tn || comDr || dj.ia <= ik))) break;
       }
       const n = b.i + 1;
-      if (!res && dj > iz) avisos.push({ nivel: 'erro', txt: 'Circuito ' + n + ': disjuntor de ' + dj + ' A acima da capacidade do cabo (' + iz.toFixed(1) + ' A).' });
-      if (!res && dj < ip) avisos.push({ nivel: 'erro', txt: 'Circuito ' + n + ': disjuntor de ' + dj + ' A abaixo da corrente de projeto (' + ip.toFixed(1) + ' A).' });
+      const okIk = res || !tn || dj.ia <= ik;
+      if (!res && dj.ir > iz) avisos.push({ nivel: 'erro', txt: 'Circuito ' + n + ': disjuntor de ' + dj.ir + ' A acima da capacidade do cabo (' + iz.toFixed(1) + ' A).' });
+      if (!res && dj.ir < ip) avisos.push({ nivel: 'erro', txt: 'Circuito ' + n + ': disjuntor de ' + dj.ir + ' A abaixo da corrente de projeto (' + ip.toFixed(1) + ' A).' });
+      if (!okIk && !comDr) avisos.push({ nivel: 'erro', txt: 'Circuito ' + n + ': a corrente de falta mínima no fim do circuito (' + Math.round(ik) + ' A) não alcança o disparo magnético do disjuntor (' + Math.round(dj.ia) + ' A); comprimento máximo ' + lmax(V.fn, s, secaoPE(s), dj.ia, isoC).toFixed(0) + ' m — use DR, curva B, seção maior ou circuito mais curto.' });
+      if (!okIk && comDr) avisos.push({ nivel: 'info', txt: 'Circuito ' + n + ': a falta mínima (' + Math.round(ik) + ' A) não alcança o disparo magnético (' + Math.round(dj.ia) + ' A); o seccionamento automático fica com o DR.' });
       if (!res && dv > dvMaxC + 1e-9) avisos.push({ nivel: 'aviso', txt: 'Circuito ' + n + ': queda de tensão de ' + dv.toFixed(2) + '% acima de ' + dvMaxC + '%.' });
       if (!res && b.p <= 0) avisos.push({ nivel: 'aviso', txt: 'Circuito ' + n + ': sem carga informada.' });
-      if (!res && s > secMin && !sMan) avisos.push({ nivel: 'info', txt: 'Circuito ' + n + ': seção aumentada para ' + fmtSec(s) + ' mm² (capacidade de condução ou queda de tensão).' });
+      if (!res && s > secMin && !sMan) avisos.push({ nivel: 'info', txt: 'Circuito ' + n + ': seção aumentada para ' + fmtSec(s) + ' mm² (capacidade de condução, queda de tensão ou corrente de falta mínima).' });
       const pe = secaoPE(s);
       const cabos = [];
       for (let kk = 0; kk < nf + (e.n ? 1 : 0); kk++) cabos.push({ s: s, iso: isoC });
@@ -298,8 +392,8 @@ window.App = window.App || {};
       return {
         n: n, desc: String(c.desc || '').trim() || (res ? 'Reserva' : 'Circuito ' + n), tipo: tp.id, esquema: e.id, nf: nf, neutro: e.n,
         fases: b.fs, fp: b.fp, p: b.p, va: b.p > 0 ? b.p / b.fp : 0, v: tri ? V.ff : v, ip: ip, fct: ft, fca: fa, inl: inl,
-        s: s, sec: fmtSec(s), pe: pe, ic: icv, iz: iz, dj: dj, curva: c.curva || (tp.id === 'motor' ? 'D' : 'C'),
-        polos: nf, icc: num(q.iccCircuitos, 3), dr: !res && !!c.dr, idr: !res && c.dr ? idr(dj) : 0, dv: dv, dvt: dv + dvA + dvAcima, L: L, iso: isoC,
+        s: s, sec: fmtSec(s), pe: pe, ic: icv, iz: iz, dj: dj.In, disj: dj, curva: dj.curva, ikMin: ik, okIk: okIk, lmax: res ? 0 : lmax(V.fn, s, pe, dj.ia, isoC),
+        polos: nf, icc: num(q.iccCircuitos, 3), dr: comDr, idr: comDr ? idr(dj.In) : 0, dv: dv, dvt: dv + dvA + dvAcima, L: L, iso: isoC,
         reserva: res, metodo: metC, conduto: String(c.conduto || '').trim() || eletroduto(cabos, condMin), ilum: ilum, tom: tom, tue: tue,
         fw: (function () { const o = { R: 0, S: 0, T: 0 }; b.fs.split('').forEach(function (f) { o[f] += b.p / nf; }); return o; })()
       };
@@ -312,7 +406,8 @@ window.App = window.App || {};
       return {
         n: n, desc: fq.nome + (fq.descricao ? ' - ' + fq.descricao : ''), tipo: 'quadro', quadroId: fq.id, quadroNome: fq.nome, esquema: b.e.id, nf: nf, neutro: true,
         fases: b.fs, fp: b.fp, p: b.p, va: fr.vaInst, v: nf === 1 ? V.fn : V.ff, ip: A2.i, fct: A2.ft, fca: A2.fa, inl: A2.inl,
-        s: A2.s, sec: fmtSec(A2.s), pe: A2.pe, ic: A2.ic, iz: A2.iz, dj: fr.dg.corrente, curva: fr.dg.curva, polos: nf, icc: fr.dg.icc,
+        s: A2.s, sec: fmtSec(A2.s), pe: A2.pe, ic: A2.ic, iz: A2.iz, dj: fr.dg.corrente, disj: fr.dg, curva: fr.dg.curva, polos: nf, icc: fr.dg.icc,
+        ikMin: A2.ikMin, okIk: fr.dg.okIk, lmax: fr.dg.lmax,
         dr: false, idr: 0, dv: A2.dv, dvt: A2.dv + dvA + dvAcima, L: A2.L, iso: A2.iso, reserva: false, metodo: A2.metodo, conduto: A2.conduto,
         ilum: {}, tom: {}, tue: 0, fw: fw, alimTexto: A2.texto, isolacaoTxt: A2.isolacaoTxt
       };
@@ -320,16 +415,17 @@ window.App = window.App || {};
 
     // seletividade: o disjuntor geral fica acima do maior disjuntor dos circuitos (a seção do alimentador acompanha)
     const maiorDj = linhas.reduce(function (a, l) { return l.reserva ? a : Math.max(a, l.dj); }, 0);
-    if (!dgMan && djA <= maiorDj) {
+    if (!dgMan && djA.In <= maiorDj) {
       const djSel = DISJUNTORES.find(function (d) { return d > maiorDj; }) || DISJUNTORES[DISJUNTORES.length - 1];
       dimAlim(djSel);
-      avisos.push({ nivel: 'info', txt: 'Disjuntor geral elevado para ' + djA + ' A, acima do maior disjuntor dos circuitos (' + maiorDj + ' A), para a seletividade.' });
+      avisos.push({ nivel: 'info', txt: 'Disjuntor geral elevado para ' + djA.In + ' A, acima do maior disjuntor dos circuitos (' + maiorDj + ' A), para a seletividade.' });
       linhas.forEach(function (l) { l.dvt = l.dv + dvA + dvAcima; });
     } else if (dgMan && dgMan <= maiorDj) {
       avisos.push({ nivel: 'aviso', txt: 'Disjuntor geral de ' + dgMan + ' A não é maior que o maior disjuntor dos circuitos (' + maiorDj + ' A): sem seletividade.' });
     }
-    if (djA > izA) avisos.push({ nivel: 'erro', txt: 'Alimentador: disjuntor geral de ' + djA + ' A acima da capacidade do cabo (' + izA.toFixed(0) + ' A).' });
-    if (dgMan && dgMan < iA) avisos.push({ nivel: 'erro', txt: 'Disjuntor geral de ' + dgMan + ' A abaixo da corrente demandada (' + iA.toFixed(1) + ' A).' });
+    if (djA.ir > izA) avisos.push({ nivel: 'erro', txt: 'Alimentador: disjuntor geral ' + (djA.tipo === 'cm' ? 'ajustado em Ir ' + djA.ir + ' A' : 'de ' + djA.In + ' A') + ' acima da capacidade do cabo (' + izA.toFixed(0) + ' A).' });
+    if (djA.ir < iA) avisos.push({ nivel: 'erro', txt: 'Disjuntor geral ' + (djA.tipo === 'cm' ? '(Ir ' + djA.ir + ' A)' : 'de ' + djA.In + ' A') + ' abaixo da corrente demandada (' + iA.toFixed(1) + ' A).' });
+    if (tn && djA.ia > ikA) avisos.push({ nivel: 'erro', txt: 'Alimentador: a corrente de falta mínima no quadro (' + Math.round(ikA) + ' A) não alcança o disparo magnético do disjuntor geral (' + Math.round(djA.ia) + ' A) — ajuste o magnético (TMA/eletrônico), aumente a seção ou use DR.' });
     const nfA = q.ligacao === 'mono' ? 1 : q.ligacao === 'bi' ? 2 : 3;
     const peA = secaoPE(sA);
     const caboA = [];
@@ -342,7 +438,8 @@ window.App = window.App || {};
       fiacao: nfA + '#' + fmtSec(sA) + '(' + fmtSec(sA) + ')' + fmtSec(peA) + 'mm²',
       texto: (nfA === 1 ? '' : nfA) + 'F#' + fmtSec(sA) + ' + N#' + fmtSec(sA) + ' + PE#' + fmtSec(peA) + ' mm²'
     };
-    const dg = { corrente: djA, polos: nfA, icc: num(q.dg && q.dg.icc, 10), curva: (q.dg && q.dg.curva) || 'C' };
+    const dg = Object.assign({}, djA, { corrente: djA.In, polos: nfA, icc: num(QG.icc, 10), curva: djA.curva, ikMin: ikA, okIk: !tn || djA.ia <= ikA, lmax: lmax(V.fn, sA, peA, djA.ia, isoA) });
+    alim.ikMin = ikA;
 
     // desequilíbrio entre fases (instalada)
     const vals = disp.map(function (f) { return tot[f]; });
@@ -356,14 +453,14 @@ window.App = window.App || {};
     const dps = { ativo: dpsAtivo, qtd: nDps, classe: (q.dps && q.dps.classe) || 'II', uc: num(q.dps && q.dps.uc, 275), imax: num(q.dps && q.dps.imax, 20) };
     const nIdr = linhas.filter(function (l) { return l.dr; });
     const extras = num(q.modulosExtras, 0);
-    const modulos = nfA + nDps + extras + linhas.reduce(function (a, l) { return a + l.polos; }, 0) +
+    const modulos = (dg.tipo === 'mini' ? nfA : 0) + nDps + extras + linhas.reduce(function (a, l) { return a + (l.disj && l.disj.tipo === 'cm' ? 0 : l.polos); }, 0) +
       nIdr.reduce(function (a, l) { return a + (l.nf + (l.neutro ? 1 : 0) <= 2 ? 2 : 4); }, 0);
     const reserva = Math.max(0, num(q.reservaModulos, 20));
     const caixa = QUADROS_DIN.find(function (m) { return m >= modulos * (1 + reserva / 100); }) || QUADROS_DIN[QUADROS_DIN.length - 1];
 
     return {
       linhas: linhas, tot: tot, va: va, inst: inst, vaInst: vaInst, dem: dem, demVA: demVA, fd: fd, deseq: deseq,
-      iProj: iA, alim: alim, dg: dg, dps: dps, modulos: modulos, caixa: caixa, tensao: V, fases: disp, avisos: avisos, dvAcima: dvAcima,
+      iProj: iA, alim: alim, dg: dg, dps: dps, modulos: modulos, caixa: caixa, tensao: V, fases: disp, avisos: avisos, dvAcima: dvAcima, tn: tn,
       materiais: materiais(q, linhas, dg, dps, caixa)
     };
   }
@@ -372,12 +469,16 @@ window.App = window.App || {};
     const lista = [];
     const montagem = q.montagem === 'embutir' ? 'de embutir' : 'de sobrepor';
     const barr = dg.polos === 3 ? 'trifásico' : dg.polos === 2 ? 'bifásico' : 'monofásico';
-    lista.push({ desc: 'Quadro de distribuição ' + montagem + ', barramento ' + barr + ' + N + PE isolados, trilho DIN ' + caixa + ' módulos', qtd: '1' });
-    lista.push({ desc: 'Disjuntor termomagnético ' + dg.polos + 'P ' + dg.corrente + ' A curva ' + dg.curva + ' - ' + dg.icc + ' kA (geral)', qtd: '1' });
-    const djs = {};
-    linhas.forEach(function (l) { const k = l.polos + 'P ' + l.dj + ' A curva ' + l.curva + ' - ' + l.icc + ' kA'; djs[k] = (djs[k] || 0) + 1; });
-    Object.keys(djs).sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10) || parseInt(a.split(' ')[1], 10) - parseInt(b.split(' ')[1], 10); })
-      .forEach(function (k) { lista.push({ desc: 'Disjuntor termomagnético ' + k, qtd: String(djs[k]) }); });
+    const placa = dg.tipo === 'cm' || linhas.some(function (l) { return l.disj && l.disj.tipo === 'cm'; });
+    lista.push({ desc: 'Quadro de distribuição ' + montagem + ', barramento ' + barr + ' + N + PE isolados, trilho DIN ' + caixa + ' módulos' + (placa ? ', placa de montagem para disjuntor em caixa moldada' : ''), qtd: '1' });
+    lista.push({ desc: textoDisj(dg, dg.polos, dg.icc) + ' (geral)', qtd: '1' });
+    const djs = {}, ordem = {};
+    linhas.forEach(function (l) {
+      const k = textoDisj(l.disj, l.polos, l.icc);
+      djs[k] = (djs[k] || 0) + 1; ordem[k] = [l.disj.tipo === 'cm' ? 1 : 0, l.polos, l.dj];
+    });
+    Object.keys(djs).sort(function (a, b) { const x = ordem[a], y = ordem[b]; return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || a.localeCompare(b); })
+      .forEach(function (k) { lista.push({ desc: k, qtd: String(djs[k]) }); });
     const drs = {};
     linhas.filter(function (l) { return l.dr; }).forEach(function (l) {
       const k = (l.nf + (l.neutro ? 1 : 0) <= 2 ? '2P' : '4P') + ' ' + l.idr + ' A - 30 mA'; drs[k] = (drs[k] || 0) + 1;
@@ -399,7 +500,7 @@ window.App = window.App || {};
       tensao: '127/220', ligacao: 'tri', aterramento: 'TN-S', temperatura: 30, metodo: 'B1', isolacaoCircuitos: 'PVC',
       fd: 0.7, dvCircuito: 2, dvTotal: 4, iccCircuitos: 3, disjuntorMin: 10, condutoMin: '3/4"', montagem: 'sobrepor', reservaModulos: 20, modulosExtras: 0, itensExtras: '',
       alimentador: { comprimento: 15, secao: '', isolacao: 'EPR', metodo: 'B1', conduto: '', agrupamento: 1 },
-      dg: { corrente: '', icc: 10, curva: 'C' },
+      dg: { corrente: '', icc: 10, curva: 'C', tipo: 'auto', disparador: 'TMD', ir: '', im: '' },
       dps: { ativo: true, classe: 'II', uc: 275, imax: 20 },
       circuitos: [
         { desc: 'Iluminação', tipo: 'ilum', esquema: 'F+N+T', fases: '', cargas: '8x18', fp: 0.95, comprimento: 15, agrupamento: 1, dr: false },
@@ -537,10 +638,10 @@ window.App = window.App || {};
   }
 
   App.QuadroCalc = {
-    SECOES: SECOES, DISJUNTORES: DISJUNTORES, ESQUEMAS: ESQUEMAS, TIPOS: TIPOS, TENSOES: TENSOES, ELETRODUTOS: ELETRODUTOS,
+    SECOES: SECOES, DISJUNTORES: DISJUNTORES, MINI: MINI, CAIXA: CAIXA, CURVAS: CURVAS, DISPARADORES: DISPARADORES, ESQUEMAS: ESQUEMAS, TIPOS: TIPOS, TENSOES: TENSOES, ELETRODUTOS: ELETRODUTOS,
     num: num, lerCargas: lerCargas, esquema: esquema, tipo: tipo, fasesDisponiveis: fasesDisponiveis, fasesCircuito: fasesCircuito,
     condutores: condutores, balancear: balancear, dimensionar: dimensionar, eletroduto: eletroduto, secaoPE: secaoPE, idr: idr,
-    disjuntor: disjuntor, fca: fca, fct: fct, ic: ic, fmtSec: fmtSec, novo: novo,
+    disjuntor: disjuntor, escolherDisjuntor: escolherDisjuntor, ikMinimo: ikMinimo, lmax: lmax, textoDisj: textoDisj, fca: fca, fct: fct, ic: ic, fmtSec: fmtSec, novo: novo,
     GLOBAIS: GLOBAIS, DO_QUADRO: DO_QUADRO, ESQ_QUADRO: ESQ_QUADRO, novoQuadro: novoQuadro, novoProjeto: novoProjeto, mesclar: mesclar,
     sincronizar: sincronizar, normalizar: normalizar, descendentes: descendentes, dimensionarProjeto: dimensionarProjeto, balancearQuadro: balancearQuadro
   };

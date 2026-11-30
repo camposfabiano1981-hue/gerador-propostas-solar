@@ -1022,10 +1022,11 @@ td.num.saida { color: var(--vermelho); }
 .quadro-circ-topo { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .quadro-circ-topo h3 { margin: 0; }
 .quadro-circ-topo .acoes { display: flex; flex-wrap: wrap; gap: 8px; }
-.quadro-circ { min-width: 1120px; font-size: 13px; }
+.quadro-circ { min-width: 1240px; font-size: 13px; }
 .quadro-circ select.tipo { min-width: 98px; }
 .quadro-circ select.esq { min-width: 86px; }
 .quadro-circ select.fs { min-width: 60px; }
+.quadro-circ select.curva { min-width: 70px; }
 .quadro-circ th, .quadro-circ td { padding: 4px 5px; white-space: nowrap; }
 .quadro-circ input, .quadro-circ select { width: 100%; min-width: 0; padding: 4px 6px; font-size: 13px; }
 .quadro-circ input.desc { min-width: 132px; }
