@@ -15,7 +15,9 @@
  *  - DR (IDR 30 mA) com corrente comercial ≥ a do disjuntor;
  *  - alimentador: corrente demandada da fase mais carregada (potência instalada × fator de demanda), seção, neutro, PE (tab. 58),
  *    disjuntor geral e eletroduto (taxa de ocupação de 40%);
- *  - DPS de cada fase e do neutro (TN-S), módulos DIN ocupados, tamanho do quadro e lista de materiais.
+ *  - DPS de cada fase e do neutro (TN-S), módulos DIN ocupados, tamanho do quadro e lista de materiais;
+ *  - circuitos reserva pela tabela 59 da NBR 5410 (até 6 circuitos efetivos: 2; 7 a 12: 3; 13 a 30: 4; acima de 30: 0,15 N), com a
+ *    potência prevista das reservas considerada no alimentador (nota da tabela).
  * Projeto com mais de um quadro (QDG, QD-1, QD-2…): cada quadro é alimentado pelo padrão de entrada ou por outro quadro; no quadro
  * de origem ele entra como circuito (tipo "quadro") com a potência instalada e as fases do quadro alimentado e o cabo, o disjuntor e
  * a queda do seu alimentador; a queda de tensão total dos circuitos conta desde a origem (padrão de entrada).
@@ -208,6 +210,21 @@ window.App = window.App || {};
     return e ? e[0] : ELETRODUTOS[ELETRODUTOS.length - 1][0];
   }
 
+  /** Espaço mínimo de reserva (em circuitos) pela tabela 59 da NBR 5410, para N circuitos efetivamente disponíveis. */
+  function reservasExigidas(n) { return n <= 6 ? 2 : n <= 12 ? 3 : n <= 30 ? 4 : Math.ceil(0.15 * n - 1e-9); }
+
+  /** Inclui os circuitos reserva que faltam (monofásicos, nas fases menos usadas pelas reservas). Devolve quantos incluiu. */
+  function completarReservas(q) {
+    if (!Array.isArray(q.circuitos)) q.circuitos = [];
+    const efetivos = q.circuitos.filter(function (c) { return c.tipo !== 'reserva'; }).length;
+    const falta = reservasExigidas(efetivos) - q.circuitos.filter(function (c) { return c.tipo === 'reserva'; }).length;
+    const disp = fasesDisponiveis(q);
+    for (let k = 0; k < falta; k++) {
+      q.circuitos.push({ desc: 'Reserva', tipo: 'reserva', esquema: 'F+N+T', fases: disp[k % disp.length], cargas: '', fp: 1, comprimento: 10, agrupamento: 1, dr: false, secao: '', disjuntor: '' });
+    }
+    return Math.max(0, falta);
+  }
+
   /** Condutores de um circuito na ordem do diagrama: fases, neutro e terra. */
   function condutores(c) {
     const e = esquema(c.esquema);
@@ -269,7 +286,7 @@ window.App = window.App || {};
     const djMin = num(q.disjuntorMin, 10), condMin = q.condutoMin || '3/4"';
     const tn = !/^TT/i.test(q.aterramento || 'TN-S');
     const avisos = [];
-    const tot = { R: 0, S: 0, T: 0 }, va = { R: 0, S: 0, T: 0 };
+    const tot = { R: 0, S: 0, T: 0 }, va = { R: 0, S: 0, T: 0 }, vaRes = { R: 0, S: 0, T: 0 };
 
     // alimentador primeiro precisa das cargas: potências por fase
     const base = (q.circuitos || []).map(function (c, i) {
@@ -281,8 +298,8 @@ window.App = window.App || {};
       const fs = fasesCircuito(c, q);
       const fp = Math.min(1, Math.max(0.5, num(c.fp, tp.fp)));
       const p = tp.id === 'reserva' ? 0 : cg.p;
-      fs.split('').forEach(function (f) { tot[f] += p / fs.length; va[f] += p / fp / fs.length; });
-      return { c: c, i: i, tp: tp, e: e, cg: cg, fs: fs, fp: fp, p: p };
+      fs.split('').forEach(function (f) { tot[f] += p / fs.length; va[f] += p / fp / fs.length; if (tp.id === 'reserva') vaRes[f] += cg.p / fs.length; });
+      return { c: c, i: i, tp: tp, e: e, cg: cg, fs: fs, fp: fp, p: p, prev: tp.id === 'reserva' ? cg.p : 0 };
     });
     /** Quadro alimentado por este: potência instalada e cargas por fase do próprio quadro, nas fases escolhidas aqui. */
     function baseQuadro(c, i) {
@@ -312,8 +329,10 @@ window.App = window.App || {};
     const carregA = q.ligacao === 'mono' ? 2 : 3;
     const kA = q.ligacao === 'tri' ? Math.sqrt(3) : 2;
     const vA = q.ligacao === 'mono' ? V.fn : V.ff;
-    const iA = q.ligacao === 'tri' ? Math.max.apply(null, disp.map(function (f) { return va[f]; })) * fd / V.fn
-      : q.ligacao === 'bi' ? Math.max(va.R, va.S) * fd / V.fn : vaInst * fd / V.fn;
+    // corrente do alimentador: demandada da fase mais carregada, com a potência prevista das reservas (NBR 5410, nota da tab. 59)
+    const vaA = { R: va.R + vaRes.R, S: va.S + vaRes.S, T: va.T + vaRes.T };
+    const iA = q.ligacao === 'tri' ? Math.max.apply(null, disp.map(function (f) { return vaA[f]; })) * fd / V.fn
+      : q.ligacao === 'bi' ? Math.max(vaA.R, vaA.S) * fd / V.fn : (vaA.R + vaA.S + vaA.T) * fd / V.fn;
     const LA = num(A.comprimento, 15);
     const faA = fca(A.agrupamento);
     const dvMaxA = Math.max(0.5, dvMaxT - dvMaxC - dvAcima);
@@ -394,7 +413,7 @@ window.App = window.App || {};
         fases: b.fs, fp: b.fp, p: b.p, va: b.p > 0 ? b.p / b.fp : 0, v: tri ? V.ff : v, ip: ip, fct: ft, fca: fa, inl: inl,
         s: s, sec: fmtSec(s), pe: pe, ic: icv, iz: iz, dj: dj.In, disj: dj, curva: dj.curva, ikMin: ik, okIk: okIk, lmax: res ? 0 : lmax(V.fn, s, pe, dj.ia, isoC),
         polos: nf, icc: num(q.iccCircuitos, 3), dr: comDr, idr: comDr ? idr(dj.In) : 0, dv: dv, dvt: dv + dvA + dvAcima, L: L, iso: isoC,
-        reserva: res, metodo: metC, conduto: String(c.conduto || '').trim() || eletroduto(cabos, condMin), ilum: ilum, tom: tom, tue: tue,
+        reserva: res, prev: b.prev || 0, metodo: metC, conduto: String(c.conduto || '').trim() || eletroduto(cabos, condMin), ilum: ilum, tom: tom, tue: tue,
         fw: (function () { const o = { R: 0, S: 0, T: 0 }; b.fs.split('').forEach(function (f) { o[f] += b.p / nf; }); return o; })()
       };
     });
@@ -447,6 +466,11 @@ window.App = window.App || {};
     const deseq = mx > 0 && disp.length > 1 ? (mx - mn) / mx * 100 : 0;
     if (deseq > 20) avisos.push({ nivel: 'aviso', txt: 'Desequilíbrio de ' + deseq.toFixed(1) + '% entre as fases: use "Balancear fases".' });
 
+    // ---- circuitos reserva (NBR 5410, tab. 59)
+    const nEfetivos = linhas.filter(function (l) { return !l.reserva; }).length, nReservas = linhas.length - nEfetivos;
+    const reservas = { efetivos: nEfetivos, previstas: nReservas, exigidas: reservasExigidas(nEfetivos), potencia: linhas.reduce(function (a, l) { return a + (l.prev || 0); }, 0) };
+    if (nReservas < reservas.exigidas) avisos.push({ nivel: 'aviso', txt: 'Reservas: ' + nEfetivos + ' circuitos efetivos exigem ' + reservas.exigidas + ' reservas (NBR 5410, tab. 59); há ' + nReservas + ' — use "Completar reservas".' });
+
     // ---- DPS, DR, módulos e quadro
     const dpsAtivo = !q.dps || q.dps.ativo !== false;
     const nDps = dpsAtivo ? nfA + 1 : 0;
@@ -460,7 +484,7 @@ window.App = window.App || {};
 
     return {
       linhas: linhas, tot: tot, va: va, inst: inst, vaInst: vaInst, dem: dem, demVA: demVA, fd: fd, deseq: deseq,
-      iProj: iA, alim: alim, dg: dg, dps: dps, modulos: modulos, caixa: caixa, tensao: V, fases: disp, avisos: avisos, dvAcima: dvAcima, tn: tn,
+      iProj: iA, alim: alim, dg: dg, dps: dps, modulos: modulos, caixa: caixa, tensao: V, fases: disp, avisos: avisos, dvAcima: dvAcima, tn: tn, reservas: reservas,
       materiais: materiais(q, linhas, dg, dps, caixa)
     };
   }
@@ -497,7 +521,7 @@ window.App = window.App || {};
   function novo() {
     return {
       nome: 'QDG', descricao: 'Quadro de distribuição geral', clienteId: '', obra: '', endereco: '', data: '',
-      tensao: '127/220', ligacao: 'tri', aterramento: 'TN-S', temperatura: 30, metodo: 'B1', isolacaoCircuitos: 'PVC',
+      tensao: '127/220', ligacao: 'tri', aterramento: 'TN-S', cores: { R: 'Preto', S: 'Vermelho', T: 'Marrom', N: 'Azul-claro', PE: 'Verde-amarelo' }, temperatura: 30, metodo: 'B1', isolacaoCircuitos: 'PVC',
       fd: 0.7, dvCircuito: 2, dvTotal: 4, iccCircuitos: 3, disjuntorMin: 10, condutoMin: '3/4"', montagem: 'sobrepor', reservaModulos: 20, modulosExtras: 0, itensExtras: '',
       alimentador: { comprimento: 15, secao: '', isolacao: 'EPR', metodo: 'B1', conduto: '', agrupamento: 1 },
       dg: { corrente: '', icc: 10, curva: 'C', tipo: 'auto', disparador: 'TMD', ir: '', im: '' },
@@ -505,6 +529,7 @@ window.App = window.App || {};
       circuitos: [
         { desc: 'Iluminação', tipo: 'ilum', esquema: 'F+N+T', fases: '', cargas: '8x18', fp: 0.95, comprimento: 15, agrupamento: 1, dr: false },
         { desc: 'Tomadas de uso geral', tipo: 'tug', esquema: 'F+N+T', fases: '', cargas: '6x100', fp: 1, comprimento: 15, agrupamento: 1, dr: true },
+        { desc: 'Reserva', tipo: 'reserva', esquema: 'F+N+T', fases: '', cargas: '', fp: 1, comprimento: 10, agrupamento: 1, dr: false },
         { desc: 'Reserva', tipo: 'reserva', esquema: 'F+N+T', fases: '', cargas: '', fp: 1, comprimento: 10, agrupamento: 1, dr: false }
       ]
     };
@@ -513,7 +538,7 @@ window.App = window.App || {};
   /* ------------------------------------------------------------ projeto com mais de um quadro */
 
   // dados da obra (comuns a todos os quadros) e dados de cada quadro
-  const GLOBAIS = ['clienteId', 'obra', 'endereco', 'data', 'tensao', 'aterramento', 'temperatura', 'metodo', 'isolacaoCircuitos',
+  const GLOBAIS = ['clienteId', 'obra', 'endereco', 'data', 'tensao', 'aterramento', 'cores', 'temperatura', 'metodo', 'isolacaoCircuitos',
     'dvCircuito', 'dvTotal', 'iccCircuitos', 'disjuntorMin', 'condutoMin', 'desenhista'];
   const DO_QUADRO = ['nome', 'descricao', 'origem', 'ligacao', 'fd', 'montagem', 'reservaModulos', 'modulosExtras', 'itensExtras', 'alimentador', 'dg', 'dps', 'circuitos'];
 
@@ -641,7 +666,7 @@ window.App = window.App || {};
     SECOES: SECOES, DISJUNTORES: DISJUNTORES, MINI: MINI, CAIXA: CAIXA, CURVAS: CURVAS, DISPARADORES: DISPARADORES, ESQUEMAS: ESQUEMAS, TIPOS: TIPOS, TENSOES: TENSOES, ELETRODUTOS: ELETRODUTOS,
     num: num, lerCargas: lerCargas, esquema: esquema, tipo: tipo, fasesDisponiveis: fasesDisponiveis, fasesCircuito: fasesCircuito,
     condutores: condutores, balancear: balancear, dimensionar: dimensionar, eletroduto: eletroduto, secaoPE: secaoPE, idr: idr,
-    disjuntor: disjuntor, escolherDisjuntor: escolherDisjuntor, ikMinimo: ikMinimo, lmax: lmax, textoDisj: textoDisj, fca: fca, fct: fct, ic: ic, fmtSec: fmtSec, novo: novo,
+    disjuntor: disjuntor, reservasExigidas: reservasExigidas, completarReservas: completarReservas, escolherDisjuntor: escolherDisjuntor, ikMinimo: ikMinimo, lmax: lmax, textoDisj: textoDisj, fca: fca, fct: fct, ic: ic, fmtSec: fmtSec, novo: novo,
     GLOBAIS: GLOBAIS, DO_QUADRO: DO_QUADRO, ESQ_QUADRO: ESQ_QUADRO, novoQuadro: novoQuadro, novoProjeto: novoProjeto, mesclar: mesclar,
     sincronizar: sincronizar, normalizar: normalizar, descendentes: descendentes, dimensionarProjeto: dimensionarProjeto, balancearQuadro: balancearQuadro
   };

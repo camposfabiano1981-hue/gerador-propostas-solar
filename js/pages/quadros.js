@@ -13,6 +13,8 @@ window.App = window.App || {};
   const U = App.U, UI = App.UI, S = App.Store;
   const h = U.h;
   const COL = 'quadros';
+  // NBR 5410: neutro azul-claro e PE verde-amarelo (ou verde); as fases com outras cores (o padrão do AltoQi é branco, preto e vermelho)
+  const CORES_FASE = ['Preto', 'Vermelho', 'Marrom', 'Branco', 'Cinza'];
 
   function QC() { return App.QuadroCalc; }
   function QD() { return App.QuadroDesenho; }
@@ -151,7 +153,11 @@ window.App = window.App || {};
       { k: 'dvTotal', label: 'Queda máx. total (desde a entrada)', type: 'number', suffix: '%' },
       { k: 'iccCircuitos', label: 'Icc dos disjuntores dos circuitos', type: 'number', suffix: 'kA' },
       { k: 'disjuntorMin', label: 'Menor disjuntor adotado', type: 'select', options: [{ v: 6, t: '6 A' }, { v: 10, t: '10 A' }, { v: 16, t: '16 A' }] },
-      { k: 'condutoMin', label: 'Menor eletroduto adotado', type: 'select', options: ['1/2"', '3/4"', '1"'] }
+      { k: 'condutoMin', label: 'Menor eletroduto adotado', type: 'select', options: ['1/2"', '3/4"', '1"'] },
+      { secao: 'Cores dos condutores (multifilar e notas)' },
+      { k: 'cores.R', label: 'Fase R', type: 'select', options: CORES_FASE }, { k: 'cores.S', label: 'Fase S', type: 'select', options: CORES_FASE },
+      { k: 'cores.T', label: 'Fase T', type: 'select', options: CORES_FASE }, { k: 'cores.N', label: 'Neutro', type: 'select', options: ['Azul-claro', 'Azul'] },
+      { k: 'cores.PE', label: 'Proteção (PE)', type: 'select', options: ['Verde-amarelo', 'Verde'] }
     ];
     cont.appendChild(h('div.card', h('h3', 'Dados da obra (todos os quadros)'), UI.grade(defsObra, p, function (k) {
       if (k === 'clienteId' || k === 'obra') titulo.textContent = 'Quadros — ' + rotulo(p);
@@ -265,8 +271,15 @@ window.App = window.App || {};
         h('div.quadro-circ-topo', h('h3', 'Circuitos do ' + (q.nome || 'quadro')),
           h('div.acoes',
             h('button.btn', { type: 'button', title: 'Redistribui as fases dos circuitos mono e bifásicos para equilibrar a carga', onclick: function () { QC().balancearQuadro(p, q.id); desenharCircuitos(); mudou(); UI.toast('Fases balanceadas.', 'ok'); } }, '⚖ Balancear fases'),
+            h('button.btn', {
+              type: 'button', title: 'Inclui os circuitos reserva exigidos pela NBR 5410 (tabela 59)', onclick: function () {
+                const n = QC().completarReservas(q);
+                if (!n) { UI.toast('As reservas já atendem a NBR 5410 (tab. 59).', 'ok'); return; }
+                desenharCircuitos(); mudou(); UI.toast(n + (n > 1 ? ' reservas incluídas' : ' reserva incluída') + ' (NBR 5410, tab. 59).', 'ok');
+              }
+            }, '＋ Completar reservas'),
             h('button.btn.primario', { type: 'button', onclick: function () { q.circuitos.push(novoCircuito()); desenharCircuitos(); mudou(); } }, '+ Circuito'))),
-        h('p.ajuda-sec', 'Cargas no formato "quantidade x potência" (ex.: 12x36 + 2x18) ou a potência em W. Comprimento até o ponto mais distante; agrupamento = nº de circuitos no mesmo eletroduto (FCA). Seção e disjuntor mostram em azul o valor calculado; digite só para fixar outro. Os quadros alimentados (em verde) vêm do "Alimentado por" de cada quadro.'),
+        h('p.ajuda-sec', 'Cargas no formato "quantidade x potência" (ex.: 12x36 + 2x18) ou a potência em W; nas reservas, a potência prevista (entra no alimentador). Comprimento até o ponto mais distante; agrupamento = nº de circuitos no mesmo eletroduto (FCA). Seção e disjuntor mostram em azul o valor calculado; digite só para fixar outro. Os quadros alimentados (em verde) vêm do "Alimentado por" de cada quadro. Reservas: NBR 5410, tab. 59 (até 6 circuitos, 2; 7 a 12, 3; 13 a 30, 4; acima de 30, 0,15 N).'),
         tabelaBox, resumoBox, avisosBox));
 
       // prévia
@@ -337,7 +350,7 @@ window.App = window.App || {};
           }, 'tipo')),
           h('td', sel2(QC().ESQUEMAS.filter(function (e) { return e.nf <= QC().fasesDisponiveis(q).length; }).map(function (e) { return { v: e.id, t: e.id }; }), 'esquema', 'Esquema', function () { c.fases = ''; c.fases = QC().fasesCircuito(c, q); desenharCircuitos(); }, 'esq')),
           h('td', sel2(opcoesFases(c, q), 'fases', 'Fases', null, 'fs')),
-          h('td', inp('cargas', 'Cargas do circuito ' + (i + 1), 'cargas', c.tipo === 'reserva' ? '—' : '12x36 + 2x18')),
+          h('td', inp('cargas', c.tipo === 'reserva' ? 'Potência prevista da reserva (W), considerada no alimentador' : 'Cargas do circuito ' + (i + 1), 'cargas', c.tipo === 'reserva' ? 'prevista (W)' : '12x36 + 2x18')),
           h('td', inp('fp', 'Fator de potência', 'curto')),
           h('td', inp('comprimento', 'Comprimento (m)', 'curto')),
           h('td', inp('agrupamento', 'Circuitos no mesmo eletroduto', 'curto')),
@@ -387,7 +400,9 @@ window.App = window.App || {};
         h('span', h('strong', 'Alimentador: '), d.alim.texto + ' · ' + d.alim.isolacaoTxt + ' · ø' + d.alim.conduto + ' · ΔV ' + U.fmt(d.alim.dv, 2) + '%' +
           (d.origem ? ' (do ' + d.origem.nome + '; ΔV acima: ' + U.fmt(d.dvAcima, 2) + '%)' : '')),
         h('span', h('strong', 'Disjuntor geral: '), QC().textoDisj(d.dg, d.dg.polos, d.dg.icc, true)),
-        h('span', h('strong', 'Quadro: '), d.caixa + ' módulos DIN (' + d.modulos + ' ocupados)')));
+        h('span', h('strong', 'Quadro: '), d.caixa + ' módulos DIN (' + d.modulos + ' ocupados)'),
+        h('span' + (d.reservas.previstas < d.reservas.exigidas ? '.aviso-txt' : ''), h('strong', 'Reservas (NBR 5410, tab. 59): '),
+          d.reservas.previstas + ' de ' + d.reservas.exigidas + ' exigidas para ' + d.reservas.efetivos + ' circuitos' + (d.reservas.potencia > 0 ? ' · ' + U.fmt(d.reservas.potencia, 0) + ' W previstos no alimentador' : ''))));
       avisosBox.innerHTML = '';
       const av = d.avisos.filter(function (a) { return a.nivel !== 'info'; });
       if (av.length) avisosBox.appendChild(h('ul.quadro-avisos-lista', av.map(function (a) { return h('li.' + a.nivel, (a.nivel === 'erro' ? '⛔ ' : '⚠ ') + a.txt); })));

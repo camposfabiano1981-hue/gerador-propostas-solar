@@ -1026,7 +1026,7 @@ td.num.saida { color: var(--vermelho); }
 .quadro-circ select.tipo { min-width: 98px; }
 .quadro-circ select.esq { min-width: 86px; }
 .quadro-circ select.fs { min-width: 60px; }
-.quadro-circ select.curva { min-width: 70px; }
+.quadro-circ select.curva { min-width: 86px; }
 .quadro-circ th, .quadro-circ td { padding: 4px 5px; white-space: nowrap; }
 .quadro-circ input, .quadro-circ select { width: 100%; min-width: 0; padding: 4px 6px; font-size: 13px; }
 .quadro-circ input.desc { min-width: 132px; }

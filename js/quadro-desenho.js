@@ -145,7 +145,7 @@ window.App = window.App || {};
     const h = 1.8, rh = 5.4, x0 = 0, y0 = 0;
     const f0 = function (v) { return v ? br(v) : '-'; };
     const lin = L.map(function (c) {
-      const r = [String(c.n), c.desc, c.reserva ? '-' : c.esquema, c.metodo, String(c.v)];
+      const r = [String(c.n), c.reserva && c.prev ? c.desc + ' (prevista ' + br(c.prev) + ' W)' : c.desc, c.reserva ? '-' : c.esquema, c.metodo, String(c.v)];
       wIlum.forEach(function (w) { r.push(c.ilum[w] ? String(c.ilum[w]) : ''); });
       wTom.forEach(function (w) { r.push(c.tom[w] ? String(c.tom[w]) : ''); });
       r.push(f0(c.tue), f0(c.va), f0(c.p), c.fases);
@@ -220,7 +220,9 @@ window.App = window.App || {};
       ['Alimentador', d.alim.texto + ' - ' + d.alim.isolacaoTxt + ' - ø' + d.alim.conduto],
       ['Queda de tensão no alimentador', dec(d.alim.dv, 2) + ' % (' + br(d.alim.L, 1) + ' m)'],
       ['Tensão / esquema de aterramento', tensao + ' - ' + (q.aterramento || 'TN-S')],
-      ['Alimentado por', d.origem ? d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Padrão de entrada (medição)']
+      ['Alimentado por', d.origem ? d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Padrão de entrada (medição)'],
+      ['Circuitos reserva (NBR 5410, tab. 59)', d.reservas.previstas + ' de ' + d.reservas.exigidas + ' exigidas (' + d.reservas.efetivos + ' circuitos)' +
+        (d.reservas.potencia > 0 ? ' - ' + br(d.reservas.potencia) + ' W no alimentador' : '')]
     ];
     g.tabela(0, 0, [66, 74], linhas, 5.4, 1.9, ['L', 'L']);
     return g;
@@ -273,12 +275,16 @@ window.App = window.App || {};
 
   /* ------------------------------------------------------------ diagrama unifilar (padrão AltoQi) */
 
-  /** Ao lado do disjuntor: Icc e a curva (minidisjuntor) ou os ajustes Ir e Im (caixa moldada). */
-  function rotDisj(g, x, xc, y, dj, icc) {
+  /**
+   * Rótulos do disjuntor no padrão AltoQi: a capacidade de interrupção antes do símbolo ("3 kA") e, depois, a curva
+   * ("Curva C") no minidisjuntor ou o disparador e os ajustes Ir/Im na caixa moldada. x0: início do símbolo; x: depois do símbolo.
+   */
+  function rotDisj(g, x, xc, y, dj, icc, x0) {
+    g.txt(x0 - 0.6, y + 1.0, icc + ' kA', 1.5, 'BR');
     if (dj && dj.tipo === 'cm') {
-      g.txt(x, y + 1.2, icc + ' kA - ' + dj.disparador, 1.5, 'BL');
+      g.txt(x, y + 1.2, dj.disparador, 1.5, 'BL');
       g.txt(xc, y - 1.2, 'Ir ' + br(dj.ir) + ' A / Im ' + br(dj.im) + ' A', 1.4, 'TC');
-    } else g.txt(x, y + 1.2, icc + ' kA' + (dj && dj.curva ? ' - ' + dj.curva : ''), 1.5, 'BL');
+    } else if (dj && dj.curva) g.txt(x, y + 1.2, 'Curva ' + dj.curva, 1.5, 'BL');
   }
 
   function unifilar(q, d) {
@@ -290,7 +296,7 @@ window.App = window.App || {};
     g.txt(34, 428, d.origem ? 'Alimentado pelo ' + d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Alimentador', 2.0, 'BL');
     g.txt(34, 424.5, A.texto, 1.8, 'BL'); g.txt(34, 421, A.isolacaoTxt + ' - ø' + A.conduto, 1.8, 'BL');
     g.ln(34, yA, 60, yA); simbDisj(g, 60, yA, d.dg.polos);
-    g.txt(64, yA + 3.2, d.dg.corrente + ' A', 1.8, 'BC'); rotDisj(g, 69, 64, yA, d.dg, d.dg.icc);
+    g.txt(64, yA + 3.2, d.dg.corrente + ' A', 1.8, 'BC'); rotDisj(g, 69, 64, yA, d.dg, d.dg.icc, 60);
     g.ln(68, yA, 100, yA);
     if (d.dps.ativo) {
       g.ln(80, yA, 80, 400); g.ret(78, 394, 82, 400, 0.25); g.pl([[80, 399], [79, 397.5], [81, 396.5], [80, 395]], 0.2);
@@ -304,7 +310,7 @@ window.App = window.App || {};
     L.forEach(function (c, i) {
       const y = 433 - i * passo;
       g.disco(100, y, 0.5); g.ln(100, y, 112, y); simbDisj(g, 112, y, c.polos);
-      g.txt(116, y + 3.2, c.dj + ' A', 1.8, 'BC'); rotDisj(g, 120.5, 116, y, c.disj, c.icc);
+      g.txt(116, y + 3.2, c.dj + ' A', 1.8, 'BC'); rotDisj(g, 120.5, 116, y, c.disj, c.icc, 112);
       let x = 120;
       if (c.dr) {
         g.ln(x, y, 131, y); g.cor(VERM).ret(131, y - 2, 138, y + 2, 0.25).txt(134.5, y, 'DR', 1.5, 'MC').cor(PRETO);
@@ -386,7 +392,10 @@ window.App = window.App || {};
     g.txt(470, yTab + 2, 'Potência demandada (VA)', 2.0, 'BL');
     const dem = {}; fs.forEach(function (f) { dem[f] = d.va[f] * d.fd; });
     g.tabela(470, yTab, [14, 26], fs.map(function (f) { return [f, br(dem[f])]; }).concat([['Total', br(d.demVA)]]), 4.2, 1.8, ['L', 'R']);
-    const YBOT = Math.min(yT1 - 6, fim['1'] + 6);
+    // abaixo do último circuito: o nome da cor do fio ao longo de cada barramento (como no AltoQi)
+    const yLivre = Math.min(fim['-1'], fim['1']) + 18 - 4;
+    const YBOT = Math.min(yT1 - 6, yLivre - 30);
+    const cores = Object.assign({ R: 'Preto', S: 'Vermelho', T: 'Marrom', N: 'Azul-claro', PE: 'Verde-amarelo' }, q.cores || {});
     // barramentos
     g.cor(ROXO);
     Object.keys(XB).forEach(function (f) {
@@ -395,7 +404,11 @@ window.App = window.App || {};
       g.ret(x - 0.8, YBOT - 6, x + 0.8, YBOT, 0.2);
     });
     g.cor(PRETO);
-    Object.keys(XB).forEach(function (f) { g.txt(XB[f], YBOT - 7.5, f, 1.9, 'TC'); });
+    Object.keys(XB).forEach(function (f) {
+      const c = corDoFio(cores[f]);
+      g.cor(c).txt(XB[f] - 1.0, (yLivre + YBOT) / 2 + 1, cores[f] || '', 1.7, 'BC', 90);
+      g.txt(XB[f], YBOT - 7.5, f, 2.2, 'TC').cor(PRETO);
+    });
     // retorno de terra (PE) dos circuitos até a barra PE, aterrada na origem
     const YT = YBOT - 22, Y0 = YT - 9;
     const xT = xPE + 10;
@@ -403,11 +416,23 @@ window.App = window.App || {};
     if (yms['1'].length) g.ln(825, YT, 825, Math.max.apply(null, yms['1']));
     g.ln(411, YT, 825, YT);
     g.ln(xPE + 0.8, YBOT - 3, xT, YBOT - 3); g.ln(xT, YBOT - 3, xT, YT); g.disco(xT, YT, 0.45);
-    g.txt(xT + 1.5, YT + 1.0, 'Verde', 1.7, 'BL'); g.ln(xT, YT, xT, Y0 - 2); terra(g, xT, Y0 - 2, 1);
+    g.txt(xT + 1.5, YT + 1.0, cores.PE || 'Verde', 1.7, 'BL'); g.ln(xT, YT, xT, Y0 - 2); terra(g, xT, Y0 - 2, 1);
     g.txt(414, Y0 + 2.5, 'Obs.: quadro ' + (q.montagem === 'embutir' ? 'de embutir' : 'de sobrepor') + ', ' + d.caixa + ' módulos DIN (' + d.modulos +
       ' ocupados); N e PE em barramentos isolados.', 1.8, 'BL');
     g.tracejado([[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1], [X0, Y0]], 0.3, 2.5, 1.2);
     return g;
+  }
+
+  /** Cor de desenho para o nome da cor do fio (o branco sai em cinza para aparecer na folha). */
+  function corDoFio(nome) {
+    const n = String(nome || '').toLowerCase();
+    if (/verde/.test(n)) return VERDE;
+    if (/azul/.test(n)) return CIANO;
+    if (/vermelh/.test(n)) return VERM;
+    if (/marrom/.test(n)) return '140,80,30';
+    if (/branc|cinz/.test(n)) return '120,120,120';
+    if (/amarel/.test(n)) return '200,160,0';
+    return PRETO;
   }
 
   function disjH(g, x0, y) {
@@ -438,7 +463,7 @@ window.App = window.App || {};
       } else g.ln(xbus, y, xin, y);
     });
     if (c.nf > 1) g.cor(VERM).tracejado([[xb + 3, ys[0] + 1.53], [xb + 3, ys[c.nf - 1] + 1.53]], 0.15, 0.8, 0.5).cor(PRETO);
-    g.txt(xb + 3, ys[0] + 2.7, c.dj + ' A', 1.8, 'BC');
+    g.txt(xb + 3, ys[0] + 2.7, c.dj + ' A' + (c.disj ? (c.disj.tipo === 'cm' ? ' - ' + c.disj.disparador : c.disj.curva ? ' - ' + c.disj.curva : '') : ''), 1.8, 'BC');
     if (!c.reserva) {
       if (esq) g.txt(xb - 1.2, ys[0] + 0.6, c.sec, 1.7, 'BR'); else g.txt(xb + 7.2, ys[0] + 0.6, c.sec, 1.7, 'BL');
       if (c.dr) drMF(g, xdr, ys[0] + 1.8, ys[ys.length - 1] - 1.8, c.idr);
@@ -478,11 +503,13 @@ window.App = window.App || {};
       '3. DR (IDR 30 mA) nos circuitos indicados (tomadas, áreas molhadas e chuveiros); fase(s) e neutro do circuito passam pelo DR.',
       d.dps.ativo ? '4. DPS classe ' + d.dps.classe + ', ' + d.dps.uc + ' V, ' + d.dps.imax + ' kA, ligados após o disjuntor geral, de cada fase e do neutro para a barra PE.' : '4. Sem DPS no quadro (proteção contra surtos em outro ponto da instalação).',
       '5. Esquema ' + (q.aterramento || 'TN-S') + ': N e PE em barras isoladas; o PE de cada circuito parte da barra PE do quadro.',
-      '6. Cores: fases preto, vermelho e marrom; neutro azul-claro; PE verde-amarelo (ou verde).',
+      '6. Cores dos condutores: ' + ['R', 'S', 'T'].slice(0, d.fases.length).map(function (f) { return f + ' ' + String(((q.cores || {})[f]) || ({ R: 'preto', S: 'vermelho', T: 'marrom' })[f]).toLowerCase(); }).join(', ') +
+        '; neutro ' + String((q.cores || {}).N || 'azul-claro').toLowerCase() + '; PE ' + String((q.cores || {}).PE || 'verde-amarelo').toLowerCase() + ' (NBR 5410: neutro azul-claro; PE verde-amarelo ou verde).',
       '7. Eletrodutos com taxa de ocupação máxima de 40 %; diâmetros dos cabos aproximados (conferir no catálogo do fabricante).',
       '8. Disjuntores: até 125 A, minidisjuntores (NBR NM 60898 / IEC 60898-1) com curva B (disparo instantâneo 3-5 In), C (5-10 In) ou D (10-20 In); acima de 125 A, disjuntores em caixa moldada (NBR IEC 60947-2), especificados pela corrente térmica Ir e pela magnética Im: TMF (fixos), TMD (térmico ajustável 0,7-1 In, magnético fixo 10 In), TMA (térmico e magnético ajustáveis, Im 5-10 In) ou eletrônico (Ir 0,4-1 In, Isd 1,5-10 Ir). Coordenação: Ip <= Ir <= Iz (Ir = In no minidisjuntor).',
       d.tn ? '9. Seccionamento automático (esquema ' + (q.aterramento || 'TN-S') + '): a corrente de falta fase-PE mínima no fim de cada circuito (método convencional, Ik = 0,8 U0 S / (ρ (1 + m) L), coluna "Ik mín") alcança o disparo magnético do disjuntor (curva: limite superior; caixa moldada: Im + 20%); onde não alcança, a proteção é feita pelo DR.'
-        : '9. Esquema TT: seccionamento automático pelos dispositivos DR.'];
+        : '9. Esquema TT: seccionamento automático pelos dispositivos DR.',
+      '10. Circuitos reserva pela NBR 5410 (tab. 59): até 6 circuitos efetivos, 2 reservas; 7 a 12, 3; 13 a 30, 4; acima de 30, 0,15 N. A potência prevista das reservas entra no cálculo do alimentador.'];
     let y = 0;
     t.forEach(function (s, k) {
       const partes = quebrar(s, 2.2, 368);

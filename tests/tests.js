@@ -3346,6 +3346,20 @@
     const fk = QD.montar(qg, {});
     ok('quadros: quadro de cargas com curva/disparo e Ik mín; unifilar com Ir e Im da caixa moldada', fk.itens.some(function (o) { return o.t === 'x' && o.s === 'Ik mín'; }) &&
       fk.itens.some(function (o) { return o.t === 'x' && /^Ir \d/.test(o.s) && o.k === 'QD-UNIFILAR'; }) && fk.itens.some(function (o) { return o.t === 'x' && o.s === 'Curva'; }));
+    // circuitos reserva (NBR 5410, tab. 59)
+    ok('quadros: reservas pela tabela 59 da NBR 5410 (até 6: 2; 7-12: 3; 13-30: 4; acima de 30: 0,15 N)', [0, 6, 7, 12, 13, 30, 31, 40, 60].map(QC.reservasExigidas).join() === '2,2,3,3,4,4,5,6,9');
+    ok('quadros: restaurante (13 circuitos, 2 reservas) aponta a falta de reservas', d.reservas.efetivos === 13 && d.reservas.previstas === 2 && d.reservas.exigidas === 4 &&
+      d.avisos.some(function (a) { return /exigem 4 reservas/.test(a.txt); }));
+    const qr = quadroRef();
+    const inc = QC.completarReservas(qr), dr2 = QC.dimensionar(qr);
+    ok('quadros: "Completar reservas" inclui as que faltam e o aviso some', inc === 2 && dr2.reservas.previstas === 4 && !dr2.avisos.some(function (a) { return /Reservas:/.test(a.txt); }) && QC.completarReservas(qr) === 0);
+    const qp = quadroRef(); qp.circuitos[13].cargas = '3000';
+    const dp = QC.dimensionar(qp);
+    ok('quadros: potência prevista das reservas entra no alimentador (não na instalada)', dp.inst === d.inst && dp.iProj > d.iProj && dp.reservas.potencia === 3000 &&
+      Math.abs(dp.iProj - Math.max(dp.va.R + 3000 / qp.circuitos[13].fases.length * (qp.circuitos[13].fases.indexOf('R') >= 0 ? 1 : 0), dp.va.S, dp.va.T) * 0.7 / 127) < 0.01 &&
+      dp.linhas[13].fases === 'R' && dp.linhas[13].p === 0, [dp.iProj, d.iProj]);
+    const mfCores = QD.montar(quadroRef(), {}).itens.filter(function (o) { return o.k === 'QD-MULTIFILAR' && o.t === 'x' && o.r === 90; }).map(function (o) { return o.s; });
+    ok('quadros: multifilar com a cor do fio ao longo de cada barramento (como no AltoQi)', ['Preto', 'Vermelho', 'Marrom', 'Azul-claro', 'Verde-amarelo'].every(function (c) { return mfCores.indexOf(c) >= 0; }), mfCores);
     ok('quadros: coleção na sincronização e no backup', App.Store.COLECOES.indexOf('quadros') >= 0);
   })();
 
