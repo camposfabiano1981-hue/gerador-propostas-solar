@@ -149,13 +149,19 @@ window.App = window.App || {};
       if (m.motor) {
         defs.push({ k: 'cv', label: p.modelo === 'bomba' ? 'Motobomba' : /camara|pumpdown|condensadora/.test(p.modelo) ? 'Compressor' : 'Motor', type: 'select', options: CC().CV.map(function (c) { return { v: c, t: U.fmt(c, 2) + ' cv (' + U.fmt(c * 0.7355, 2) + ' kW)' }; }) });
         defs.push({ k: 'inPlaca', label: 'Corrente de placa (opcional)', type: 'number', suffix: 'A', help: 'Vazio = calculada pela potência (valores típicos de motor 4 polos).' });
-        defs.push({ k: 'protecao', label: 'Proteção do motor', type: 'select', options: CC().PROTECOES.map(function (x) { return { v: x.id, t: x.t }; }) });
+        const eqp = /^(soft|inversor)$/.test(p.modelo);
+        defs.push({ k: 'protecao', label: eqp ? 'Proteção da entrada' : 'Proteção do motor', type: 'select',
+          options: eqp ? [{ v: 'dm+rt', t: 'Disjuntor-motor (curto; a sobrecarga fica no equipamento)' }, { v: 'aR', t: 'Disjuntor-motor + fusíveis ultrarrápidos aR (coordenação tipo 2)' }, { v: 'fus+rt', t: 'Fusíveis gL/gG (coordenação tipo 1)' }]
+            : CC().PROTECOES.filter(function (x) { return !x.eqp; }).map(function (x) { return { v: x.id, t: x.t }; }),
+          help: eqp ? 'Os fusíveis aR protegem os semicondutores contra curto; o modelo sai das tabelas WEG (SSW900, CFW500).' : '' });
       }
       defs.push({ k: 'tensao', label: 'Tensão da força (3~)', type: 'select', options: [{ v: '220', t: '220 V (220/127)' }, { v: '380', t: '380 V (380/220)' }, { v: '440', t: '440 V (440/254)' }] });
       defs.push({ k: 'comando', label: 'Tensão de comando', type: 'select', options: [{ v: 'FN', t: 'Fase-neutro (' + CC().TENSOES[p.tensao].fn + ' V)' }, { v: 'FF', t: 'Entre fases (' + CC().TENSOES[p.tensao].ff + ' V)' }] });
       defs.push({ k: 'sinalizacao', label: 'Cores dos sinaleiros', type: 'select', options: [{ v: 'iec', t: 'IEC 60204-1 (verde = em operação)' }, { v: 'br', t: 'Prática antiga (vermelho = ligado)' }] });
       if (/^(direta|reversao|estrela|soft)$/.test(p.modelo)) defs.push({ k: 'emergencia', label: 'Botão de emergência (cogumelo com trava)', type: 'checkbox' });
-      if (/^(soft|inversor)$/.test(p.modelo)) defs.push({ k: 'fios', label: 'Ligação do comando (' + (p.modelo === 'soft' ? 'WEG SSW900' : 'WEG CFW500') + ')', type: 'select',
+      if (p.modelo === 'inversor') defs.push({ k: 'marcaInv', label: 'Inversor (fabricante e linha)', type: 'select', options: [{ v: 'weg', t: 'WEG CFW500' }, { v: 'schneider', t: 'Schneider Altivar Machine ATV320' }],
+        help: 'Muda a régua de controle, os bornes, a tabela de parâmetros e a proteção recomendada.' });
+      if (/^(soft|inversor)$/.test(p.modelo)) defs.push({ k: 'fios', label: 'Ligação do comando (' + (p.modelo === 'soft' ? 'WEG SSW900' : p.marcaInv === 'schneider' ? 'Schneider ATV320' : 'WEG CFW500') + ')', type: 'select',
         options: [{ v: '2', t: '2 fios · comutador gira / para' }, { v: '3', t: '3 fios · botões liga (NA) e desliga (NF)' }],
         help: 'Muda a ligação das entradas digitais e a coluna destacada da tabela de parâmetros na folha 1.' });
       if (p.modelo === 'reversao') defs.push({ k: 'interBotoes', label: 'Intertravamento também pelas botoeiras', type: 'checkbox' });
@@ -173,12 +179,17 @@ window.App = window.App || {};
         if (cs.c11 === 2) defs.push({ k: 'kickStart', label: 'Pulso na partida (kick start, C7.2)', type: 'checkbox' });
       }
       if (p.modelo === 'inversor') {
-        defs.push({ k: 'curvaVf', label: 'Controle escalar V/f (P0202 = 0)', type: 'select', cls: 'span2', options: Object.keys(CC().CURVAS_VF).map(function (k) { return { v: k, t: CC().CURVAS_VF[k].t }; }),
-          help: 'Curva V/f desenhada na folha 1 e os parâmetros P0136 a P0145 da tabela.' });
-        defs.push({ k: 'rampa', label: 'Aceleração (P0100)', type: 'number', suffix: 's' });
-        defs.push({ k: 'desacel', label: 'Desaceleração (P0101)', type: 'number', suffix: 's' });
-        defs.push({ k: 'fmin', label: 'Frequência mínima (P0133)', type: 'number', suffix: 'Hz' });
-        defs.push({ k: 'fmax', label: 'Frequência máxima (P0134)', type: 'number', suffix: 'Hz' });
+        const sch = p.marcaInv === 'schneider';
+        defs.push({ k: 'curvaVf', label: 'Modo de controle do motor', type: 'select', cls: 'span2',
+          options: Object.keys(CC().CURVAS_VF).map(function (k) { return { v: k, t: 'Escalar V/f ' + CC().CURVAS_VF[k].t.charAt(0).toLowerCase() + CC().CURVAS_VF[k].t.slice(1) }; })
+            .concat([{ v: 'vetorial', t: 'Vetorial sem sensor · torque em baixa rotação (esteiras, extrusoras, misturadores)' }]),
+          help: sch ? 'ATV320: CTT = STD, UFQ ou VVC (com autoajuste TUN).' : 'CFW500: P0202 = 0 (V/f) ou 3 (sensorless, com autoajuste P0408).' });
+        defs.push({ k: 'aplicInv', label: 'Aplicação', type: 'select', options: [{ v: 'velocidade', t: 'Velocidade pelo potenciômetro' }, { v: 'pid', t: 'Controle PID com transmissor 4–20 mA' }] });
+        if (p.aplicInv === 'pid') defs.push({ k: 'pidProc', label: 'Processo do PID', type: 'select', cls: 'span2', options: Object.keys(CC().PROCESSOS_PID).map(function (k) { return { v: k, t: CC().PROCESSOS_PID[k].t }; }) });
+        defs.push({ k: 'rampa', label: 'Aceleração (' + (sch ? 'ACC' : 'P0100') + ')', type: 'number', suffix: 's' });
+        defs.push({ k: 'desacel', label: 'Desaceleração (' + (sch ? 'DEC' : 'P0101') + ')', type: 'number', suffix: 's' });
+        defs.push({ k: 'fmin', label: 'Frequência mínima (' + (sch ? 'LSP' : 'P0133') + ')', type: 'number', suffix: 'Hz', help: p.aplicInv === 'pid' ? 'Bombas: 20 a 30 Hz para não perder pressão nem aquecer.' : '' });
+        defs.push({ k: 'fmax', label: 'Frequência máxima (' + (sch ? 'HSP' : 'P0134') + ')', type: 'number', suffix: 'Hz' });
       }
       if (p.modelo === 'camara' || p.modelo === 'pumpdown') defs.push({ k: 'camara', label: 'Câmara', type: 'select', options: [{ v: 'resfriados', t: 'Resfriados (0 °C)' }, { v: 'congelados', t: 'Congelados (−18 °C)' }] });
       if (p.modelo === 'camara') {
@@ -195,7 +206,8 @@ window.App = window.App || {};
       boxParam.appendChild(h('h3', 'Parâmetros'));
       boxParam.appendChild(UI.grade(defs, p, function (k) {
         if (k === 'cargaSoft') Object.assign(p, CC().cargaSoft(p).sug);
-        if (/^(tensao|degelo|modelo|cargaSoft)$/.test(k)) { desenharParametros(); }
+        if (k === 'aplicInv' && p.aplicInv === 'pid') Object.assign(p, { fmin: 20, rampa: 3, desacel: 3 });
+        if (/^(tensao|degelo|modelo|cargaSoft|marcaInv|aplicInv)$/.test(k)) { desenharParametros(); }
         mudou(true);
       }, 4));
       boxParam.appendChild(resumoBox);
@@ -208,11 +220,13 @@ window.App = window.App || {};
       resumoBox.innerHTML = '';
       (m.motor ? [
         h('span', h('strong', 'In: '), U.fmt(d.In, 1) + ' A'),
-        h('span', h('strong', 'Contator: '), (p.modelo === 'estrela' ? 'K1/K2 ' + d.kTri + ' A · K3 ' + d.kEst + ' A' : d.kLinha + ' A') + ' AC-3'),
+        p.modelo !== 'inversor' ? h('span', h('strong', 'Contator: '), (p.modelo === 'estrela' ? 'K1/K2 ' + d.kTri + ' A · K3 ' + d.kEst + ' A' : d.kLinha + ' A') + ' AC-3') : null,
         p.protecao !== 'dm' && !/^(soft|inversor)$/.test(p.modelo) ? h('span', h('strong', 'Relé térmico: '), U.fmt(d.rt[0], 2) + '–' + U.fmt(d.rt[1], 2) + ' A (ajuste ' + U.fmt(d.rtAjuste, 1) + ' A)') : null,
-        p.protecao !== 'fus+rt' ? h('span', h('strong', 'Disjuntor-motor: '), U.fmt(d.dm[0], 2) + '–' + U.fmt(d.dm[1], 2) + ' A') : h('span', h('strong', 'Fusíveis: '), d.fus + ' A gL/gG'),
+        p.modelo === 'inversor' ? h('span', h('strong', 'Proteção: '), d.invSel.dj + (d.invSel.fusAR ? ' ou aR ' + d.invSel.fusAR : ' ou classe J ' + U.fmt(d.invSel.classeJ, 1) + ' A'))
+          : p.protecao !== 'fus+rt' ? h('span', h('strong', 'Disjuntor-motor: '), U.fmt(d.dm[0], 2) + '–' + U.fmt(d.dm[1], 2) + ' A') : h('span', h('strong', 'Fusíveis: '), d.fus + ' A gL/gG'),
+        p.modelo === 'soft' && p.protecao === 'aR' && d.softAR ? h('span', h('strong', 'Fusíveis aR: '), d.softAR[0]) : null,
         p.modelo === 'soft' ? h('span', h('strong', 'Soft-starter: '), 'SSW900 ' + d.soft + ' A (In × ' + U.fmt(d.fmSoft, 1) + ') · ' + (p.fios === '3' ? '3' : '2') + ' fios') : null,
-        p.modelo === 'inversor' ? h('span', h('strong', 'Inversor: '), 'CFW500 ' + d.inv + ' A · V/f ' + (p.curvaVf === 'quadratica' ? 'quadrático' : 'linear') + ' · ' + (p.fios === '3' ? '3' : '2') + ' fios') : null,
+        p.modelo === 'inversor' ? h('span', h('strong', 'Inversor: '), d.invSel.rot + ' · ' + (p.curvaVf === 'vetorial' ? 'vetorial' : 'V/f ' + (p.curvaVf === 'quadratica' ? 'quadrático' : 'linear')) + (p.aplicInv === 'pid' ? ' · PID' : '') + ' · ' + (p.fios === '3' ? '3' : '2') + ' fios') : null,
         h('span', h('strong', 'Cabo: '), U.fmt(d.cabo, 1) + ' mm²'),
         h('span', h('strong', 'Comando: '), d.Vc + ' V~ · fusível ' + d.cmd.fus + ' A')
       ] : [h('span', h('strong', 'Contator: '), d.kLuz + ' A AC-3'), h('span', h('strong', 'Circuitos: '), '3 × ' + U.fmt(d.potLuz, 1) + ' kW · ' + d.qLuz + ' A')])

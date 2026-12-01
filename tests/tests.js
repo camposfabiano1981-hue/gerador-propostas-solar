@@ -3646,6 +3646,64 @@
       tSb2.some(function (s) { return /^Chave-boia de nível/.test(s); }) && !tSb2.some(function (s) { return /Controlador digital de refrigeração/.test(s); }) &&
       tSb2.some(function (s) { return /^Soft-starter WEG SSW900 10 A \(≥ In × Fm/.test(s); }) && !tSb2.some(function (s) { return /^\d+\. Relé térmico na faixa/.test(s); }),
       tSb2.filter(function (s) { return /SSW900|Relé térmico|Controlador/.test(s); }));
+    // fusíveis ultrarrápidos aR, Schneider Altivar ATV320, PID e controle vetorial
+    const dW = CC.dimensionar(Object.assign(CC.novo(), { modelo: 'inversor', cv: 10, tensao: '380' })), dW2 = CC.dimensionar(Object.assign(CC.novo(), { modelo: 'inversor', cv: 3, tensao: '220' }));
+    ok('comandos: CFW500 pelos modelos do guia de instalação — 10 cv 380 V → CFW500C16P0T4 (16 A) com aR FNH00-35K-A (I²t 1000 A²s) ou MPW40-3-U025; 220 V usa a linha T2/B2',
+      dW.invSel.modelo === 'CFW500C16P0T4' && dW.invSel.fusAR === 'FNH00-35K-A' && dW.invSel.i2t === 1000 && dW.invSel.dj === 'MPW40-3-U025' && /T2$|B2$/.test(dW2.invSel.modelo) && dW2.invSel.In >= dW2.In,
+      [dW.invSel, dW2.invSel.modelo]);
+    ok('comandos: SSW900 com fusível aR da tabela 3.9 do manual (30 A → FNH00-100K-A, I²t do SCR 4000 A²s; 105 A → FNH1-315K-A)',
+      CC.SSW900_AR[30][0] === 'FNH00-100K-A' && CC.SSW900_AR[30][1] === 4000 && CC.SSW900_AR[105][0] === 'FNH1-315K-A');
+    const iAR = modelo('inversor', { protecao: 'aR', cv: 10 }), sAR = modelo('soft', { protecao: 'aR', cv: 20 });
+    const fusAR = el(iAR.f, function (e) { return e.t === 'fus3'; })[0];
+    ok('comandos: proteção com fusíveis aR — disjuntor-motor (curto) + F1-F3 ultrarrápidos na força; materiais com o código WEG, o I²t e a base NH (coordenação tipo 2)',
+      fusAR && fusAR.ar && el(iAR.f, function (e) { return e.t === 'dm3'; }).length === 1 && iAR.f.materiais.some(function (m) { return /FNH00-35K-A/.test(m.desc) && /I²t do retificador 1000/.test(m.desc); }) &&
+      sAR.f.materiais.some(function (m) { return /aR WEG FNH00-100K-A/.test(m.desc) && /tabela 3\.9/.test(m.desc); }) && iAR.f.materiais.some(function (m) { return /MPW40-3-U025/.test(m.desc); }));
+    const dS = CC.dimensionar(Object.assign(CC.novo(), { modelo: 'inversor', marcaInv: 'schneider', cv: 7.5, tensao: '380' })), dS2 = CC.dimensionar(Object.assign(CC.novo(), { modelo: 'inversor', marcaInv: 'schneider', cv: 5, tensao: '220' }));
+    ok('comandos: Schneider ATV320 pela potência do motor (anexo SCCR) — 7,5 cv (5,5 kW) 380 V → ATV320U55N4B com GV3P18 ou classe J 40 A; 220 V → linha M3C',
+      dS.invSel.modelo === 'ATV320U55N4B' && dS.invSel.dj === 'GV3P18' && dS.invSel.classeJ === 40 && /M3C$/.test(dS2.invSel.modelo), [dS.invSel, dS2.invSel.modelo]);
+    const at2 = modelo('inversor', { marcaInv: 'schneider', fios: '2', curvaVf: 'vetorial' }), at3 = modelo('inversor', { marcaInv: 'schneider', fios: '3', rampa: 1, desacel: 1 });
+    const regA = at2.f.els.find(function (e) { return e.t === 'conector'; });
+    ok('comandos: régua do ATV320 — LI1 a LI4, +24, COM, AI1, 10V, AI3; LIs em lógica source (o contato liga o +24 à LI); tabela com CTT = VVC, TCC 2C/3C, RRS, RSF e R2 = RUN',
+      regA.bornes.map(function (b) { return b.n; }).join(' ') === 'LI1 LI2 LI3 LI4 +24 COM AI1 10V AI3' && el(at2.f, function (e) { return e.t === 'contato' && e.dev === 'S1'; })[0].a === 'P24' && regA.bornes[0].int === 'M24' &&
+      /^VVC/.test(linhaP(at2, 'CTT')[3]) && linhaP(at2, 'TCC')[3] === '2C' && linhaP(at3, 'TCC')[4] === '3C' && linhaP(at3, 'RRS')[4] === 'LI3' && linhaP(at2, 'R2')[3] === 'RUN' && linhaP(at2, 'BFR')[3] === '60 Hz NEMA');
+    pulsoR(at3, 'S1'); for (let i = 0; i < 20; i++) at3.passo(0.2);
+    const fAv = at3.S.dev.U1.fs; pulsoR(at3, 'S2'); for (let i = 0; i < 30; i++) at3.passo(0.2);
+    const fRe = at3.S.dev.U1.fs; pulsoR(at3, 'S0'); for (let i = 0; i < 20; i++) at3.passo(0.2);
+    ok('comandos: ATV320 a 3 fios — S0 (NF) na LI1 mantém o comando, o pulso de S1 na LI2 parte avante, o de S2 na LI3 reverte passando por zero e abrir S0 para',
+      fAv > 40 && fRe < -40 && at3.S.dev.U1.freq === 0 && !at3.S.dev.U1.run, [fAv, fRe]);
+    at3.S.falhas.U1 = true; R = at3.passo(0.1);
+    const h3Falha = !!R.energ.H3; at3.S.falhas.U1 = false; at3.S.liga.Q1 = false; R = at3.passo(0.1);
+    ok('comandos: ATV320 — o relé R1 (FLT) fica energizado sem falha: o NF R1B–R1C acende H3 na falha e com o inversor desligado', h3Falha && !!R.energ.H3 &&
+      el(at3.f, function (e) { return e.dev === 'U1.R1' && e.k === 'NF'; }).length === 1);
+    const pw = modelo('inversor', { aplicInv: 'pid', pidProc: 'pressao', curvaVf: 'quadratica', fmin: 20, rampa: 3, desacel: 3, cv: 10 });
+    ok('comandos: CFW500 com PID — transmissor PT1 4–20 mA do +24 V (borne 9) à AI1 (borne 6); P0203 = 1, P0233 = 1 (4–20 mA), P0222 = 0 (setpoint P0525), dormir P0217 / P0218 / P0535',
+      el(pw.f, function (e) { return e.t === 'transmissor' && e.tag === 'PT' && e.a === 'P24'; }).length === 1 && /^1 \(PID via AI1\)/.test(linhaP(pw, 'P0203')[3]) && /^1 \(4–20 mA\)/.test(linhaP(pw, 'P0233')[3]) &&
+      /^0 \(IHM\)/.test(linhaP(pw, 'P0222')[3]) && linhaP(pw, 'P0525')[3] === '40 %' && linhaP(pw, 'P0217')[3] === '50 Hz' && pw.f.fisica === 'pid' && pw.f.dis.reset === 2);
+    pw.S.sel.S1 = 'on'; reag(pw);
+    for (let i = 0; i < 300; i++) pw.passo(0.1);
+    const pv40 = pw.S.vars.PV, f40 = pw.S.dev.U1.freq;
+    pw.S.vars.consumo = 0; for (let i = 0; i < 600; i++) pw.passo(0.1);
+    ok('comandos: PID de pressão (bomba booster) — mantém o setpoint de 4 bar ajustando a rotação; sem consumo entra no modo dormir (P0217 / P0218) e acorda pela banda P0535',
+      Math.abs(pv40 - 4) < 0.1 && f40 > 45 && f40 < 60 && /modo dormir/.test(pw.S.log.map(function (l) { return l.m; }).join('|')), [pv40, f40]);
+    const pt = modelo('inversor', { marcaInv: 'schneider', aplicInv: 'pid', pidProc: 'temperatura', fios: '3', curvaVf: 'quadratica', fmin: 15, rampa: 3, desacel: 3 });
+    pulsoR(pt, 'S1'); for (let i = 0; i < 600; i++) pt.passo(0.1);
+    ok('comandos: ATV320 com PID de temperatura (ventilador, ação reversa PIC = YES) — transmissor TT1 na AI3 (CRL3 = 4 mA), setpoint pelo potenciômetro na AI1, segura 35 °C',
+      Math.abs(pt.S.vars.PV - 35) < 1 && linhaP(pt, 'PIC')[3] === 'YES' && linhaP(pt, 'PIF')[3] === 'AI3' && linhaP(pt, 'CRL3')[3] === '4 mA' &&
+      el(pt.f, function (e) { return e.t === 'transmissor' && e.tag === 'TT'; }).length === 1 && el(pt.f, function (e) { return e.t === 'pot'; }).length === 1, pt.S.vars.PV);
+    const carga140 = function (ctl) { const x = modelo('inversor', { curvaVf: ctl, rampa: 2, desacel: 2 }); x.S.vars.carga = 140; x.S.vars.R1 = 50; x.S.sel.S1 = 'on'; reag(x); for (let i = 0; i < 30; i++) x.passo(0.2); return x; };
+    const vLin = carga140('linear'), vVet = carga140('vetorial');
+    const rpm = function (x) { return CC.FIS.inversor.medidas(x.S, x.f)[1].v; };
+    ok('comandos: vetorial × V/f — com 140 % de torque de carga o V/f linear fica no limite de corrente na partida e o vetorial (P0202 = 3, autoajuste P0408) acelera; a rotação real cai menos no vetorial',
+      vLin.S.dev.U1.lim && vLin.S.dev.U1.freq < 1 && Math.abs(vVet.S.dev.U1.freq - 30) < 0.1 && rpm(vVet) > 890 && /^3 \(Sensorless\)/.test(linhaP(vVet, 'P0202')[3]) && /^1 /.test(linhaP(vVet, 'P0408')[3]) &&
+      !linhaP(vVet, 'P0136').length && /limite/.test(vLin.S.log.map(function (l) { return l.m; }).join('|')), [vLin.S.dev.U1.freq, vVet.S.dev.U1.freq, rpm(vVet)]);
+    ok('comandos: gráficos do inversor — vetorial mostra o torque disponível × frequência; V/f do ATV320 marca U0 (UFR) e UNS / FRS',
+      /TORQUE DISPONÍVEL/.test(vVet.f.curva.titulo) && at3.f.curva.pontos.some(function (q) { return q[2] === 'UNS / FRS'; }) && /CTT = STD/.test(at3.f.curva.titulo));
+    const fAt = CD.montar(Object.assign(CC.novo(), { modelo: 'inversor', marcaInv: 'schneider', aplicInv: 'pid', pidProc: 'temperatura' }), { empresa: {}, cliente: {} });
+    const tAt = fAt[0].itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; }), tAt2 = fAt[1].itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    ok('comandos: folhas do ATV320 com PID — régua LI / AI3, transmissor TT1, tabela SCHNEIDER ATV320; materiais com o transmissor 4–20 mA e o disjuntor GV recomendado',
+      ['PARAMETRIZAÇÃO · SCHNEIDER ATV320', 'LI1', 'AI3', 'TT1', 'PIF', 'R/L1', 'U/T1'].every(function (s) { return tAt.indexOf(s) >= 0; }) &&
+      tAt2.some(function (s) { return /^Transmissor de temperatura/.test(s); }) && tAt2.some(function (s) { return /^Disjuntor-motor Schneider GV/.test(s); }),
+      ['PARAMETRIZAÇÃO · SCHNEIDER ATV320', 'LI1', 'AI3', 'TT1', 'PIF', 'R/L1', 'U/T1'].filter(function (s) { return tAt.indexOf(s) < 0; }));
     // refrigeração e prediais
     const cam = modelo('camara');
     let ligou = 0;

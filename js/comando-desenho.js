@@ -252,6 +252,16 @@ window.App = window.App || {};
     D.ln(x, y + 5, x, y + 1.5).pl([[x - 0.9, y + 3.1], [x, y + 1.5], [x + 0.9, y + 3.1]], null, 0, true);
     D.txt(x, y - 2.6, e.id, ROT, 'BC').cor(CINZA).txt(x, y - 5.8, e.fun || '', FUN, 'BC').cor(PRETO);
   }
+  /** Transmissor 4–20 mA a 2 fios (bolha de instrumento de campo, ISA 5.1): letras de identificação (PT, LT, TT) e número da malha. */
+  function transmissor(D, e, cx) {
+    const x = e.x, y = e.y, cy = y + 10, on = cx.S && (cx.energ('U1.AI1') || cx.energ('U1.AI3'));
+    D.ln(x, y, x, y + 4, e.a).ln(x, y + 16, x, y + 20, e.b);
+    if (on) D.add({ t: 'bobOn', x0: x - 6.6, y0: H - (cy + 6.6), x1: x + 6.6, y1: H - (cy - 6.6) });
+    D.circ(x, cy, 6).txt(x, cy - 1.1, e.tag || 'PT', 2.2, 'MC').txt(x, cy + 2.6, e.id.replace(/^\D+/, ''), 1.7, 'MC');
+    D.cor(CINZA).txt(x + 1.2, y + 3.4, '+', BOR, 'BL').txt(x + 1.2, y + 18.8, '−', BOR, 'BL').cor(PRETO);
+    D.txt(x + 7.2, cy - 0.4, e.id, ROT, 'BL').cor(CINZA).txt(x + 7.2, cy + 2.8, e.fun || '', FUN, 'BL').cor(PRETO);
+    if (e.campo && e.bX) bornesCampo(D, e);
+  }
   /** Régua de controle do equipamento (conector do inversor / soft-starter): bornes no topo, número e nome como no manual. */
   function conector(D, e, cx) {
     const y = e.y, x0 = e.x0, x1 = e.x1, y1 = y + 10;
@@ -269,18 +279,25 @@ window.App = window.App || {};
   function tabelaParametros(D, f) {
     const P = f.parametros;
     if (!P) return;
-    const x0 = 325, cols = [11.5, 33.5, 11.5, 14.25, 14.25], rh = 3.75, Wt = cols.reduce(function (a, b) { return a + b; }, 0);
+    // tabelas longas (PID, vetorial) ficam mais compactas para caber acima do carimbo
+    const n = P.linhas.length + 1, rh = n > 34 ? 3.2 : 3.75, th = n > 34 ? 1.36 : 1.5;
+    const x0 = 325, cols = [11.5, 33.5, 11.5, 14.25, 14.25], Wt = cols.reduce(function (a, b) { return a + b; }, 0);
     D.camada('CMD-PARAMETROS');
     D.txt(x0, 16.5, P.titulo, 2.6, 'BL').cor(CINZA).txt(x0, 20, P.sub, 1.45, 'BL').cor(PRETO);
-    const y0 = 22.5, n = P.linhas.length + 1;
+    const y0 = 22.5;
     let xa = x0;
     for (let i = 0; i < P.ativa; i++) xa += cols[i];
     D.cheio(xa, y0, xa + cols[P.ativa], y0 + rh * n, '255,238,186');
-    let y = tabela(D, x0, y0, cols, [P.cols].concat(P.linhas), rh, 1.5, true);
+    let y = tabela(D, x0, y0, cols, [P.cols].concat(P.linhas), rh, th, true);
     D.cor(CINZA).txt(x0, y + 3, 'Coluna destacada: ligação desenhada nesta folha (' + P.cols[P.ativa] + ').', 1.45, 'BL').cor(PRETO);
     y += 7;
     D.txt(x0, y, 'NOTAS DE PARAMETRIZAÇÃO', 2.1, 'BL'); y += 1.4;
-    P.notas.forEach(function (s, i) { quebrar((i + 1) + '. ' + s, 1.5, Wt * 0.9).forEach(function (l) { y += 2.55; D.txt(x0, y, l, 1.5, 'BL'); }); y += 0.8; });
+    // notas: o maior corpo de letra que cabe até o carimbo (y ≈ 258 mm)
+    const fsN = [1.5, 1.4, 1.3, 1.2].find(function (h) {
+      const linhas = P.notas.reduce(function (a, s2, i) { return a + quebrar((i + 1) + '. ' + s2, h, Wt * 0.9).length; }, 0);
+      return y + linhas * h * 1.7 + P.notas.length * 0.8 <= 257;
+    }) || 1.2;
+    P.notas.forEach(function (s2, i) { quebrar((i + 1) + '. ' + s2, fsN, Wt * 0.9).forEach(function (l) { y += fsN * 1.7; D.txt(x0, y, l, fsN, 'BL'); }); y += 0.8; });
     D.camada('CMD-COMANDO');
   }
 
@@ -293,7 +310,7 @@ window.App = window.App || {};
     if (!C) return;
     const mot = f.els.filter(function (e) { return e.t === 'motor3' || e.t === 'motor6'; });
     const yMot = mot.length ? Math.max.apply(null, mot.map(function (e) { return e.cy + e.r; })) : 150;
-    const x0 = 38, w = 98, top = Math.max(yMot + 18, 178), yt = top + 12, h = 44, yb = yt + h;
+    const x0 = 38, w = 98, top = Math.max(yMot + 18, 178), yt = top + 12, h = Math.max(28, Math.min(44, 270 - top - 26)), yb = yt + h;
     const px = function (x) { return x0 + w * Math.max(0, Math.min(C.xmax, x)) / C.xmax; };
     const py = function (y) { return yb - h * Math.max(0, Math.min(C.ymax, y)) / C.ymax; };
     const passo = function (max, n) { const r = max / n, b = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 2.5, 5, 10].map(function (k) { return k * b; }).find(function (s) { return s >= r; }); };
@@ -443,7 +460,7 @@ window.App = window.App || {};
     e.xs.forEach(function (x, i) { D.ln(x, y, x, y + 4, e.a[i]).ln(x, y + 26, x, y + 30, e.b[i]); });
     D.ret(x0, y + 4, x1, y + 26).ln(x0, y + 26, x1, y + 4);
     D.txt(x0 + 3, y + 9, '~', ROT * 1.3, 'MC').txt(x1 - 3.2, y + 21.4, '~', ROT * 1.3, 'MC').cor(CINZA).txt(x1 - 3.4, y + 24.6, 'f var.', BOR * 0.85, 'MC').cor(PRETO);
-    ['R', 'S', 'T'].forEach(function (b, i) { D.cor(CINZA).txt(e.xs[i] + 1.1, y + 3.4, b, BOR, 'BL').txt(e.xs[i] + 1.1, y + 29.4, ['U', 'V', 'W'][i], BOR, 'BL').cor(PRETO); });
+    (e.sch ? ['R/L1', 'S/L2', 'T/L3'] : ['R', 'S', 'T']).forEach(function (b, i) { D.cor(CINZA).txt(e.xs[i] + 1.1, y + 3.4, b, BOR * (e.sch ? 0.85 : 1), 'BL').txt(e.xs[i] + 1.1, y + 29.4, (e.sch ? ['U/T1', 'V/T2', 'W/T3'] : ['U', 'V', 'W'])[i], BOR * (e.sch ? 0.85 : 1), 'BL').cor(PRETO); });
     D.txt(x0 - 1.4, y + 14, e.id, ROT, 'BR').cor(CINZA).txt(x0 - 1.4, y + 17, e.fun || '', FUN, 'BR').cor(PRETO);
     if (cx.S) {
       const Dv = cx.S.dev[e.id] || { freq: 0 };
@@ -599,7 +616,7 @@ window.App = window.App || {};
     f.fios.forEach(function (w) { D.pl(w.pts, w.rede); });
     f.pontos.forEach(function (pt) { D.disco(pt.x, pt.y, 0.6, pt.rede); });
     const fns = { contato: contato, fusivel: fusivel, disj1: disj1, bobina: bobina, lampada: lampada, motor1: motor1, alim: alim, entrada: entrada, valvula: valvula, luminaria: luminaria, pot: pot,
-      contator3: contator3, disj3: disj3, dm3: dm3, fus3: fus3, termico3: termico3, soft3: soft3, inv3: inv3, resist3: resist3, motor3: motor3, motor6: motor6, borne: borne, conector: conector };
+      contator3: contator3, disj3: disj3, dm3: dm3, fus3: fus3, termico3: termico3, soft3: soft3, inv3: inv3, resist3: resist3, motor3: motor3, motor6: motor6, borne: borne, conector: conector, transmissor: transmissor };
     f.els.forEach(function (e) {
       D.camada(e.xs || e.forca || e.t === 'borne' && e.regua === 'X1' ? 'CMD-FORCA' : 'CMD-COMANDO');
       const fn = fns[e.t]; if (fn) fn(D, e, cx);
@@ -656,11 +673,13 @@ window.App = window.App || {};
       notas.push('Motor ' + C.fmt(d.cv, 2) + ' cv (' + C.fmt(d.kW, 2) + ' kW), ' + d.V + ' V, corrente nominal In = ' + C.fmt(d.In, 1) + ' A' + (Number(p.inPlaca) > 0 ? ' (placa)' : ' (P / (√3 · V · η · cos φ), valores típicos de motor 4 polos; confira a placa)') + '; partida direta ≈ 6 a 8 × In.');
       notas.push('Contator pela corrente de emprego em AC-3 (IEC 60947-4-1): ' + (p.modelo === 'estrela' ? 'K1 e K2 ≥ 0,58 × In = ' + C.fmt(0.58 * d.In, 1) + ' A (' + d.kTri + ' A); K3 ≥ 0,34 × In (' + d.kEst + ' A)' : '≥ In (' + d.kLinha + ' A)') + '.');
       const eqp = p.modelo === 'soft' || p.modelo === 'inversor';
-      if (eqp) notas.push('Sobrecarga do motor protegida pel' + (p.modelo === 'soft' ? 'a soft-starter (classe térmica C5.9 da SSW900)' : 'o inversor (P0156 a P0158 do CFW500)') + ': não há relé térmico separado. ' +
-        (p.modelo === 'soft' ? 'Disjuntor ou fusível comum dão coordenação tipo 1 (protegem a instalação, não os tiristores); para tipo 2, fusíveis ultrarrápidos aR com I²t ≤ 75 % do SCR (manual do usuário da SSW900, 3.2.5; IEC 60947-4-2).'
-          : 'A proteção de entrada (disjuntor ou fusíveis) protege a instalação contra curto; confira o modelo indicado no manual do usuário do CFW500.'));
+      const sch = p.modelo === 'inversor' && p.marcaInv === 'schneider', sel = d.invSel;
+      if (eqp) notas.push('Sobrecarga do motor protegida pel' + (p.modelo === 'soft' ? 'a soft-starter (classe térmica C5.9 da SSW900)' : 'o inversor (' + (sch ? 'ITH do ATV320' : 'P0156 a P0158 do CFW500') + ')') + ': não há relé térmico separado. ' +
+        (p.modelo === 'soft' ? 'Disjuntor ou fusível comum dão coordenação tipo 1 (protegem a instalação, não os tiristores); para tipo 2, fusíveis ultrarrápidos aR com I²t ≤ 75 % do SCR (manual do usuário da SSW900, 3.2.5; IEC 60947-4-2)' + (d.softAR ? ': ' + d.softAR[0] + ' para a SSW900 ' + d.soft + ' A (I²t do SCR ' + C.fmt(d.softAR[1], 0) + ' A²s). A corrente do fusível deve ser, de preferência, maior que a de partida.' : '.')
+          : sch ? 'Proteção testada pela Schneider (anexo SCCR NVE21777): ' + sel.modelo + ' com disjuntor-motor ' + sel.dj + ' ou fusíveis classe J ' + C.fmt(sel.classeJ, 1) + ' A; para fusíveis aR, escolha pelo I²t com o fabricante do fusível.'
+            : 'Proteção do ' + sel.modelo + ' (guia de instalação, tabela 5): fusível ultrarrápido aR ' + sel.fusAR + ' (I²t ' + C.fmt(sel.i2t, 0) + ' A²s), que protege também a ponte retificadora, ou disjuntor-motor ' + sel.dj + '.'));
       if (p.protecao !== 'dm' && !eqp) notas.push('Relé térmico na faixa ' + C.fmt(d.rt[0], 2) + '–' + C.fmt(d.rt[1], 2) + ' A, ajustado em ' + C.fmt(d.rtAjuste, 1) + ' A' + (p.modelo === 'estrela' ? ' (corrente do enrolamento, In ÷ √3, pois o relé fica no ramo do triângulo)' : '') + '; classe 10.');
-      if (p.protecao !== 'fus+rt') notas.push('Disjuntor-motor na faixa ' + C.fmt(d.dm[0], 2) + '–' + C.fmt(d.dm[1], 2) + ' A' + (eqp ? ' (proteção do circuito contra curto)' : p.protecao === 'dm+rt' ? ' (proteção contra curto; a sobrecarga fica no relé térmico)' : ', térmico ajustado em In') + '. Coordenação tipo 2 conforme a tabela do fabricante.');
+      if (p.protecao !== 'fus+rt' && !(p.modelo === 'inversor')) notas.push('Disjuntor-motor na faixa ' + C.fmt(d.dm[0], 2) + '–' + C.fmt(d.dm[1], 2) + ' A' + (eqp ? ' (proteção do circuito contra curto' + (p.protecao === 'aR' ? '; com os fusíveis aR, coordenação tipo 2)' : ')') : p.protecao === 'dm+rt' ? ' (proteção contra curto; a sobrecarga fica no relé térmico)' : ', térmico ajustado em In') + '. Coordenação conforme a tabela do fabricante.');
       else notas.push('Fusíveis gL/gG ' + d.fus + ' A (≈ ' + (p.modelo === 'estrela' ? '1,6' : '2') + ' × In, para suportar a partida); conferir a coordenação tipo 2 no catálogo.');
       notas.push('Cabo do motor ' + d.cabo + ' mm² cobre PVC 70 °C, método B1: Iz ≥ 1,25 × a corrente do circuito (NBR 5410, 6.5.1.2); confira a queda de tensão e o comprimento.');
     }
