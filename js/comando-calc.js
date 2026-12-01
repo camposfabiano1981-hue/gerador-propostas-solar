@@ -65,6 +65,44 @@ window.App = window.App || {};
     const t = MOTOR.find(function (m) { return m[0] >= kW - 1e-9; }) || MOTOR[MOTOR.length - 1];
     return kW * 1000 / (Math.sqrt(3) * V * t[1] * t[2]);
   }
+  /** Correntes nominais da SSW900 (A, regime AC-53b 3-30:330, ligação padrão com três cabos — manual do usuário, tabela 7.2). */
+  const SSW900 = [10, 17, 24, 30, 45, 61, 85, 105, 130, 171, 200, 255, 312, 365, 412];
+  /**
+   * Carga acionada pela soft-starter: tipo de controle (C1.1), fator de multiplicação da corrente (Fm, "Dica técnica WEG — Soft-starters:
+   * como escolher o modelo": I soft ≥ In × FS × Fm), classe térmica sugerida (C5.9.6), tempo de aceleração de referência a 300 % In
+   * (só para a simulação) e os valores sugeridos dos campos quando a carga é escolhida.
+   */
+  const CARGAS_SOFT = [
+    { id: 'geral', t: 'Uso geral · rampa de tensão + limite de corrente', c11: 1, ctrl: 'V + lim. I', fm: function () { return 1; }, classe: 5,
+      sug: { rampa: 10, tensaoIni: 30, limCorrente: 300, paradaSoft: 0, kickStart: false } },
+    { id: 'bomba', t: 'Bomba centrífuga · controle de bombas (golpe de aríete)', c11: 4, ctrl: 'Bombas', fm: function () { return 1; }, classe: 1,
+      sug: { rampa: 10, tensaoIni: 35, limCorrente: 300, paradaSoft: 15, kickStart: false } },
+    { id: 'ventilador', t: 'Ventilador de alta inércia · limite de corrente', c11: 2, ctrl: 'Lim. I', fm: function (cv) { return cv > 25 ? 1.5 : 1.2; }, classe: 3, tb: 14,
+      sug: { rampa: 30, tensaoIni: 30, limCorrente: 350, paradaSoft: 0, kickStart: false } },
+    { id: 'pesada', t: 'Exaustor, moinho, britador ou transportador · limite de corrente + pulso', c11: 2, ctrl: 'Lim. I', fm: function () { return 1.8; }, classe: 5, tb: 10,
+      sug: { rampa: 30, tensaoIni: 30, limCorrente: 350, paradaSoft: 0, kickStart: true } },
+    { id: 'centrifuga', t: 'Centrífuga ou prensa com volante · inércia muito alta', c11: 2, ctrl: 'Lim. I', fm: function () { return 2; }, classe: 5, tb: 45,
+      sug: { rampa: 60, tensaoIni: 30, limCorrente: 350, paradaSoft: 0, kickStart: false } }
+  ];
+  const CLASSES = { 1: 'Classe 10', 3: 'Classe 20', 5: 'Classe 30' };
+  function cargaSoft(p) {
+    const c = CARGAS_SOFT.find(function (x) { return x.id === (p && p.cargaSoft); }) || CARGAS_SOFT[0];
+    return Object.assign({}, c, { fm: c.fm(num(p && p.cv, 5)) });
+  }
+  /** Curva V/f do CFW500 (P0202 = 0): pontos P0 a P3 (manual de programação, 9.1); a quadrática é a aproximação da nota do manual. */
+  const CURVAS_VF = {
+    linear: { t: 'Linear · torque constante (esteiras, misturadores, compressores)', P0136: null, P0144: 33.3, P0143: 66.7 },
+    quadratica: { t: 'Quadrática · bombas centrífugas e ventiladores (economia de energia)', P0136: 0, P0144: 11.1, P0143: 44.4 }
+  };
+  function curvaVf(p) { return CURVAS_VF[p && p.curvaVf] || CURVAS_VF.linear; }
+  /** Tensão de saída (% da nominal) da curva V/f na frequência f (Hz), com a curva em 60 Hz (P0145 = 60, P0146 = 40, P0147 = 20). */
+  function tensaoVf(p, f) {
+    const c = curvaVf(p), boost = c.P0136 == null ? 2 : c.P0136;
+    const pts = [[0, boost], [20, c.P0144], [40, c.P0143], [60, 100]];
+    if (f >= 60) return 100;
+    for (let i = 1; i < pts.length; i++) if (f <= pts[i][0]) { const a = pts[i - 1], b = pts[i]; return a[1] + (b[1] - a[1]) * (f - a[0]) / (b[0] - a[0]); }
+    return 100;
+  }
   const acima = function (lista, v) { return lista.find(function (x) { return x >= v - 1e-9; }) || lista[lista.length - 1]; };
   /** Faixa que contém a corrente de ajuste (a primeira, com o ajuste mais perto do fim da faixa). */
   function faixa(lista, i) {
@@ -96,7 +134,7 @@ window.App = window.App || {};
       fus: acima(FUS, (mod === 'estrela' || mod === 'soft' || mod === 'inversor' ? 1.6 : 2) * In),
       cabo: caboMotor(mod === 'estrela' ? fase : In), caboLinha: caboMotor(In),
       cmd: { fus: 2, cabo: 1 },
-      soft: acima([9, 12, 17, 22, 30, 37, 45, 60, 72, 85, 105, 142, 175, 210, 250, 320, 370], In),
+      soft: acima(SSW900, In * cargaSoft(p).fm), fmSoft: cargaSoft(p).fm,
       inv: acima([2.6, 4.3, 6.1, 7.3, 10, 13, 16, 24, 31, 38, 45, 61, 73, 88, 105, 142, 180], In)
     };
     // câmara: resistências de degelo (3 ramos em estrela)
@@ -437,20 +475,27 @@ window.App = window.App || {};
   function parametrosCFW500(p, d, tres) {
     const fm = function (v, nd) { return fmt(num(v, 0), nd == null ? 1 : nd); };
     const igual = function (cod, desc, fab, aj) { return [cod, desc, fab, aj, aj]; };
-    const In = d.In;
+    const In = d.In, cv = curvaVf(p), quad = p.curvaVf === 'quadratica';
     return {
       titulo: 'PARAMETRIZAÇÃO · WEG CFW500',
-      sub: 'Manual de programação CFW500 V4.1x · módulo plug-in CFW500-IOS',
+      sub: 'Manual de programação CFW500 V4.1x · escalar V/f ' + (quad ? 'quadrático' : 'linear') + ' · plug-in CFW500-IOS',
       cols: ['Parâm.', 'Descrição', 'Fábrica', '2 fios', '3 fios'], ativa: tres ? 4 : 3,
       linhas: [
         igual('P0204', 'Carrega padrão de fábrica (1º)', '0', '5 (60 Hz)'),
-        igual('P0202', 'Tipo de controle', '0', '0 (V/f)'),
+        igual('P0202', 'Tipo de controle (escalar)', '0', '0 (V/f)'),
         igual('P0400', 'Tensão nominal do motor', 'modelo', d.V + ' V'),
         igual('P0401', 'Corrente nominal do motor', '1,0×Inom', fmt(In, 1) + ' A'),
         igual('P0402', 'Rotação nominal do motor', '1710', 'placa'),
         igual('P0403', 'Frequência nominal do motor', '60 Hz', '60 Hz'),
         igual('P0404', 'Potência nominal do motor', 'modelo', fmt(d.cv, 2) + ' cv'),
         igual('P0156', 'Sobrecarga a 100 % da velocidade', '1,1×Inom', fmt(1.1 * In, 1) + ' A'),
+        igual('P0136', 'Boost de torque manual', 'modelo', quad ? '0,0 %' : 'modelo'),
+        igual('P0138', 'Compensação do escorregamento', '0,0 %', '0,0 %'),
+        igual('P0142', 'Tensão de saída máxima (P3)', '100,0 %', '100,0 %'),
+        igual('P0143', 'Tensão intermediária (P2, 40 Hz)', '66,7 %', fmt(cv.P0143, 1) + ' %'),
+        igual('P0144', 'Tensão mínima (P1, 20 Hz)', '33,3 %', fmt(cv.P0144, 1) + ' %'),
+        igual('P0145', 'Início do enfraq. de campo (P3)', '60,0 Hz', '60,0 Hz'),
+        quad ? igual('P0588', 'Economia de energia: torque máx.', '0 %', '60 %') : null,
         igual('P0100', 'Tempo de aceleração', '10,0 s', fm(p.rampa) + ' s'),
         igual('P0101', 'Tempo de desaceleração', '10,0 s', fm(p.desacel) + ' s'),
         igual('P0133', 'Frequência mínima', '3,0 Hz', fm(p.fmin) + ' Hz'),
@@ -468,9 +513,12 @@ window.App = window.App || {};
         ['P0266', 'Função da DI4 (borne 7)', '10', '0 (livre)', '20 (Reset)'],
         igual('P0275', 'DO1 relé (11 NA · 13 C · 15 NF)', '13', '11 (Run)'),
         igual('P0276', 'DO2 transistor NPN (borne 10)', '2', '26 (Falha)')
-      ],
+      ].filter(Boolean),
       notas: [
         'Parametrize em ordem: P0204 = 5 (padrão 60 Hz), dados do motor (P0400 a P0404, pela placa) e depois as entradas e saídas. P0220 = 1 deixa o comando sempre pelos bornes (modo remoto).',
+        quad ? 'Controle escalar V/f (P0202 = 0) com curva quadrática para bomba centrífuga ou ventilador: P0136 = 0, P0144 = 11,1 % e P0143 = 44,4 % aproximam V ∝ f² (nota do manual, 9.1) e reduzem perdas e ruído em velocidade baixa; P0588 = 60 % liga a economia de energia (ajuste P0407 com o FP da placa). Não use em cargas de torque constante: falta torque na partida.'
+          : 'Controle escalar V/f (P0202 = 0) com curva linear (torque constante, padrão de fábrica): V/f constante até 60 Hz (P0145). O boost P0136 compensa a queda na resistência do estator em baixa rotação: use o menor valor que parte o motor com carga (excesso aquece e leva a F0070 / F0048). P0138 positivo mantém a rotação com a carga (escorregamento).',
+        'O modo escalar permite vários motores no mesmo inversor (cada um com relé térmico próprio) e também é o indicado quando o motor tem menos de 1/3 da corrente do inversor. Sem realimentação, a rotação cai um pouco com a carga (escorregamento); para torque alto em baixa rotação use VVW (P0202 = 5) ou vetorial.',
         'Entradas NPN (P0271 = 0, padrão): o contato fecha a DI com o GND (borne 4). Potenciômetro R1: extremos em +10 V (8) e GND (4), cursor na AI1 (6), chave DIP da AI1 em V; a referência vai de P0133 a P0134.',
         tres ? '3 fios (desenho): S1 (NA) dá o pulso de partida na DI1 e S0 (NF) mantém a DI2 fechada — o selo é interno ao inversor; abrir S0 para pela rampa de desaceleração.'
           : '2 fios (desenho): S1 fechado na DI1 gira; aberto, para pela rampa. Ao voltar a energia com S1 fechado, o motor parte sozinho — para evitar, use 3 fios.',
@@ -479,53 +527,108 @@ window.App = window.App || {};
       ]
     };
   }
-  /** Tabela de parâmetros da SSW900 (manual de programação): grupos C1 partida e parada, C2 motor, C3 LOC/REM, C4 E/S. */
+  /**
+   * Tabela de parâmetros da SSW900 (manual de programação, cap. 11 e 13): grupos C1 partida e parada, C2 motor, C3 LOC/REM, C4 E/S,
+   * C5 proteções e C7 pulso na partida, conforme a carga (uso geral, bomba centrífuga ou alta inércia).
+   */
   function parametrosSSW900(p, d, tres) {
     const fm = function (v, nd) { return fmt(num(v, 0), nd == null ? 0 : nd); };
     const igual = function (cod, desc, fab, aj) { return [cod, desc, fab, aj, aj]; };
-    const parada = num(p.paradaSoft, 0);
+    const c = cargaSoft(p), parada = num(p.paradaSoft, 0), bomba = c.id === 'bomba', limite = c.c11 === 2, kick = limite && !!p.kickStart;
     const notas = [
       'Eletrônica alimentada pelo conector Control Supply: 1 (fase) e 2 (neutro), 110 a 240 V~ nos modelos de 10 A a 200 A. As DIs usam o +24 V interno (borne 13), com o jumper de fábrica 11-12 (0 V – COM).',
-      tres ? '3 fios (desenho): Start (NA) na DI1 e Stop (NF) na DI2; o selo é interno à soft-starter.'
-        : '2 fios (desenho): chave na DI1 (gira fechada / para aberta). Com a chave fechada, ao voltar a energia o motor parte de novo — para evitar, use 3 fios.',
-      'RL1 (Funcionamento) comanda o contator de isolação K1, como no manual do usuário (comandos por entradas digitais e contator de isolação). Relés de 1 A / 240 V~.',
-      'Soft-starter não varia a velocidade: não há potenciômetro de referência. Rampa, tensão inicial e limite de corrente são parâmetros (C1); nas SSW07 esses ajustes ficam nos trimpots frontais.',
-      'A proteção de sobrecarga do motor é feita pela SSW (classe térmica no grupo C5). Confira o manual da versão de firmware do seu equipamento.'
+      tres ? '3 fios (desenho): Start (NA) na DI1 e Stop (NF) na DI2; o selo é interno à soft-starter.' + (bomba ? ' Bomba só em manual: para ligar e desligar pelas boias use 2 fios.' : '')
+        : bomba ? '2 fios (desenho): na DI1, o seletor S1 em A passa pelas boias (B1 superior NF, B2 inferior NA) e em M liga direto; a SSW parte enquanto a DI1 estiver fechada.'
+          : '2 fios (desenho): chave na DI1 (gira fechada / para aberta). Com a chave fechada, ao voltar a energia o motor parte de novo — para evitar, use 3 fios.',
+      'RL1 (Funcionamento) comanda o contator de isolação K1, como no manual do usuário (comandos por entradas digitais e contator de isolação). Relés de 1 A / 240 V~.'
     ];
+    if (bomba) notas.push('Controle de bombas (C1.1 = 4): algoritmo para bombas centrífugas que reduz o golpe de aríete na partida e na parada. Ajuste C1.2 para a bomba girar logo no acionamento e C1.3 / C1.13 só o necessário, olhando o manômetro: a pressão deve subir e cair sem oscilações. C1.14 só se a pressão não cair no início da parada; aumente C1.15 se o motor parar ainda energizado (manual de programação, 13.6).',
+      'Subcorrente (C5.2.1) desliga a bomba girando a seco (falha F065): ajuste o nível abaixo da menor corrente normal de operação (S1.1.5). Sequência de fase (C5.5) impede o giro invertido da bomba (falha F067).');
+    else if (limite) notas.push('Limite de corrente (C1.1 = 2): a corrente fica em C1.7 até o fim da aceleração; comece com 3 a 4 × In e só reduza se a rede pedir. C1.3 vira proteção de rotor bloqueado: se o motor não acelerar a tempo, falha F062 (manual de programação, 13.3). Teste a vazio com rampa de tensão; com limite de corrente, parta com carga.',
+      'Carga de alta inércia: SSW900 escolhida por In × Fm (' + fmt(c.fm, 1) + ' para esta carga, dica técnica WEG de dimensionamento). Nos modelos de 45 A a 200 A sem kit de ventilação são até 3 partidas por hora; com o kit, 10. A parada fica por inércia (C1.13 = 0): a rampa de parada não encurta a desaceleração.' + (kick ? ' Pulso na partida (C7.2) vence o atrito inicial; aumente C7.2.2 até o motor sair do repouso.' : ''));
+    else notas.push('Soft-starter não varia a velocidade: não há potenciômetro de referência. Rampa, tensão inicial e limite de corrente são parâmetros (C1); nas SSW07 esses ajustes ficam nos trimpots frontais.');
+    notas.push('Classe térmica (C5.9.6): ' + (c.classe === 5 && c.id === 'geral' ? 'fica a de fábrica (classe 30); ' : 'sugestão pela severidade da partida (10 normal, 20 pesada, 30 muito pesada); ') + 'confirme a mínima pela partida real (D4.1.2 e D4.2.2) e a máxima pelo tempo de rotor bloqueado a quente do motor (manual de programação, 13.9).');
     if (d.Vc > 264) notas.unshift('ATENÇÃO: comando em ' + d.Vc + ' V~ está acima da alimentação da eletrônica e dos relés (até 240 V~): use comando fase-neutro ou transformador de comando.');
+    const L = [
+      igual('C1.1', 'Tipo de controle da partida', '1', c.c11 + ' (' + c.ctrl + ')'),
+      limite ? null : igual('C1.2', 'Tensão inicial da partida', '30 %', fm(p.tensaoIni) + ' %'),
+      igual('C1.3', limite ? 'Tempo máximo de partida (F062)' : 'Tempo de partida (rampa)', '20 s', fm(p.rampa) + ' s'),
+      c.c11 === 1 ? igual('C1.4', 'Detecção do fim da partida', '1', '1 (auto)') : null,
+      bomba ? null : igual('C1.7', 'Limite de corrente na partida', '300 %', fm(p.limCorrente) + ' %'),
+      igual('C1.13', 'Tempo de parada (0 = inércia)', '0 s', fm(parada) + ' s'),
+      bomba ? igual('C1.14', 'Degrau de tensão na parada', '100 %', '100 %') : null,
+      bomba ? igual('C1.15', 'Tensão final da parada', '30 %', '30 %') : null,
+      igual('C2.1', 'Tensão nominal do motor', '380 V', d.V + ' V'),
+      igual('C2.2', 'Corrente nominal do motor', '10,0 A', fmt(d.In, 1) + ' A'),
+      igual('C2.3', 'Rotação nominal do motor', '1780 rpm', 'placa'),
+      igual('C2.4', 'Potência nominal do motor', '7,5 kW', fmt(d.kW, 2) + ' kW'),
+      igual('C2.5', 'Fator de potência do motor', '0,89', 'placa'),
+      igual('C2.6', 'Fator de serviço do motor', '1,00', 'placa'),
+      igual('C3.1', 'Modo LOC/REM', '3', '0 (LOC)'),
+      igual('C3.2', 'Comando em LOC', '0', '1 (DIx)'),
+      ['C4.1.1', 'Função da DI1 (borne 6)', '2', '1 (Gira/Para)', '2 (Start)'],
+      ['C4.1.2', 'Função da DI2 (borne 7)', '3', '11 (Reset)', '3 (Stop)'],
+      ['C4.1.3', 'Função da DI3 (borne 8)', '0', '0 (livre)', '11 (Reset)'],
+      igual('C4.2.1', 'DO1 · RL1 (14-15)', '1', '1 (Funcion.)'),
+      igual('C4.2.2', 'DO2 · RL2 (16-17)', '3', '2 (T. plena)'),
+      igual('C4.2.3', 'DO3 · RL3 (18 NA · 19 C · 20 NF)', '7', '7 (Falha)'),
+      bomba ? igual('C5.2.1.1', 'Subcorrente: modo', '0', '1 (F065)') : null,
+      bomba ? igual('C5.2.1.2', 'Subcorrente: % abaixo de In', '20 %', '40 %') : null,
+      bomba ? igual('C5.2.1.3', 'Subcorrente: tempo', '1 s', '5 s') : null,
+      bomba ? igual('C5.5.1', 'Sequência de fase', '0', '1 (RST)') : null,
+      igual('C5.9.6', 'Classe térmica do motor', '5 (Cl. 30)', c.classe + ' (Cl. ' + CLASSES[c.classe].slice(7) + ')'),
+      kick ? igual('C7.2.1', 'Pulso na partida (kick start)', '0', '1 (ativo)') : null,
+      kick ? igual('C7.2.2', 'Pulso na partida: tempo', '0,1 s', '0,5 s') : null,
+      kick ? igual('C7.2.4', 'Pulso na partida: corrente', '500 %', '500 %') : null
+    ].filter(Boolean);
     return {
       titulo: 'PARAMETRIZAÇÃO · WEG SSW900',
-      sub: 'Manual de programação da SSW900 · grupos C1, C2, C3 e C4',
+      sub: 'Manual de programação SSW900 · ' + (bomba ? 'bomba centrífuga (controle de bombas)' : limite ? 'alta inércia (limite de corrente)' : 'uso geral') + ' · grupos C1 a C5' + (kick ? ', C7' : ''),
       cols: ['Parâm.', 'Descrição', 'Fábrica', '2 fios', '3 fios'], ativa: tres ? 4 : 3,
-      linhas: [
-        igual('C1.1', 'Tipo de controle da partida', '1', '1 (V + lim. I)'),
-        igual('C1.2', 'Tensão inicial da partida', '30 %', fm(p.tensaoIni) + ' %'),
-        igual('C1.3', 'Tempo máximo de partida (rampa)', '20 s', fm(p.rampa) + ' s'),
-        igual('C1.4', 'Detecção do fim da partida', '1', '1 (auto)'),
-        igual('C1.7', 'Limite de corrente na partida', '300 %', fm(p.limCorrente) + ' %'),
-        igual('C1.13', 'Tempo de parada (0 = inércia)', '0 s', fm(parada) + ' s'),
-        igual('C2.1', 'Tensão nominal do motor', '380 V', d.V + ' V'),
-        igual('C2.2', 'Corrente nominal do motor', '10,0 A', fmt(d.In, 1) + ' A'),
-        igual('C2.3', 'Rotação nominal do motor', '1780 rpm', 'placa'),
-        igual('C2.4', 'Potência nominal do motor', '7,5 kW', fmt(d.kW, 2) + ' kW'),
-        igual('C2.5', 'Fator de potência do motor', '0,89', 'placa'),
-        igual('C2.6', 'Fator de serviço do motor', '1,00', 'placa'),
-        igual('C3.1', 'Modo LOC/REM', '3', '0 (LOC)'),
-        igual('C3.2', 'Comando em LOC', '0', '1 (DIx)'),
-        ['C4.1.1', 'Função da DI1 (borne 6)', '2', '1 (Gira/Para)', '2 (Start)'],
-        ['C4.1.2', 'Função da DI2 (borne 7)', '3', '11 (Reset)', '3 (Stop)'],
-        ['C4.1.3', 'Função da DI3 (borne 8)', '0', '0 (livre)', '11 (Reset)'],
-        igual('C4.2.1', 'DO1 · RL1 (14-15)', '1', '1 (Funcion.)'),
-        igual('C4.2.2', 'DO2 · RL2 (16-17)', '3', '2 (T. plena)'),
-        igual('C4.2.3', 'DO3 · RL3 (18 NA · 19 C · 20 NF)', '7', '7 (Falha)')
-      ],
+      linhas: L,
       notas: notas
     };
   }
 
+  /** Perfil de partida e parada da soft-starter (gráfico da folha 1): tensão (% Un) ou corrente (% In) no tempo. */
+  function curvaSoft(p, d) {
+    const c = cargaSoft(p), T = Math.max(1, num(p.rampa, 10)), Tp = Math.max(0, num(p.paradaSoft, 0)), ini = num(p.tensaoIni, 30), lim = num(p.limCorrente, 300);
+    if (c.c11 === 2) {
+      const ta = tempoAcel(p), ok = ta <= T, tf = ok ? ta : T, reg = Math.max(tf + 4, T * 1.04), kick = !!p.kickStart;
+      const corr = [[0, 0]].concat(kick ? [[0, 500], [0.5, 500], [0.5, lim]] : [[0, lim]], [[tf, lim]], ok ? [[tf, 100], [reg, 100]] : [[tf, 0]]);
+      const vel = ok ? [[0, 0], [tf, 97], [reg, 97]] : [[0, 0], [T, 70]];
+      return { titulo: 'PERFIL DE PARTIDA · limite de corrente (C1.1 = 2)', ex: 't (s)', ey: '% In · % rotação', xmax: reg * 1.08, ymax: Math.max(kick ? 520 : 0, lim * 1.15, 120),
+        series: [{ pts: corr, rot: 'corrente (% In)', cor: 'v' }, { pts: vel, rot: 'rotação (% da nominal)', cor: 'c', trac: true }],
+        marcas: [{ x: tf, rot: ok ? 'fim da aceleração ≈ ' + fmt(tf, 0) + ' s' : 'F062 em ' + fmt(T, 0) + ' s' }, { x: T, rot: 'C1.3 = ' + fmt(T, 0) + ' s', linha: true }],
+        hs: [{ y: lim, rot: 'C1.7 = ' + fmt(lim, 0) + ' %' }].concat(kick ? [{ y: 500, rot: 'C7.2.4 = 500 % por 0,5 s' }] : []),
+        nota: 'Tempo de aceleração estimado para a simulação (' + c.t.split(' · ')[0].toLowerCase() + '); o real depende da inércia da carga.' };
+    }
+    const bomba = c.id === 'bomba', reg = Math.max(4, T * 0.4), t1 = T + reg, Tpp = Tp > 0 ? Tp : 0;
+    const pts = [[0, 0], [0, ini]];
+    if (bomba) { for (let i = 1; i <= 8; i++) { const u = i / 8; pts.push([T * u, ini + (100 - ini) * (1 - Math.pow(1 - u, 1.6))]); } }
+    else pts.push([T, 100]);
+    pts.push([t1, 100]);
+    if (Tpp) { if (bomba) pts.push([t1, 100], [t1 + Tpp, 30], [t1 + Tpp, 0]); else pts.push([t1 + Tpp, Math.max(30, ini)], [t1 + Tpp, 0]); }
+    else pts.push([t1, 0]);
+    const tfim = t1 + Tpp + 3;
+    return { titulo: bomba ? 'PERFIL · controle de bombas (C1.1 = 4)' : 'PERFIL · rampa de tensão + limite de corrente (C1.1 = 1)', ex: 't (s)', ey: '% Un', xmax: tfim * 1.04, ymax: 115,
+      series: [{ pts: pts, rot: 'tensão no motor (% Un)', cor: 'v' }],
+      marcas: [{ x: T, rot: 'C1.3 = ' + fmt(T, 0) + ' s', linha: true }].concat(Tpp ? [{ x: t1, rot: 'Stop', linha: true }, { x: t1 + Tpp, rot: 'C1.13 = ' + fmt(Tpp, 0) + ' s', linha: true }] : [{ x: t1, rot: 'Stop: parada por inércia', linha: true }]),
+      hs: [{ y: ini, rot: 'C1.2 = ' + fmt(ini, 0) + ' %' }].concat(bomba && Tpp ? [{ y: 30, rot: 'C1.15 = 30 %' }] : []),
+      nota: bomba ? 'Partida e parada suaves: a coluna d\'água acelera e desacelera sem picos de pressão (golpe de aríete) nem batida da válvula de retenção.'
+        : 'Com C1.4 = 1 a tensão plena entra assim que o motor atinge a rotação, antes do fim de C1.3.' };
+  }
+  /** Tempo de aceleração estimado (s) com limite de corrente: referência da carga a 300 % In, proporcional a (300 / C1.7)²; abaixo de 200 % não parte. */
+  function tempoAcel(p) {
+    const c = cargaSoft(p), lim = num(p.limCorrente, 300);
+    if (lim < 200) return Infinity;
+    return (c.tb || 8) * Math.pow(300 / lim, 2) * (p.kickStart ? 0.9 : 1);
+  }
+
   C.soft = function (p, d) {
-    const tres = p.fios === '3';
-    const f = novaFolha(p, d, { titulo: 'Partida com soft-starter', sub: 'Motor ' + fmt(d.cv, 2) + ' cv · ' + d.V + ' V 3~ · In ' + fmt(d.In, 1) + ' A · WEG SSW900 · comando a ' + (tres ? '3' : '2') + ' fios · rampa ' + num(p.rampa, 10) + ' s' });
+    const tres = p.fios === '3', c = cargaSoft(p), bomba = c.id === 'bomba', boias = bomba && !tres;
+    const f = novaFolha(p, d, { titulo: 'Partida com soft-starter' + (bomba ? ' · bomba centrífuga' : c.c11 === 2 ? ' · alta inércia' : ''),
+      sub: (bomba ? 'Motobomba ' : 'Motor ') + fmt(d.cv, 2) + ' cv · ' + d.V + ' V 3~ · In ' + fmt(d.In, 1) + ' A · WEG SSW900 ' + d.soft + ' A · ' + c.t.split(' · ')[0].toLowerCase() + ' · comando a ' + (tres ? '3' : '2') + ' fios' });
     f.fontes.push({ rede: 'P24', fase: 7 }, { rede: 'M24', n: true });
     f.fixos = { P24: '+24', M24: '0V' };
     const xs = [52, 64, 76], cr = cores(p);
@@ -533,13 +636,18 @@ window.App = window.App || {};
     const pr = protecaoForca(p, d);
     if (pr[0].t === 'dm3') pr[0].soMag = false;
     let r = f.forca(xs, 24, pr.concat([{ t: 'contator3', dev: 'K1', fun: 'Isolação' }, { t: 'soft3', id: 'U1', fun: 'SSW900' }]), ['L1', 'L2', 'L3']);
-    f.motor(xs, r.y, r.redes, { fun: 'Motor ' + fmt(d.cv, 2) + ' cv', via: 'U1' });
+    f.motor(xs, r.y, r.redes, { fun: (bomba ? 'Motobomba ' : 'Motor ') + fmt(d.cv, 2) + ' cv', via: 'U1' });
     // entradas digitais no +24 V interno (borne 13); COM ligado ao 0 V pelo jumper de fábrica 11-12
     const xa = 162, yB = 27, yT = 112;
     f.yN = 240;
+    const xDI = boias ? [178, 224, 238] : [178, 202, 226];
     const cols = tres
-      ? [{ x: 178, di: 1, it: NA('S1', { op: 'botao', fun: 'Start' }) }, { x: 202, di: 2, it: NF('S0', { op: 'botao', fun: 'Stop' }) }, { x: 226, di: 3, it: NA('S3', { op: 'botao', fun: 'Reset' }) }]
-      : [{ x: 178, di: 1, it: NA('S1', { op: 'chave', fun: 'Gira/Para' }) }, { x: 202, di: 2, it: NA('S3', { op: 'botao', fun: 'Reset' }) }];
+      ? [{ x: xDI[0], di: 1, it: NA('S1', { op: 'botao', fun: 'Start' }) }, { x: xDI[1], di: 2, it: NF('S0', { op: 'botao', fun: 'Stop' }) }, { x: xDI[2], di: 3, it: NA('S3', { op: 'botao', fun: 'Reset' }) }]
+      : [{ x: xDI[0], di: 1, it: boias
+          ? { par: [[NA('S1', { op: 'seletor', pos: ['A'], fun: 'Auto', bornes: ['13', '14'] }), NF('B1', { op: 'boia', fun: 'Sup.', campo: 'X2' }), NA('B2', { op: 'boia', fun: 'Inf.', campo: 'X2' })],
+            [NA('S1', { op: 'seletor', pos: ['M'], fun: 'Manual', bornes: ['23', '24'] })]], dx: 24 }
+          : NA('S1', { op: 'chave', fun: 'Gira/Para' }) },
+        { x: xDI[1], di: 2, it: NA('S3', { op: 'botao', fun: 'Reset' }) }];
     const x0v = 250, xCom = 262, x24 = 274;
     f.texto(xa + 3, 19.5, 'U1 · SSW900 · entradas digitais no +24 V interno (borne 13)', 'fun');
     colunasDI(f, cols, yB, yT, 'P24', x24);
@@ -548,37 +656,49 @@ window.App = window.App || {};
     f.texto((x0v + xCom) / 2, yT - 8.6, 'jumper de fábrica', 'borne', 'middle');
     const di = function (n, x) { return { x: x, n: String(5 + n), s: 'DI' + n, rede: 'di' + n, tipo: 'di', int: 'M24', id: 'U1.DI' + n }; };
     f.conector({ id: 'U1', rot: 'U1', fun: 'SSW900', x0: 168, x1: 282, y: yT,
-      bornes: [di(1, 178), di(2, 202), di(3, 226), { x: x0v, n: '11', s: '0 V', rede: 'M24' }, { x: xCom, n: '12', s: 'COM', rede: 'M24' }, { x: x24, n: '13', s: '+24 V', rede: 'P24' }],
+      bornes: [di(1, xDI[0]), di(2, xDI[1]), di(3, xDI[2]), { x: x0v, n: '11', s: '0 V', rede: 'M24' }, { x: xCom, n: '12', s: 'COM', rede: 'M24' }, { x: x24, n: '13', s: '+24 V', rede: 'P24' }],
       nota: 'Relés: RL1 14-15 · RL2 16-17 · RL3 18 NA / 19 C / 20 NF (abaixo) · Control Supply 1-2' });
     // 220 V: eletrônica, contator de isolação pelo RL1 e sinalização pelos relés
     const c1 = 186, c2 = 214, c3 = 244, c4 = 272, c5 = 300;
     const b = comandoBase(f, xa, c5, [c1, c2, c3, c4, c5], 138);
     f.serie(c1, b.y, f.yN, [{ t: 'alim', id: 'U1', fun: 'Eletrônica', fundo: true }], b.rede, 'CN');
     f.serie(c2, b.y, f.yN, [NA('U1.RUN', { op: 'rele', rot: 'U1', fun: 'RL1 Funcion.', bornes: ['14', '15'] }), BOB('K1')], b.rede, 'CN');
-    f.serie(c3, b.y, f.yN, [NA('K1'), LAMP('H1', cr.liga, 'Ligado')], b.rede, 'CN');
+    f.serie(c3, b.y, f.yN, [NA('K1'), LAMP('H1', cr.liga, bomba ? 'Bomba' : 'Ligado')], b.rede, 'CN');
     f.serie(c4, b.y, f.yN, [NA('U1.FIM', { op: 'rele', rot: 'U1', fun: 'RL2 T. plena', bornes: ['16', '17'] }), LAMP('H2', cr.info, 'Regime')], b.rede, 'CN');
     f.serie(c5, b.y, f.yN, [NA('U1.FALHA', { op: 'rele', rot: 'U1', fun: 'RL3 Falha', bornes: ['19', '18'] }), LAMP('H3', cr.falha, 'Falha')], b.rede, 'CN');
     f.protecoes.unshift(p.protecao === 'fus+rt' ? 'F1' : 'Q1');
     f.dis = tres ? { start: 1, stop: 2, reset: 3 } : { gira: 1, reset: 2 };
     f.parametros = parametrosSSW900(p, d, tres);
+    f.curva = curvaSoft(p, d);
     f.ops = [];
     if (p.emergencia) f.ops.push({ tipo: 'trava', dev: 'SE1', rot: 'SE1 · Emergência', sub: 'cogumelo com trava (clique de novo para destravar)' });
     if (tres) f.ops.push({ tipo: 'pulso', dev: 'S1', rot: 'S1 · Start', sub: 'pulso NA na DI1 (C4.1.1 = 2)' }, { tipo: 'pulso', dev: 'S0', rot: 'S0 · Stop', sub: 'NF na DI2 (C4.1.2 = 3)' }, { tipo: 'pulso', dev: 'S3', rot: 'S3 · Reset', sub: 'DI3 (C4.1.3 = 11)' });
+    else if (boias) f.ops.push({ tipo: 'seletor', dev: 'S1', rot: 'S1 · Seletor', pos: [['M', 'Manual'], ['0', 'Desligado'], ['A', 'Automático']] },
+      { tipo: 'liga', dev: 'rua', rot: 'Água da rua', sub: 'enche a cisterna', inverso: true },
+      { tipo: 'faixa', dev: 'consumo', rot: 'Consumo do prédio', min: 0, max: 100, passo: 10, unid: '%' },
+      { tipo: 'pulso', dev: 'S3', rot: 'S3 · Reset', sub: 'DI2 (C4.1.2 = 11)' });
     else f.ops.push({ tipo: 'comuta', dev: 'S1', rot: 'S1 · Gira / para', sub: 'comutador na DI1 (C4.1.1 = 1)' }, { tipo: 'pulso', dev: 'S3', rot: 'S3 · Reset', sub: 'DI2 (C4.1.2 = 11)' });
     if (p.protecao !== 'fus+rt') f.ops.push({ tipo: 'chave', dev: 'Q1', rot: 'Q1 · Disjuntor-motor', sub: 'liga / desliga a força' });
     f.ops.push({ tipo: 'falhaDev', dev: 'U1', rot: 'Falha na soft-starter', sub: 'RL3 fecha; RL1 abre e K1 cai' });
-    f.estado = ['Q1', 'F1', 'SE1', 'U1', 'K1', 'M1', 'H1', 'H2', 'H3'];
+    f.estado = ['Q1', 'F1', 'SE1'].concat(boias ? ['S1'] : [], ['U1', 'K1', 'M1'], boias ? ['B1', 'B2'] : [], ['H1', 'H2', 'H3']);
+    const ctrl = bomba ? 'No controle de bombas (C1.1 = 4) a SSW eleva a tensão de ' + num(p.tensaoIni, 30) + ' % a 100 % em ' + num(p.rampa, 10) + ' s com a curva própria para bombas centrífugas' +
+        (num(p.paradaSoft, 0) > 0 ? ' e, no desligamento, desce a tensão até 30 % em ' + num(p.paradaSoft, 0) + ' s mantendo K1 fechado: a coluna d\'água desacelera sem golpe de aríete. ' : '. Sem tempo de parada (C1.13 = 0) a bomba para por inércia e o golpe de aríete não é atenuado. ') +
+        'A subcorrente (C5.2.1) desarma a SSW se a bomba girar a seco (F065). '
+      : c.c11 === 2 ? 'Com limite de corrente (C1.1 = 2) a SSW segura a corrente em ' + num(p.limCorrente, 300) + ' % de In' + (p.kickStart ? ', depois de um pulso de 500 % por 0,5 s (C7.2),' : '') + ' até a carga de alta inércia acelerar; se não acelerar em ' + num(p.rampa, 30) + ' s (C1.3), desarma em F062. Na simulação o tempo de aceleração é estimado pela carga. '
+      : 'A SSW eleva a tensão do motor de ' + num(p.tensaoIni, 30) + ' % a 100 % em até ' + num(p.rampa, 10) + ' s, limitando a corrente a ' + num(p.limCorrente, 300) + ' % de In. ';
     f.explica = (tres ? 'Comando a 3 fios: o pulso de S1 (Start, NA) na DI1 parte e o selo é interno à SSW900; S0 (Stop, NF) na DI2 para. '
-      : 'Comando a 2 fios: S1 fechado na DI1 parte e mantém; aberto, para. ') +
-      'Com a partida, o relé RL1 (Funcionamento, C4.2.1 = 1) liga o contator de isolação K1 e a SSW eleva a tensão do motor de ' + num(p.tensaoIni, 30) + ' % a 100 % em até ' + num(p.rampa, 10) +
-      ' s, limitando a corrente a ' + num(p.limCorrente, 300) + ' % de In. No fim da rampa o RL2 (tensão plena) acende H2 e o bypass interno assume. Em falha, o RL3 acende H3 e o RL1 abre (K1 cai); S3 na DI reseta. ' +
-      'Soft-starter para ' + d.soft + ' A (≥ In ' + fmt(d.In, 1) + ' A); a sobrecarga do motor é protegida pela própria SSW.';
+      : boias ? 'Comando a 2 fios pelas boias: com S1 em automático, a DI1 fecha quando a caixa superior baixa (B1 fecha) e há água na cisterna (B2 fechada); com a caixa cheia B1 abre e a bomba para. Em manual, S1 fecha a DI1 direto (sem a proteção das boias). '
+        : 'Comando a 2 fios: S1 fechado na DI1 parte e mantém; aberto, para. ') +
+      'Com a partida, o relé RL1 (Funcionamento, C4.2.1 = 1) liga o contator de isolação K1. ' + ctrl +
+      'No fim da partida o RL2 (tensão plena) acende H2 e o bypass interno assume. Em falha, o RL3 acende H3 e o RL1 abre (K1 cai); S3 na DI reseta. ' +
+      'Soft-starter SSW900 ' + d.soft + ' A ≥ In × Fm = ' + fmt(d.In, 1) + ' × ' + fmt(c.fm, 1) + ' = ' + fmt(d.In * c.fm, 1) + ' A; a sobrecarga do motor é protegida pela própria SSW (classe térmica C5.9).';
+    if (boias) f.fisica = 'bomba';
     return f;
   };
 
   C.inversor = function (p, d) {
     const tres = p.fios === '3';
-    const f = novaFolha(p, d, { titulo: 'Inversor de frequência', sub: 'Motor ' + fmt(d.cv, 2) + ' cv · ' + d.V + ' V 3~ · In ' + fmt(d.In, 1) + ' A · WEG CFW500 · comando a ' + (tres ? '3' : '2') + ' fios · velocidade pelo potenciômetro' });
+    const f = novaFolha(p, d, { titulo: 'Inversor de frequência', sub: 'Motor ' + fmt(d.cv, 2) + ' cv · ' + d.V + ' V 3~ · In ' + fmt(d.In, 1) + ' A · WEG CFW500 · V/f ' + (p.curvaVf === 'quadratica' ? 'quadrático' : 'linear') + ' · comando a ' + (tres ? '3' : '2') + ' fios · velocidade pelo potenciômetro' });
     f.fontes.push({ rede: 'P24', fase: 7 }, { rede: 'M24', n: true });
     f.fixos = { P24: '+24', M24: 'GND' };
     const xs = [52, 64, 76], cr = cores(p);
@@ -629,14 +749,35 @@ window.App = window.App || {};
     if (p.protecao !== 'fus+rt') f.ops.push({ tipo: 'chave', dev: 'Q1', rot: 'Q1 · Disjuntor', sub: 'liga / desliga a força' });
     f.ops.push({ tipo: 'falhaDev', dev: 'U1', rot: 'Falha no inversor', sub: 'sobrecorrente / sobretensão: DO2 liga KA1' });
     f.estado = ['Q1', 'F1', 'U1', 'M1', 'KA1', 'H1', 'H3'];
-    f.explica = 'O inversor U1 (CFW500) retifica a rede e sintetiza no motor tensão e frequência variáveis (V/f). ' +
+    f.explica = 'O inversor U1 (CFW500) retifica a rede e sintetiza no motor tensão e frequência variáveis em controle escalar (V/f, P0202 = 0): a tensão de saída segue a curva ' +
+      (p.curvaVf === 'quadratica' ? 'quadrática (P0136 = 0, P0144 = 11,1 %, P0143 = 44,4 %), própria de bomba centrífuga e ventilador. ' : 'linear (V/f constante até 60 Hz), própria de cargas de torque constante. ') +
       (tres ? 'Comando a 3 fios: o pulso de S1 (NA) na DI1 liga e o selo é interno; S0 (NF) na DI2 desliga pela rampa; S2 na DI3 escolhe o sentido e S3 na DI4 reseta falhas. '
         : 'Comando a 2 fios: S1 fechado na DI1 gira, aberto para pela rampa; S2 na DI2 escolhe o sentido e S3 na DI3 reseta falhas. ') +
       'As entradas são NPN: cada contato fecha a DI com o GND (borne 4). O potenciômetro R1 (+10 V, AI1, GND) dá a referência de ' + num(p.fmin, 3) + ' a ' + num(p.fmax, 60) + ' Hz, com rampas de ' + num(p.rampa, 10) + ' s (P0100) e ' + num(p.desacel, 10) +
       ' s (P0101). O relé DO1 (Run) acende H1; a DO2 (transistor) liga o relé de interface KA1, que acende H3 na falha. Inversor para ' + d.inv + ' A (≥ In ' + fmt(d.In, 1) + ' A); a sobrecarga do motor é protegida pelo próprio U1 (P0156).';
+    f.curva = curvaInversor(p);
     f.fisica = 'inversor';
     return f;
   };
+  /** Curva V/f do CFW500 (gráfico da folha 1): a escolhida em destaque e a outra tracejada para comparação. */
+  function curvaInversor(p) {
+    const quad = p.curvaVf === 'quadratica', fmax = Math.max(60, num(p.fmax, 60));
+    const serie = function (q) {
+      const pp = Object.assign({}, p, { curvaVf: q ? 'quadratica' : 'linear' });
+      const pts = [];
+      for (let fz = 0; fz <= 60; fz += 2.5) pts.push([fz, tensaoVf(pp, fz)]);
+      if (fmax > 60) pts.push([fmax, 100]);
+      return pts;
+    };
+    const cv = curvaVf(p);
+    return { titulo: 'CURVA V/f · controle escalar (P0202 = 0)', ex: 'f (Hz)', ey: '% da tensão nominal', xmax: fmax * 1.1, ymax: 115,
+      series: [{ pts: serie(quad), rot: quad ? 'quadrática (desenhada)' : 'linear (desenhada)', cor: 'v' }, { pts: serie(!quad), rot: quad ? 'linear' : 'quadrática', cor: 'c', trac: true }],
+      pontos: [[0, quad ? 0 : 2, 'P0136'], [20, cv.P0144, 'P0144'], [40, cv.P0143, 'P0143'], [60, 100, 'P0142 / P0145']],
+      marcas: [{ x: 60, rot: '60 Hz', linha: true }].concat(fmax > 60 ? [{ x: fmax, rot: 'P0134 = ' + fmt(fmax, 0) + ' Hz', linha: true }] : []),
+      hs: [],
+      nota: quad ? 'V ∝ f²: menos fluxo em baixa rotação, onde a bomba ou o ventilador pedem pouco torque (economia de energia).'
+        : 'V/f constante: fluxo e torque disponíveis constantes até 60 Hz; acima disso, enfraquecimento de campo (tensão fixa em 100 %).' };
+  }
 
   C.camara = function (p, d) {
     const natural = p.degelo === 'natural';
@@ -905,10 +1046,10 @@ window.App = window.App || {};
     });
     els.filter(function (e) { return e.t === 'bobina' && e.tempo; }).forEach(function (e) { add(e.dev, 'Relé de tempo ' + (e.tempo.tipo === 'on' ? 'com retardo na energização' : 'com retardo na desenergização') + ', ' + bob + ', ajuste em ' + e.tempo.t + ' s, contato reversor (15-16 / 15-18)'); });
     if (tem(function (e) { return e.t === 'termico3'; })) add('F7', 'Relé térmico de sobrecarga, faixa ' + fmtFaixa(d.rt) + ', ajuste em ' + fmt(d.rtAjuste, 1) + ' A, contatos 95-96 / 97-98');
-    if (tem(function (e) { return e.t === 'soft3'; })) add('U1', 'Soft-starter WEG SSW900 ' + d.soft + ' A (≥ In ' + fmt(d.In, 1) + ' A), ' + d.V + ' V, bypass interno, 3 relés (RL1 funcionamento, RL2 tensão plena, RL3 falha), eletrônica 110–240 V~');
+    if (tem(function (e) { return e.t === 'soft3'; })) add('U1', 'Soft-starter WEG SSW900 ' + d.soft + ' A (≥ In × Fm = ' + fmt(d.In, 1) + ' × ' + fmt(d.fmSoft, 1) + ' = ' + fmt(d.In * d.fmSoft, 1) + ' A), ' + d.V + ' V, bypass interno, relés RL1 / RL2 / RL3, eletrônica 110–240 V~' + (d.soft >= 45 && d.soft <= 200 && cargaSoft(p).c11 === 2 ? '; kit de ventilação acima de 3 partidas/h' : ''));
     if (tem(function (e) { return e.t === 'inv3'; })) add('U1', 'Inversor de frequência WEG CFW500 ' + d.inv + ' A (≥ ' + fmt(d.cv, 2) + ' cv), ' + d.V + ' V 3~, com módulo plug-in CFW500-IOS (4 DI, AI1, DO1 relé, DO2 transistor)');
     if (tem(function (e) { return e.t === 'pot'; })) add('R1', 'Potenciômetro linear 10 kΩ com knob (referência de velocidade: +10 V, AI1 e GND do inversor)');
-    if (tem(function (e) { return e.t === 'alim'; })) add('A1', 'Controlador digital de refrigeração com sensores de câmara e de evaporador, saídas compressor, degelo e ventilação, alimentação ' + bob);
+    if (tem(function (e) { return e.t === 'alim' && e.id === 'A1'; })) add('A1', 'Controlador digital de refrigeração com sensores de câmara e de evaporador, saídas compressor, degelo e ventilação, alimentação ' + bob);
     if (tem(function (e) { return e.t === 'resist3'; })) add('E1', 'Resistências de degelo ' + fmt(d.potDegelo, 1) + ' kW total, ligação em estrela ' + d.V + ' V');
     els.filter(function (e) { return e.t === 'motor1'; }).forEach(function (e) { add(e.id, 'Motor monofásico ' + (f.ff ? d.V : d.Vfn) + ' V do ' + String(e.fun || '').toLowerCase()); });
     els.filter(function (e) { return e.t === 'valvula'; }).forEach(function (e) { add(e.id, 'Válvula solenoide da linha de líquido, bobina ' + bob); });
@@ -1132,9 +1273,23 @@ window.App = window.App || {};
       if (D.run !== antes && eletr && !S.falhas[e.id]) registrar(S, e.id + (D.run ? ': comando de partida pela DI' + (m.start || m.liga || m.gira) + (m.stop || m.desliga ? ' (selo interno, 3 fios).' : ' (2 fios).') : ': comando de parada.'));
       if (e.t === 'soft3') {
         const T = Math.max(0.1, num(f.p.rampa, 10)), Tp = num(f.p.paradaSoft, 0), ini = num(f.p.tensaoIni, 30) / 100;
-        if (D.run && rede) { D.p = Math.min(1, D.p + dt / T); D.parando = false; }
+        const lim = cargaSoft(f.p).c11 === 2, ok = D.run && rede && !S.falhas[e.id];
+        if (ok && lim) {
+          // limite de corrente: a corrente fica em C1.7 até a carga acelerar; se passar de C1.3, falha F062 (excesso de tempo de partida)
+          const ta = tempoAcel(f.p);
+          D.tp = (D.tp || 0) + dt; D.parando = false;
+          if (D.p < 1) {
+            D.p = isFinite(ta) ? Math.min(1, D.p + dt / ta) : 0;
+            D.i = f.p.kickStart && D.tp <= 0.5 ? 500 : num(f.p.limCorrente, 300);
+            if (D.p < 1 && D.tp > T) {
+              S.falhas[e.id] = true; D.run = false; D.p = 0; D.i = 0; D.tp = 0;
+              registrar(S, e.id + ': F062 — excesso de tempo de partida: a carga não acelerou em ' + fmt(T, 0) + ' s com ' + num(f.p.limCorrente, 300) + ' % In (aumente C1.7 ou C1.3).', true);
+            }
+          } else D.i = 100;
+        } else if (ok) { D.p = Math.min(1, D.p + dt / T); D.parando = false; }
         else if (!D.run && D.p > 0 && Tp > 0 && rede && eletr && !S.falhas[e.id] && (D.parando || antes)) { D.parando = true; D.p = Math.max(0, D.p - dt / Tp); if (!D.p) D.parando = false; }
         else { D.p = 0; D.parando = false; }
+        if (!ok) { D.tp = 0; if (!D.parando) D.i = 0; }
         D.saida = D.p > 0 || (D.run && rede);
         D.v = D.saida ? Math.round(100 * (ini + (1 - ini) * D.p)) : 0;
         const run = D.run || !!D.parando;
@@ -1288,10 +1443,17 @@ window.App = window.App || {};
     }
   };
   FIS.bomba = {
-    ini: function (S) { Object.assign(S.vars, { sup: 45, inf: 70, consumo: 40, relogio: 7 * 3600, vel: 60 }); S.falhas.rua = true; S.sel.S1 = 'A'; S.atu.B2 = true; },
+    ini: function (S, f) { Object.assign(S.vars, { sup: 45, inf: 70, consumo: 40, relogio: 7 * 3600, vel: f && f.modelo === 'soft' ? 10 : 60 }); S.falhas.rua = true; S.sel.S1 = 'A'; S.atu.B2 = true; },
     passo: function (S, f, R, dt) {
       const V = S.vars, bomba = !!(R.tri.M1 && R.tri.M1.gira);
       const seco = V.inf <= 0.5;
+      // soft-starter: a subcorrente (C5.2.1, 40 % abaixo de In por 5 s) desarma a bomba girando a seco (F065)
+      if (f.modelo === 'soft') {
+        if (bomba && seco && !S.falhas.U1) {
+          V.tSeco = (V.tSeco || 0) + dt;
+          if (V.tSeco >= 5) { S.falhas.U1 = true; V.tSeco = 0; registrar(S, 'U1: F065 — subcorrente: a bomba girou a seco por 5 s (C5.2.1); RL3 acende H3.', true); }
+        } else V.tSeco = 0;
+      }
       V.sup += ((bomba && !seco ? 0.05 : 0) - 0.00045 * num(V.consumo, 40)) * dt;
       V.inf += ((S.falhas.rua ? 0.012 : 0) - (bomba ? 0.03 : 0)) * dt;
       V.sup = Math.max(0, Math.min(100, V.sup)); V.inf = Math.max(0, Math.min(100, V.inf));
@@ -1327,7 +1489,9 @@ window.App = window.App || {};
     passo: function () {},
     medidas: function (S, f) {
       const D = S.dev.U1 || { freq: 0 }, fmax = num(f && f.p.fmax, 60);
-      return [{ rot: 'Frequência', v: D.freq, u: 'Hz', nd: 1, min: 0, max: fmax, lim: [] }, { rot: 'Rotação (4 polos)', v: D.freq * 30 * 0.97, u: 'rpm', nd: 0, min: 0, max: fmax * 30, lim: [] }];
+      const Vn = (TENSOES[f && f.p.tensao] || TENSOES['380']).ff, Vs = D.freq > 0.05 ? Vn * tensaoVf(f && f.p, D.freq) / 100 : 0;
+      return [{ rot: 'Frequência', v: D.freq, u: 'Hz', nd: 1, min: 0, max: fmax, lim: [] }, { rot: 'Rotação (4 polos)', v: D.freq * 30 * 0.97, u: 'rpm', nd: 0, min: 0, max: fmax * 30, lim: [] },
+        { rot: 'Tensão de saída (V/f ' + (f && f.p.curvaVf === 'quadratica' ? 'quadr.' : 'linear') + ')', v: Vs, u: 'V', nd: 0, min: 0, max: Vn, lim: [] }];
     },
     visor: function (S, f) {
       const D = S.dev.U1 || { freq: 0 }, fmax = num(f && f.p.fmax, 60), fmin = num(f && f.p.fmin, 3);
@@ -1343,7 +1507,7 @@ window.App = window.App || {};
     return {
       modelo: 'direta', titulo: '', clienteId: '', obra: '', endereco: '', data: '', desenhista: '',
       tensao: '380', comando: 'FN', cv: 5, inPlaca: '', protecao: 'dm+rt', emergencia: false, sinalizacao: 'iec', interBotoes: false,
-      tempoY: 8, rampa: 10, retardo: 180, fios: '2', desacel: 10, fmin: 3, fmax: 60, tensaoIni: 30, limCorrente: 300, paradaSoft: 0, camara: 'resfriados', degelo: 'eletrico', potDegelo: 3, potLuz: 1.2, progLiga: '17:30', progDesliga: '23:30', notas: ''
+      tempoY: 8, rampa: 10, retardo: 180, fios: '2', desacel: 10, fmin: 3, fmax: 60, tensaoIni: 30, limCorrente: 300, paradaSoft: 0, cargaSoft: 'geral', kickStart: false, curvaVf: 'linear', camara: 'resfriados', degelo: 'eletrico', potDegelo: 3, potLuz: 1.2, progLiga: '17:30', progDesliga: '23:30', notas: ''
     };
   }
   function normalizar(p) {
@@ -1355,7 +1519,7 @@ window.App = window.App || {};
   }
 
   App.ComandoCalc = {
-    MODELOS: MODELOS, CV: CV, AC3: AC3, RT: RT, DM: DM, FUS: FUS, TENSOES: TENSOES, PROTECOES: PROTECOES, ALT: ALT, ALT3: ALT3,
+    MODELOS: MODELOS, CARGAS_SOFT: CARGAS_SOFT, CURVAS_VF: CURVAS_VF, SSW900: SSW900, cargaSoft: cargaSoft, curvaVf: curvaVf, tensaoVf: tensaoVf, tempoAcel: tempoAcel, CV: CV, AC3: AC3, RT: RT, DM: DM, FUS: FUS, TENSOES: TENSOES, PROTECOES: PROTECOES, ALT: ALT, ALT3: ALT3,
     num: num, fmt: fmt, modelo: modelo, correnteMotor: correnteMotor, faixa: faixa, caboMotor: caboMotor, dimensionar: dimensionar,
     montar: montar, novo: novo, normalizar: normalizar,
     novoEstado: novoEstado, resolver: resolver, passo: passo, reagir: reagir, contando: contando, atuado: atuado, conduz: conduz, ligado: ligado, registrar: registrar, FIS: FIS, hhmm: hhmm

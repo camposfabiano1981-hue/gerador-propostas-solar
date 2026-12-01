@@ -3584,6 +3584,68 @@
       ['PARAMETRIZAÇÃO · WEG CFW500', 'NOTAS DE PARAMETRIZAÇÃO', 'P0263', '6 (Liga)', '7 (Desliga)', 'CFW500-IOS', 'AI1', '+10 V', 'R1', 'KA1', 'Fábrica', '2 fios', '3 fios'].every(function (s) { return tInv.indexOf(s) >= 0; }) &&
       fInv[0].itens.some(function (o) { return o.k === 'CMD-PARAMETROS'; }) && tInv2.some(function (s) { return /^Inversor de frequência WEG CFW500/.test(s); }) && tInv2.some(function (s) { return /^Relé de interface 24 Vcc/.test(s); }),
       ['PARAMETRIZAÇÃO · WEG CFW500', 'P0263', '6 (Liga)', 'CFW500-IOS', '+10 V', 'KA1'].filter(function (s) { return tInv.indexOf(s) < 0; }));
+    // soft-starter por carga (bomba centrífuga, alta inércia) e inversor em controle escalar V/f
+    const comCarga = function (id, extra) { return modelo('soft', Object.assign({ cargaSoft: id }, CC.cargaSoft({ cargaSoft: id }).sug, extra || {})); };
+    ok('comandos: SSW900 escolhida nas correntes reais do catálogo (10, 17, 24, 30, 45 A…) e por In × Fm (dica técnica WEG: bomba 1,0; ventilador 1,2 / 1,5; carga pesada 1,8; centrífuga 2,0)',
+      CC.SSW900.slice(0, 5).join(',') === '10,17,24,30,45' && CC.dimensionar({ modelo: 'soft', cv: 15, tensao: '380', cargaSoft: 'bomba' }).soft === 24 &&
+      CC.dimensionar({ modelo: 'soft', cv: 15, tensao: '380', cargaSoft: 'pesada' }).soft === 45 && CC.cargaSoft({ cargaSoft: 'ventilador', cv: 30 }).fm === 1.5 &&
+      CC.cargaSoft({ cargaSoft: 'ventilador', cv: 10 }).fm === 1.2 && CC.cargaSoft({ cargaSoft: 'centrifuga' }).fm === 2 && CC.cargaSoft({}).id === 'geral');
+    const sb = comCarga('bomba');
+    ok('comandos: soft na bomba centrífuga — C1.1 = 4 (controle de bombas), parada suave C1.13, C1.14 / C1.15, subcorrente F065 (C5.2.1), sequência de fase (C5.5) e classe 10; sem C1.7',
+      /^4 /.test(linhaP(sb, 'C1.1')[3]) && linhaP(sb, 'C1.13')[3] === '15 s' && linhaP(sb, 'C1.15')[3] === '30 %' && /F065/.test(linhaP(sb, 'C5.2.1.1')[3]) && /RST/.test(linhaP(sb, 'C5.5.1')[3]) &&
+      /Cl\. 10/.test(linhaP(sb, 'C5.9.6')[3]) && !linhaP(sb, 'C1.7').length && /golpe de aríete/.test(sb.f.parametros.notas.join(' ')));
+    const diS1 = el(sb.f, function (e) { return e.t === 'contato' && e.dev === 'S1'; }).map(function (e) { return e.pos && e.pos[0]; }).sort().join('');
+    ok('comandos: bomba a 2 fios — na DI1, o seletor S1 em A passa pelas boias B1 (superior, NF) e B2 (inferior, NA) e em M liga direto; boias na régua X2 e física do reservatório',
+      diS1 === 'AM' && el(sb.f, function (e) { return e.dev === 'B1' && e.k === 'NF'; }).length === 1 && el(sb.f, function (e) { return e.dev === 'B2' && e.k === 'NA'; }).length === 1 &&
+      sb.f.regua.X2.length === 3 && sb.f.fisica === 'bomba' && sb.S.sel.S1 === 'A');
+    for (let i = 0; i < 3000 && !sb.S.atu.B1; i++) sb.passo(1);
+    const encheu = !!sb.S.atu.B1;
+    sb.passo(1);
+    const desceu = !sb.S.dev.U1.run && sb.S.dev.U1.parando && sb.S.bob.K1;
+    for (let i = 0; i < 20; i++) sb.passo(1);
+    ok('comandos: bomba em automático — liga pelas boias, para com a caixa cheia (B1 abre) e desce pela rampa C1.13 mantendo K1 até o fim (contra o golpe de aríete)', encheu && desceu && !sb.S.bob.K1);
+    sb.S.sel.S1 = 'M'; sb.S.falhas.rua = false; sb.S.vars.inf = 0.3; reag(sb);
+    for (let i = 0; i < 40; i++) R = sb.passo(0.5);
+    ok('comandos: bomba em manual girando a seco — a subcorrente (C5.2.1) desarma a SSW em F065 e o RL3 acende H3', sb.S.falhas.U1 && R.energ.H3 && /F065/.test(sb.S.log.map(function (l) { return l.m; }).join('|')));
+    const sb3 = comCarga('bomba', { fios: '3' });
+    ok('comandos: bomba a 3 fios — Start / Stop manuais, sem boias nem física; a nota manda usar 2 fios para o automático', !el(sb3.f, function (e) { return e.dev === 'B1'; }).length && !sb3.f.fisica && /use 2 fios/.test(sb3.f.parametros.notas.join(' ')));
+    const sVent = comCarga('ventilador', { cv: 15 });
+    sVent.S.sel.S1 = 'on'; reag(sVent); sVent.passo(0.2);
+    const iLim = sVent.S.dev.U1.i;
+    for (let i = 0; i < 100; i++) R = sVent.passo(0.2);
+    ok('comandos: soft em ventilador de alta inércia — C1.1 = 2 (limite de corrente) segura a corrente em C1.7 até acelerar; RL2 fecha no fim; sem C1.2; classe 20',
+      iLim === 350 && sVent.S.saida['U1.FIM'] && sVent.S.dev.U1.i === 100 && /^2 /.test(linhaP(sVent, 'C1.1')[3]) && !linhaP(sVent, 'C1.2').length && /Cl\. 20/.test(linhaP(sVent, 'C5.9.6')[3]) && R.tri.M1.gira, iLim);
+    const sv2 = comCarga('ventilador', { limCorrente: 200 });
+    sv2.S.sel.S1 = 'on'; reag(sv2);
+    for (let i = 0; i < 200; i++) R = sv2.passo(0.2);
+    ok('comandos: limite de corrente baixo demais — a carga não acelera dentro de C1.3 e a SSW desarma em F062 (excesso de tempo de partida)', sv2.S.falhas.U1 && R.energ.H3 && /F062/.test(sv2.S.log.map(function (l) { return l.m; }).join('|')));
+    const sp = comCarga('pesada');
+    sp.S.sel.S1 = 'on'; reag(sp); sp.passo(0.2);
+    const kick = sp.S.dev.U1.i; for (let i = 0; i < 5; i++) sp.passo(0.2);
+    ok('comandos: carga pesada (moinho, britador) — pulso na partida C7.2 (500 % por 0,5 s) antes do limite de corrente; C7.2.1 = 1 na tabela; classe 30',
+      kick === 500 && sp.S.dev.U1.i === 350 && /^1 /.test(linhaP(sp, 'C7.2.1')[3]) && linhaP(sp, 'C7.2.4')[3] === '500 %' && /Cl\. 30/.test(linhaP(sp, 'C5.9.6')[3]), [kick, sp.S.dev.U1.i]);
+    ok('comandos: gráfico do perfil na folha 1 — controle de bombas (tensão × tempo com a parada C1.13), limite de corrente (corrente × tempo com o pulso) e uso geral',
+      /controle de bombas/.test(sb.f.curva.titulo) && sb.f.curva.series[0].pts.some(function (q) { return q[1] === 30; }) && /limite de corrente/.test(sp.f.curva.titulo) &&
+      sp.f.curva.series[0].pts.some(function (q) { return q[1] === 500; }) && sp.f.curva.hs.length === 2 && /rampa de tensão/.test(modelo('soft').f.curva.titulo));
+    const ivq = modelo('inversor', { curvaVf: 'quadratica', rampa: 1 });
+    ok('comandos: CFW500 em controle escalar — P0202 = 0 (V/f); curva quadrática P0136 = 0, P0144 = 11,1 %, P0143 = 44,4 % e economia de energia P0588 = 60 %; linear mantém a de fábrica',
+      /^0 \(V\/f\)/.test(linhaP(ivq, 'P0202')[3]) && linhaP(ivq, 'P0136')[3] === '0,0 %' && linhaP(ivq, 'P0144')[3] === '11,1 %' && linhaP(ivq, 'P0143')[3] === '44,4 %' && linhaP(ivq, 'P0588')[3] === '60 %' &&
+      linhaP(inv, 'P0144')[3] === '33,3 %' && linhaP(inv, 'P0143')[3] === '66,7 %' && !linhaP(inv, 'P0588').length);
+    ivq.S.sel.S1 = 'on'; ivq.S.vars.R1 = 50; for (let i = 0; i < 20; i++) ivq.passo(0.2);
+    const medV = CC.FIS.inversor.medidas(ivq.S, ivq.f).find(function (m) { return /Tensão de saída/.test(m.rot); });
+    ok('comandos: V/f — a 30 Hz a saída fica em 50 % da tensão na curva linear e ≈ 28 % na quadrática (simulação mostra a tensão de saída)',
+      Math.abs(CC.tensaoVf({ curvaVf: 'linear' }, 30) - 50) < 0.5 && Math.abs(CC.tensaoVf({ curvaVf: 'quadratica' }, 30) - 27.75) < 0.1 && CC.tensaoVf({ curvaVf: 'quadratica' }, 60) === 100 &&
+      medV && Math.abs(medV.v - 380 * 0.2775) < 1, medV && medV.v);
+    const fSb = CD.montar(Object.assign(CC.novo(), { modelo: 'soft', cargaSoft: 'bomba', paradaSoft: 15, tensaoIni: 35 }), { empresa: {}, cliente: {} });
+    const tSb = fSb[0].itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    const tSb2 = fSb[1].itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    const fIq = CD.montar(Object.assign(CC.novo(), { modelo: 'inversor', curvaVf: 'quadratica' }), { empresa: {}, cliente: {} });
+    const tIq = fIq[0].itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    ok('comandos: folhas — perfil da bomba e curva V/f desenhados na folha 1; materiais com as boias e sem o controlador de refrigeração; nota sem relé térmico (sobrecarga pela SSW)',
+      tSb.indexOf('PERFIL · controle de bombas (C1.1 = 4)') >= 0 && tSb.indexOf('C1.13 = 15 s') >= 0 && tIq.indexOf('CURVA V/f · controle escalar (P0202 = 0)') >= 0 && tIq.indexOf('P0143') >= 0 &&
+      tSb2.some(function (s) { return /^Chave-boia de nível/.test(s); }) && !tSb2.some(function (s) { return /Controlador digital de refrigeração/.test(s); }) &&
+      tSb2.some(function (s) { return /^Soft-starter WEG SSW900 10 A \(≥ In × Fm/.test(s); }) && !tSb2.some(function (s) { return /^\d+\. Relé térmico na faixa/.test(s); }),
+      tSb2.filter(function (s) { return /SSW900|Relé térmico|Controlador/.test(s); }));
     // refrigeração e prediais
     const cam = modelo('camara');
     let ligou = 0;

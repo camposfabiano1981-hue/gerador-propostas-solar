@@ -161,12 +161,20 @@ window.App = window.App || {};
       if (p.modelo === 'reversao') defs.push({ k: 'interBotoes', label: 'Intertravamento também pelas botoeiras', type: 'checkbox' });
       if (p.modelo === 'estrela') defs.push({ k: 'tempoY', label: 'Tempo em estrela (KT1)', type: 'number', suffix: 's' });
       if (p.modelo === 'soft') {
-        defs.push({ k: 'rampa', label: 'Tempo de partida (C1.3)', type: 'number', suffix: 's' });
-        defs.push({ k: 'tensaoIni', label: 'Tensão inicial (C1.2)', type: 'number', suffix: '%' });
-        defs.push({ k: 'limCorrente', label: 'Limite de corrente (C1.7)', type: 'number', suffix: '% In' });
-        defs.push({ k: 'paradaSoft', label: 'Tempo de parada (C1.13)', type: 'number', suffix: 's', help: '0 = parada por inércia; use em bombas para evitar golpe de aríete.' });
+        const cs = CC().cargaSoft(p);
+        defs.push({ k: 'cargaSoft', label: 'Carga acionada', type: 'select', cls: 'span2', options: CC().CARGAS_SOFT.map(function (c) { return { v: c.id, t: c.t }; }),
+          help: 'Define o tipo de controle (C1.1), a classe térmica, o fator de dimensionamento da SSW900 e preenche valores sugeridos (ajustáveis).' });
+        defs.push({ k: 'rampa', label: cs.c11 === 2 ? 'Tempo máximo de partida (C1.3)' : 'Tempo de partida (C1.3)', type: 'number', suffix: 's',
+          help: cs.c11 === 2 ? 'Proteção de rotor bloqueado: se a carga não acelerar neste tempo, falha F062.' : '' });
+        if (cs.c11 !== 2) defs.push({ k: 'tensaoIni', label: 'Tensão inicial (C1.2)', type: 'number', suffix: '%' });
+        if (cs.id !== 'bomba') defs.push({ k: 'limCorrente', label: 'Limite de corrente (C1.7)', type: 'number', suffix: '% In', help: cs.c11 === 2 ? 'Comece com 300 a 400 % In.' : '' });
+        defs.push({ k: 'paradaSoft', label: 'Tempo de parada (C1.13)', type: 'number', suffix: 's',
+          help: cs.id === 'bomba' ? 'Parada suave contra o golpe de aríete (desce até C1.15 = 30 %).' : cs.c11 === 2 ? 'Alta inércia: deixe 0 (parada por inércia).' : '0 = parada por inércia.' });
+        if (cs.c11 === 2) defs.push({ k: 'kickStart', label: 'Pulso na partida (kick start, C7.2)', type: 'checkbox' });
       }
       if (p.modelo === 'inversor') {
+        defs.push({ k: 'curvaVf', label: 'Controle escalar V/f (P0202 = 0)', type: 'select', cls: 'span2', options: Object.keys(CC().CURVAS_VF).map(function (k) { return { v: k, t: CC().CURVAS_VF[k].t }; }),
+          help: 'Curva V/f desenhada na folha 1 e os parâmetros P0136 a P0145 da tabela.' });
         defs.push({ k: 'rampa', label: 'Aceleração (P0100)', type: 'number', suffix: 's' });
         defs.push({ k: 'desacel', label: 'Desaceleração (P0101)', type: 'number', suffix: 's' });
         defs.push({ k: 'fmin', label: 'Frequência mínima (P0133)', type: 'number', suffix: 'Hz' });
@@ -186,7 +194,8 @@ window.App = window.App || {};
       defs.push({ k: 'notas', label: 'Notas adicionais (folha 2)', type: 'textarea', cls: 'span2' });
       boxParam.appendChild(h('h3', 'Parâmetros'));
       boxParam.appendChild(UI.grade(defs, p, function (k) {
-        if (/^(tensao|degelo|modelo)$/.test(k)) { desenharParametros(); }
+        if (k === 'cargaSoft') Object.assign(p, CC().cargaSoft(p).sug);
+        if (/^(tensao|degelo|modelo|cargaSoft)$/.test(k)) { desenharParametros(); }
         mudou(true);
       }, 4));
       boxParam.appendChild(resumoBox);
@@ -202,8 +211,8 @@ window.App = window.App || {};
         h('span', h('strong', 'Contator: '), (p.modelo === 'estrela' ? 'K1/K2 ' + d.kTri + ' A · K3 ' + d.kEst + ' A' : d.kLinha + ' A') + ' AC-3'),
         p.protecao !== 'dm' && !/^(soft|inversor)$/.test(p.modelo) ? h('span', h('strong', 'Relé térmico: '), U.fmt(d.rt[0], 2) + '–' + U.fmt(d.rt[1], 2) + ' A (ajuste ' + U.fmt(d.rtAjuste, 1) + ' A)') : null,
         p.protecao !== 'fus+rt' ? h('span', h('strong', 'Disjuntor-motor: '), U.fmt(d.dm[0], 2) + '–' + U.fmt(d.dm[1], 2) + ' A') : h('span', h('strong', 'Fusíveis: '), d.fus + ' A gL/gG'),
-        p.modelo === 'soft' ? h('span', h('strong', 'Soft-starter: '), 'SSW900 ' + d.soft + ' A · ' + (p.fios === '3' ? '3' : '2') + ' fios') : null,
-        p.modelo === 'inversor' ? h('span', h('strong', 'Inversor: '), 'CFW500 ' + d.inv + ' A · ' + (p.fios === '3' ? '3' : '2') + ' fios') : null,
+        p.modelo === 'soft' ? h('span', h('strong', 'Soft-starter: '), 'SSW900 ' + d.soft + ' A (In × ' + U.fmt(d.fmSoft, 1) + ') · ' + (p.fios === '3' ? '3' : '2') + ' fios') : null,
+        p.modelo === 'inversor' ? h('span', h('strong', 'Inversor: '), 'CFW500 ' + d.inv + ' A · V/f ' + (p.curvaVf === 'quadratica' ? 'quadrático' : 'linear') + ' · ' + (p.fios === '3' ? '3' : '2') + ' fios') : null,
         h('span', h('strong', 'Cabo: '), U.fmt(d.cabo, 1) + ' mm²'),
         h('span', h('strong', 'Comando: '), d.Vc + ' V~ · fusível ' + d.cmd.fus + ' A')
       ] : [h('span', h('strong', 'Contator: '), d.kLuz + ' A AC-3'), h('span', h('strong', 'Circuitos: '), '3 × ' + U.fmt(d.potLuz, 1) + ' kW · ' + d.qLuz + ' A')])

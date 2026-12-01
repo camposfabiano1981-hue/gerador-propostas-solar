@@ -284,6 +284,67 @@ window.App = window.App || {};
     D.camada('CMD-COMANDO');
   }
 
+  /**
+   * Gráfico da folha 1, abaixo do motor (lado da força): perfil de partida e parada da soft-starter ou curva V/f do inversor.
+   * f.curva: { titulo, ex, ey, xmax, ymax, series: [{ pts, rot, cor: 'v' | 'c', trac }], pontos: [[x, y, rot]], marcas: [{ x, rot }], hs: [{ y, rot }], nota }.
+   */
+  function graficoCurva(D, f) {
+    const C = f.curva;
+    if (!C) return;
+    const mot = f.els.filter(function (e) { return e.t === 'motor3' || e.t === 'motor6'; });
+    const yMot = mot.length ? Math.max.apply(null, mot.map(function (e) { return e.cy + e.r; })) : 150;
+    const x0 = 38, w = 98, top = Math.max(yMot + 18, 178), yt = top + 12, h = 44, yb = yt + h;
+    const px = function (x) { return x0 + w * Math.max(0, Math.min(C.xmax, x)) / C.xmax; };
+    const py = function (y) { return yb - h * Math.max(0, Math.min(C.ymax, y)) / C.ymax; };
+    const passo = function (max, n) { const r = max / n, b = Math.pow(10, Math.floor(Math.log10(r))); return [1, 2, 2.5, 5, 10].map(function (k) { return k * b; }).find(function (s) { return s >= r; }); };
+    D.camada('CMD-PARAMETROS');
+    D.txt(x0 - 8, top, C.titulo, 2.1, 'BL');
+    // eixos, grade e escalas
+    const sy = C.ymax <= 130 ? 25 : passo(C.ymax, 5), sx = passo(C.xmax, 6);
+    for (let v = 0; v <= C.ymax + 1e-9; v += sy) {
+      if (v > 0) D.cor('200,200,200').ln(x0, py(v), x0 + w, py(v)).cor(PRETO);
+      D.cor(CINZA).txt(x0 - 1.2, py(v), String(Math.round(v)), 1.45, 'MR').cor(PRETO);
+    }
+    for (let v = 0; v <= C.xmax + 1e-9; v += sx) { D.ln(px(v), yb, px(v), yb + 0.9); D.cor(CINZA).txt(px(v), yb + 3.2, App.ComandoCalc.fmt(v, sx < 1 ? 1 : 0), 1.45, 'BC').cor(PRETO); }
+    D.ln(x0, yt - 2, x0, yb).ln(x0, yb, x0 + w + 2, yb);
+    D.cor(CINZA).txt(x0 - 8, top + 4, C.ey, 1.5, 'BL').txt(x0 + w + 3, yb + 0.6, C.ex, 1.5, 'BL').cor(PRETO);
+    // linhas de referência (parâmetros): rótulo acima da linha, ou abaixo quando outra linha está perto
+    let yAnt = -99;
+    (C.hs || []).slice().sort(function (a, b) { return b.y - a.y; }).forEach(function (r) {
+      const y = py(r.y), baixo = y - yAnt < 3;
+      D.cor(CINZA).trac(x0, y, x0 + w, y, 1.2, 0.8).txt(x0 + w - 0.5, baixo ? y + 2.2 : y - 0.7, r.rot, 1.4, 'BR').cor(PRETO);
+      yAnt = y;
+    });
+    // marcas no tempo / frequência: rótulos acima do gráfico, escalonados quando ficam perto
+    let ult = -99, nivel = 0;
+    (C.marcas || []).slice().sort(function (a, b) { return a.x - b.x; }).forEach(function (m) {
+      const x = px(m.x);
+      nivel = x - ult < 24 ? nivel + 1 : 0; ult = x;
+      if (m.linha) D.cor(CINZA).trac(x, yb, x, yt - 1, 1, 0.8);
+      else D.cor(CINZA).ln(x, yb, x, yb - 1.5);
+      D.txt(Math.max(x0 + 8, Math.min(x, x0 + w - 6)), yt - 1.4 - 2.5 * Math.min(nivel, 2), m.rot, 1.4, 'BC').cor(PRETO);
+    });
+    // curvas
+    (C.series || []).forEach(function (s) {
+      const pts = s.pts.map(function (q) { return [px(q[0]), py(q[1])]; });
+      D.cor(s.cor === 'v' ? AZUL : CINZA);
+      if (s.trac) for (let i = 1; i < pts.length; i++) D.trac(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], 1.4, 0.9);
+      else D.pl(pts, null, 0.35);
+      D.cor(PRETO);
+    });
+    (C.pontos || []).forEach(function (q) { D.cor(AZUL).disco(px(q[0]), py(q[1]), 0.55).cor(PRETO).txt(px(q[0]) + (q[0] ? 1.2 : 1.8), py(q[1]) - (q[0] ? 1.4 : 2.2), q[2], 1.4, 'BR'.replace('R', q[0] >= 60 ? 'R' : 'L')); });
+    // legenda e nota
+    let xl = x0, yl = yb + 7.5;
+    (C.series || []).forEach(function (s) {
+      D.cor(s.cor === 'v' ? AZUL : CINZA);
+      if (s.trac) D.trac(xl, yl - 0.6, xl + 6, yl - 0.6, 1.4, 0.9); else D.ln(xl, yl - 0.6, xl + 6, yl - 0.6, null, 0.35);
+      D.cor(PRETO).txt(xl + 7.5, yl, s.rot, 1.5, 'BL');
+      xl += 11 + largTexto(s.rot, 1.5);
+    });
+    if (C.nota) quebrar(C.nota, 1.45, w + 6).forEach(function (l, i) { D.cor(CINZA).txt(x0 - 8, yl + 3.6 + 2.5 * i, l, 1.45, 'BL').cor(PRETO); });
+    D.camada('CMD-COMANDO');
+  }
+
   /* ------------------------------------------------------------------ símbolos da força */
   function poloContato(D, x, y, fech, ra, rb, tipo) {
     // tipo: 'contator' (semicírculo no fixo), 'disj' (× no fixo)
@@ -374,7 +435,7 @@ window.App = window.App || {};
     if (cx.S) {
       const Dv = cx.S.dev[e.id] || {};
       if (cx.S.falhas[e.id]) D.cor(VERM).txt(x1 + 2, y + 13, 'FALHA', FUN, 'ML').cor(PRETO);
-      else if (Dv.saida) D.cor(VERM).txt(x1 + 2, y + 13, Dv.parando ? 'parada ' + (Dv.v || 0) + ' % Un' : Dv.p >= 1 ? 'tensão plena' : 'rampa ' + (Dv.v || 0) + ' % Un', FUN, 'ML').cor(PRETO);
+      else if (Dv.saida) D.cor(VERM).txt(x1 + 2, y + 13, Dv.parando ? 'parada ' + (Dv.v || 0) + ' % Un' : Dv.p >= 1 ? 'tensão plena' : Dv.i ? (Dv.i >= 500 ? 'pulso 500 % In' : 'limite ' + Dv.i + ' % In') : 'rampa ' + (Dv.v || 0) + ' % Un', FUN, 'ML').cor(PRETO);
     }
   }
   function inv3(D, e, cx) {
@@ -548,6 +609,7 @@ window.App = window.App || {};
     f.textos.forEach(function (t) { D.txt(t.x, t.y, t.s, t.cls === 'rot' ? ROT : t.cls === 'fun' ? FUN : BOR, 'B' + (t.anc === 'middle' ? 'C' : t.anc === 'end' ? 'R' : 'L')); });
     numerosFios(D, f);
     tabelaParametros(D, f);
+    graficoCurva(D, f);
     return { w: W, h: H, itens: D.itens, logo: c.logo, nome: f.titulo };
   }
 
@@ -593,8 +655,12 @@ window.App = window.App || {};
     if (C.modelo(p.modelo).motor) {
       notas.push('Motor ' + C.fmt(d.cv, 2) + ' cv (' + C.fmt(d.kW, 2) + ' kW), ' + d.V + ' V, corrente nominal In = ' + C.fmt(d.In, 1) + ' A' + (Number(p.inPlaca) > 0 ? ' (placa)' : ' (P / (√3 · V · η · cos φ), valores típicos de motor 4 polos; confira a placa)') + '; partida direta ≈ 6 a 8 × In.');
       notas.push('Contator pela corrente de emprego em AC-3 (IEC 60947-4-1): ' + (p.modelo === 'estrela' ? 'K1 e K2 ≥ 0,58 × In = ' + C.fmt(0.58 * d.In, 1) + ' A (' + d.kTri + ' A); K3 ≥ 0,34 × In (' + d.kEst + ' A)' : '≥ In (' + d.kLinha + ' A)') + '.');
-      if (p.protecao !== 'dm') notas.push('Relé térmico na faixa ' + C.fmt(d.rt[0], 2) + '–' + C.fmt(d.rt[1], 2) + ' A, ajustado em ' + C.fmt(d.rtAjuste, 1) + ' A' + (p.modelo === 'estrela' ? ' (corrente do enrolamento, In ÷ √3, pois o relé fica no ramo do triângulo)' : '') + '; classe 10.');
-      if (p.protecao !== 'fus+rt') notas.push('Disjuntor-motor na faixa ' + C.fmt(d.dm[0], 2) + '–' + C.fmt(d.dm[1], 2) + ' A' + (p.protecao === 'dm+rt' ? ' (proteção contra curto; a sobrecarga fica no relé térmico)' : ', térmico ajustado em In') + '. Coordenação tipo 2 conforme a tabela do fabricante.');
+      const eqp = p.modelo === 'soft' || p.modelo === 'inversor';
+      if (eqp) notas.push('Sobrecarga do motor protegida pel' + (p.modelo === 'soft' ? 'a soft-starter (classe térmica C5.9 da SSW900)' : 'o inversor (P0156 a P0158 do CFW500)') + ': não há relé térmico separado. ' +
+        (p.modelo === 'soft' ? 'Disjuntor ou fusível comum dão coordenação tipo 1 (protegem a instalação, não os tiristores); para tipo 2, fusíveis ultrarrápidos aR com I²t ≤ 75 % do SCR (manual do usuário da SSW900, 3.2.5; IEC 60947-4-2).'
+          : 'A proteção de entrada (disjuntor ou fusíveis) protege a instalação contra curto; confira o modelo indicado no manual do usuário do CFW500.'));
+      if (p.protecao !== 'dm' && !eqp) notas.push('Relé térmico na faixa ' + C.fmt(d.rt[0], 2) + '–' + C.fmt(d.rt[1], 2) + ' A, ajustado em ' + C.fmt(d.rtAjuste, 1) + ' A' + (p.modelo === 'estrela' ? ' (corrente do enrolamento, In ÷ √3, pois o relé fica no ramo do triângulo)' : '') + '; classe 10.');
+      if (p.protecao !== 'fus+rt') notas.push('Disjuntor-motor na faixa ' + C.fmt(d.dm[0], 2) + '–' + C.fmt(d.dm[1], 2) + ' A' + (eqp ? ' (proteção do circuito contra curto)' : p.protecao === 'dm+rt' ? ' (proteção contra curto; a sobrecarga fica no relé térmico)' : ', térmico ajustado em In') + '. Coordenação tipo 2 conforme a tabela do fabricante.');
       else notas.push('Fusíveis gL/gG ' + d.fus + ' A (≈ ' + (p.modelo === 'estrela' ? '1,6' : '2') + ' × In, para suportar a partida); conferir a coordenação tipo 2 no catálogo.');
       notas.push('Cabo do motor ' + d.cabo + ' mm² cobre PVC 70 °C, método B1: Iz ≥ 1,25 × a corrente do circuito (NBR 5410, 6.5.1.2); confira a queda de tensão e o comprimento.');
     }
