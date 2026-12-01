@@ -122,8 +122,13 @@ window.App = window.App || {};
       if (tm.tipo === 'on') D.arco(xo + 2.6, ym, 2.6, 90, 270); else D.arco(xo - 2.6, ym, 2.6, -90, 90);
       xr = xo - (tm.tipo === 'on' ? 1 : 3.6);
     }
-    D.txt(xr, y + 11.2, e.rot || e.dev.split('.')[0], ROT, 'BR');
-    if (e.fun) D.cor(CINZA).txt(xr, y + 14.2, e.fun, FUN, 'BR').cor(PRETO);
+    if (op === 'emerg') {   // o cogumelo ocupa a esquerda (junto da divisa força / comando): rótulo à direita da lâmina
+      D.txt(x + 5.6, y + 11.2, e.rot || e.dev, ROT, 'BL');
+      if (e.fun) D.cor(CINZA).txt(x + 5.6, y + 14.2, 'Emerg.', FUN, 'BL').cor(PRETO);
+    } else {
+      D.txt(xr, y + 11.2, e.rot || e.dev.split('.')[0], ROT, 'BR');
+      if (e.fun) D.cor(CINZA).txt(xr, y + 14.2, e.fun, FUN, 'BR').cor(PRETO);
+    }
     if (e.rearme) D.cor(CINZA).txt(xr, y + 16.8, 'rearme man.', FUN * 0.85, 'BR').cor(PRETO);
     D.cor(CINZA).txt(x + 1.3, y + 4.4, e.bornes[0], BOR, 'BL').txt(x + 1.3, y + 18.8, e.bornes[1], BOR, 'BL').cor(PRETO);
     if (e.campo && e.bX) bornesCampo(D, e);
@@ -178,8 +183,10 @@ window.App = window.App || {};
         if (falta > 0) D.cor(VERM).txt(x + 10.4, y + 12, App.ComandoCalc.fmt(falta, 1) + ' s', FUN, 'ML').cor(PRETO);
       }
     }
-    D.cor(CINZA).txt(x + 1.3, y + 4.4, 'A1', BOR, 'BL').txt(x + 1.3, y + 16.8, 'A2', BOR, 'BL').cor(PRETO).txt(x - 7.4, y + 10, e.dev, ROT, 'MR');
-    if (e.fun) D.cor(CINZA).txt(x - 7.4, y + 13.6, e.fun, FUN, 'MR').cor(PRETO);
+    const xl = e.refLado ? x + 7.4 : x - 7.4, jl = e.refLado ? 'ML' : 'MR';   // relé de interface no 24 V: rótulo à direita
+    D.cor(CINZA).txt(x + 1.3, y + 4.4, 'A1', BOR, 'BL').txt(x + 1.3, y + 16.8, 'A2', BOR, 'BL').cor(PRETO).txt(xl, y + 10, e.dev, ROT, jl);
+    if (e.fun) D.cor(CINZA).txt(xl, y + 13.6, e.fun, FUN, jl).cor(PRETO);
+    if (e.vcc) D.cor(CINZA).txt(xl, y + 16.4, '24 Vcc', FUN * 0.85, jl).cor(PRETO);
   }
   function lampada(D, e, cx) {
     const x = e.x, y = e.y, on = cx.energ(e.id);
@@ -238,12 +245,43 @@ window.App = window.App || {};
     D.ln(x - d, y + 8 - d, x + d, y + 8 + d).ln(x - d, y + 8 + d, x + d, y + 8 - d).ln(x, y + 13, x, y + 16, e.b);
     D.txt(x - 6.6, y + 8, e.id, ROT, 'MR').cor(CINZA).txt(x + 6.2, y + 8, e.fun || '', FUN, 'ML').cor(PRETO);
   }
+  /** Potenciômetro (IEC 60617: resistor com o cursor): extremos à esquerda e à direita (x ± 6), cursor por baixo (y + 5). */
   function pot(D, e) {
     const x = e.x, y = e.y;
-    D.ret(x - 1.6, y, x + 1.6, y + 10).ln(x, y - 3, x, y).ln(x, y + 10, x, y + 13);
-    D.ln(x + 5, y + 5, x + 1.8, y + 5).pl([[x + 3, y + 4.2], [x + 1.8, y + 5], [x + 3, y + 5.8]]);
-    D.cor(CINZA).txt(x + 1.2, y - 1.6, '+10V', BOR, 'BL').txt(x + 5.6, y + 5, 'AI1', BOR, 'ML').txt(x + 1.2, y + 12.6, 'GND', BOR, 'BL').cor(PRETO);
-    D.txt(x - 3, y + 4.8, e.id, ROT, 'BR').cor(CINZA).txt(x - 3, y + 8, e.fun || '', FUN, 'BR').cor(PRETO);
+    D.ln(x - 6, y, x - 4, y).ln(x + 4, y, x + 6, y).ret(x - 4, y - 1.4, x + 4, y + 1.4);
+    D.ln(x, y + 5, x, y + 1.5).pl([[x - 0.9, y + 3.1], [x, y + 1.5], [x + 0.9, y + 3.1]], null, 0, true);
+    D.txt(x, y - 2.6, e.id, ROT, 'BC').cor(CINZA).txt(x, y - 5.8, e.fun || '', FUN, 'BC').cor(PRETO);
+  }
+  /** Régua de controle do equipamento (conector do inversor / soft-starter): bornes no topo, número e nome como no manual. */
+  function conector(D, e, cx) {
+    const y = e.y, x0 = e.x0, x1 = e.x1, y1 = y + 10;
+    D.ret(x0, y, x1, y1);
+    D.txt(x0 - 1.6, y + 4.2, e.rot, ROT, 'MR').cor(CINZA).txt(x0 - 1.6, y + 7.6, e.fun || '', FUN, 'MR').cor(PRETO);
+    e.bornes.forEach(function (b) {
+      const on = b.tipo === 'di' ? cx.bob(b.id) : b.tipo === 'do' ? !!(cx.S && cx.S.saida[b.id]) : false;
+      if (on) D.add({ t: 'bobOn', x0: b.x - 3.6, y0: H - (y1 - 0.5), x1: b.x + 3.6, y1: H - (y + 1.6) });
+      D.cheio(b.x - 1.1, y - 1.1, b.x + 1.1, y + 1.1).circ(b.x, y, 1.1);
+      D.txt(b.x, y + 4.4, b.n, BOR * 1.2, 'MC').cor(CINZA).txt(b.x, y + 7.7, b.s, BOR * 0.95, 'MC').cor(PRETO);
+    });
+    if (e.nota) D.cor(CINZA).txt(x0, y1 + 3.2, e.nota, FUN * 0.9, 'BL').cor(PRETO);
+  }
+  /** Tabela de parâmetros do equipamento (fábrica, 2 fios e 3 fios), com a coluna da ligação desenhada destacada, e as notas. */
+  function tabelaParametros(D, f) {
+    const P = f.parametros;
+    if (!P) return;
+    const x0 = 325, cols = [11.5, 33.5, 11.5, 14.25, 14.25], rh = 3.75, Wt = cols.reduce(function (a, b) { return a + b; }, 0);
+    D.camada('CMD-PARAMETROS');
+    D.txt(x0, 16.5, P.titulo, 2.6, 'BL').cor(CINZA).txt(x0, 20, P.sub, 1.45, 'BL').cor(PRETO);
+    const y0 = 22.5, n = P.linhas.length + 1;
+    let xa = x0;
+    for (let i = 0; i < P.ativa; i++) xa += cols[i];
+    D.cheio(xa, y0, xa + cols[P.ativa], y0 + rh * n, '255,238,186');
+    let y = tabela(D, x0, y0, cols, [P.cols].concat(P.linhas), rh, 1.5, true);
+    D.cor(CINZA).txt(x0, y + 3, 'Coluna destacada: ligação desenhada nesta folha (' + P.cols[P.ativa] + ').', 1.45, 'BL').cor(PRETO);
+    y += 7;
+    D.txt(x0, y, 'NOTAS DE PARAMETRIZAÇÃO', 2.1, 'BL'); y += 1.4;
+    P.notas.forEach(function (s, i) { quebrar((i + 1) + '. ' + s, 1.5, Wt * 0.9).forEach(function (l) { y += 2.55; D.txt(x0, y, l, 1.5, 'BL'); }); y += 0.8; });
+    D.camada('CMD-COMANDO');
   }
 
   /* ------------------------------------------------------------------ símbolos da força */
@@ -336,7 +374,7 @@ window.App = window.App || {};
     if (cx.S) {
       const Dv = cx.S.dev[e.id] || {};
       if (cx.S.falhas[e.id]) D.cor(VERM).txt(x1 + 2, y + 13, 'FALHA', FUN, 'ML').cor(PRETO);
-      else if (Dv.saida) D.cor(VERM).txt(x1 + 2, y + 13, Dv.p >= 1 ? 'regime' : 'rampa ' + Math.round(Dv.p * 100) + ' %', FUN, 'ML').cor(PRETO);
+      else if (Dv.saida) D.cor(VERM).txt(x1 + 2, y + 13, Dv.parando ? 'parada ' + (Dv.v || 0) + ' % Un' : Dv.p >= 1 ? 'tensão plena' : 'rampa ' + (Dv.v || 0) + ' % Un', FUN, 'ML').cor(PRETO);
     }
   }
   function inv3(D, e, cx) {
@@ -387,7 +425,8 @@ window.App = window.App || {};
     if (e.via && cx.S.dev[e.via]) {
       const Dv = cx.S.dev[e.via];
       if (Dv.sentido) sentido = Dv.sentido;
-      pct = Dv.freq != null ? Dv.freq / 60 : Dv.p;
+      const tv = (cx.f.els.find(function (o) { return o.id === e.via && o.xs; }) || {}).t;
+      pct = tv === 'inv3' ? (Dv.freq || 0) / 60 : Dv.p || 0;
     }
     if (st.gira) {
       D.add({ t: 'rotor', x: e.cx, y: H - e.cy, r: e.r - 2.4, sentido: sentido, vel: pct == null ? 1 : Math.max(0.15, pct) });
@@ -422,8 +461,13 @@ window.App = window.App || {};
       if (o.t === 'contator3' && o.dev === e.dev) o.xs.forEach(function (x, i) { na.push((2 * i + 1) + '-' + (2 * i + 2) + ' /' + f.coluna(x)); });
       if (o.t === 'contato' && o.dev === e.dev && (!o.op || o.op === 'tempo')) (o.k === 'NA' ? na : nf).push(o.bornes.join('-') + ' /' + f.coluna(o.x));
     });
-    const x = e.x, y = f.yN + 3, n = Math.max(na.length, nf.length, 1), rh = 3.1;
     D.camada('CMD-REFERENCIA');
+    if (e.refLado) {   // bobina fora do trilho de baixo: a referência vai ao lado, acima da bobina
+      na.map(function (t) { return 'NA ' + t; }).concat(nf.map(function (t) { return 'NF ' + t; })).forEach(function (t, i, L) { D.cor(CINZA).txt(e.x + 1.6, e.y - 1.4 - (L.length - 1 - i) * 2.8, t, BOR, 'BL'); });
+      D.cor(PRETO).camada('CMD-COMANDO');
+      return;
+    }
+    const x = e.x, y = f.yN + 3, n = Math.max(na.length, nf.length, 1), rh = 3.1;
     D.ln(x, y, x, y + 3.2 + n * rh).ln(x - 11, y + 3.2, x + 11, y + 3.2);
     D.cor(CINZA).txt(x - 5.5, y + 2.4, 'NA', BOR, 'BC').txt(x + 5.5, y + 2.4, 'NF', BOR, 'BC');
     na.forEach(function (t, i) { D.txt(x - 1, y + 3.2 + (i + 1) * rh - 0.6, t, BOR, 'BR'); });
@@ -450,7 +494,7 @@ window.App = window.App || {};
     const x0 = f.x1 - 182, x1 = f.x1, y0 = f.y1 - 30, y1 = f.y1;
     D.ret(x0, y0, x1, y1).ln(x0 + 46, y0, x0 + 46, y1).ln(x0 + 46, y0 + 11, x1, y0 + 11).ln(x0 + 46, y0 + 21, x1, y0 + 21).ln(x1 - 26, y0 + 21, x1 - 26, y1).ln(x1 - 62, y0 + 21, x1 - 62, y1);
     const nomeEmp = emp.razao || emp.nomeFantasia || emp.nomeCurto || '';
-    D.txtCabe = function (x, y, s, h, j, larg) { const w = largTexto(s, h); return this.txt(x, y, s, w > larg && larg > 0 ? h * larg / w : h, j); };
+    D.txtCabe = function (x, y, s, h, j, larg) { const w = largTexto(s, h) * 1.18; return this.txt(x, y, s, w > larg && larg > 0 ? h * larg / w : h, j); };   // folga: maiúsculas e acentos são mais largos que a média
     D.txtCabe(x0 + 23, y0 + 24.5, nomeEmp, 2.2, 'MC', 43);
     D.cor(CINZA).txtCabe(x0 + 23, y0 + 27.6, emp.responsavel ? emp.responsavel + (emp.registro ? ' · ' + (emp.registroTipo || 'CFT-BR') + ' ' + emp.registro : '') : '', 1.5, 'MC', 43).cor(PRETO);
     D.cor(AZUL).txt(x0 + 48, y0 + 3.2, 'Obra / cliente', 1.5, 'BL').cor(PRETO);
@@ -494,7 +538,7 @@ window.App = window.App || {};
     f.fios.forEach(function (w) { D.pl(w.pts, w.rede); });
     f.pontos.forEach(function (pt) { D.disco(pt.x, pt.y, 0.6, pt.rede); });
     const fns = { contato: contato, fusivel: fusivel, disj1: disj1, bobina: bobina, lampada: lampada, motor1: motor1, alim: alim, entrada: entrada, valvula: valvula, luminaria: luminaria, pot: pot,
-      contator3: contator3, disj3: disj3, dm3: dm3, fus3: fus3, termico3: termico3, soft3: soft3, inv3: inv3, resist3: resist3, motor3: motor3, motor6: motor6, borne: borne };
+      contator3: contator3, disj3: disj3, dm3: dm3, fus3: fus3, termico3: termico3, soft3: soft3, inv3: inv3, resist3: resist3, motor3: motor3, motor6: motor6, borne: borne, conector: conector };
     f.els.forEach(function (e) {
       D.camada(e.xs || e.forca || e.t === 'borne' && e.regua === 'X1' ? 'CMD-FORCA' : 'CMD-COMANDO');
       const fn = fns[e.t]; if (fn) fn(D, e, cx);
@@ -503,6 +547,7 @@ window.App = window.App || {};
     D.camada('CMD-COMANDO');
     f.textos.forEach(function (t) { D.txt(t.x, t.y, t.s, t.cls === 'rot' ? ROT : t.cls === 'fun' ? FUN : BOR, 'B' + (t.anc === 'middle' ? 'C' : t.anc === 'end' ? 'R' : 'L')); });
     numerosFios(D, f);
+    tabelaParametros(D, f);
     return { w: W, h: H, itens: D.itens, logo: c.logo, nome: f.titulo };
   }
 
@@ -557,6 +602,7 @@ window.App = window.App || {};
     notas.push('Diagramas desenhados desenergizados (estado de repouso). Símbolos IEC 60617; letras de identificação IEC 81346-2; bornes IEC 60947 (A1-A2 bobina; 13-14 / 21-22 auxiliares; 95-96 / 97-98 relé térmico; 15-16 / 15-18 temporizado). A tabela sob cada bobina indica a coluna da folha onde está cada contato.');
     notas.push('Sinaleiros ' + (p.sinalizacao === 'br' ? 'na prática antiga (vermelho = ligado, verde = desligado)' : 'pela IEC 60204-1 (verde = em operação / normal, branco = informação, amarelo = falha / anormal)') + '.');
     if (p.emergencia) notas.push('Botão de emergência SE1 (cogumelo, vermelho sobre amarelo, com trava) em série no início do comando: corta todo o comando (NR-12 / IEC 60204-1, categoria de parada 0).');
+    if (f.parametros) notas.push('Parametrização do equipamento U1 (' + f.parametros.titulo.replace('PARAMETRIZAÇÃO · ', '') + '): tabela na folha 1, com os valores de fábrica e os ajustes para comando a 2 fios e a 3 fios.');
     if (p.notas) notas.push(p.notas);
     notas.forEach(function (s, i) { quebrar((i + 1) + '. ' + s, 1.9, 226).forEach(function (l) { D.txt(f.x0 + 4, y + 3.2, l, 1.9, 'BL'); y += 3.4; }); y += 0.6; });
     // régua de bornes

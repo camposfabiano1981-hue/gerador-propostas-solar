@@ -219,6 +219,12 @@ window.App = window.App || {};
     const self = this;
     ['L1', 'L2', 'L3'].forEach(function (l, i) { self.texto(xs[i], 15.5, l, 'rot', 'middle'); self.fio(l, [[xs[i], 17.5], [xs[i], y1]]); });
   };
+  /**
+   * Régua de bornes de controle de um equipamento (o conector do inversor / soft-starter): bornes numerados como no manual.
+   * tipo 'di' = entrada digital (o optoacoplador interno é uma carga entre o borne e a fonte interna `int`); 'do' = saída a
+   * transistor (chave interna entre o borne e `int`, fechada com S.saida[id]); os demais só ligam fios.
+   */
+  Folha.prototype.conector = function (o) { return this.el(Object.assign({ t: 'conector' }, o)); };
   /** Bornes X1 do motor e o motor trifásico. */
   Folha.prototype.motor = function (xs, y, redes, o) {
     const self = this;
@@ -249,16 +255,17 @@ window.App = window.App || {};
     return f;
   }
   /** Alimentação do comando: rótulo, fusível F21 (e o botão de emergência), trilho de cima em yTop e o de baixo (N ou L2) em yN. */
-  function comandoBase(f, xa, xb, derivas) {
+  function comandoBase(f, xa, xb, derivas, y0, rotulo) {
     const p = f.p, d = f.dims;
-    f.texto(xa + 3, 16.5, (f.ff ? 'L1 / L2 · ' : 'L1 · N · ') + d.Vc + ' V~', 'fun', 'start');
-    f.fio('CL', [[xa, 15.5], [xa, 18]]);
-    f.el({ t: 'fusivel', id: 'F21', x: xa, y: 18, h: 16, a: 'CL', b: 'c0', bornes: ['1', '2'], fun: d.cmd.fus + ' A gL' });
-    let top = 'c0', y = 34;
+    y0 = y0 || 18;
+    f.texto(xa + 3, y0 - 1.5, (f.ff ? 'L1 / L2 · ' : 'L1 · N · ') + d.Vc + ' V~' + (rotulo || ''), 'fun', 'start');
+    f.fio('CL', [[xa, y0 - 2.5], [xa, y0]]);
+    f.el({ t: 'fusivel', id: 'F21', x: xa, y: y0, h: 16, a: 'CL', b: 'c0', bornes: ['1', '2'], fun: d.cmd.fus + ' A gL' });
+    let top = 'c0', y = y0 + 16;
     if (p.emergencia) {
-      f.fio('c0', [[xa, 34], [xa, 37]]);
-      f.el(NF('SE1', { x: xa, y: 37, h: 20, a: 'c0', b: 'c1', op: 'emerg', fun: 'Emergência', bornes: ['11', '12'] }));
-      top = 'c1'; y = 57;
+      f.fio('c0', [[xa, y], [xa, y + 3]]);
+      f.el(NF('SE1', { x: xa, y: y + 3, h: 20, a: 'c0', b: 'c1', op: 'emerg', fun: 'Emergência', bornes: ['11', '12'] }));
+      top = 'c1'; y += 23;
     } else f.rede0 = 'c0';
     const yTop = y + 4;
     f.fio(top, [[xa, y], [xa, yTop]]);
@@ -420,69 +427,213 @@ window.App = window.App || {};
     return f;
   };
 
+  /* --- equipamentos WEG: régua de controle, 2 / 3 fios e a tabela de parâmetros (manuais de programação do fabricante) --- */
+  /** Coluna de comando em 24 Vcc: contato entre o barramento (bus, em yB) e a entrada digital (borne em yT). */
+  function colunasDI(f, cols, yB, yT, bus, xFim) {
+    f.trilho(bus, yB, cols[0].x, xFim, cols.map(function (c) { return c.x; }));
+    cols.forEach(function (c) { f.serie(c.x, yB, yT, [c.it], bus, 'di' + c.di); });
+  }
+  /** Tabela de parâmetros do CFW500 (manual de programação V4.1x): colunas fábrica / 2 fios / 3 fios. */
+  function parametrosCFW500(p, d, tres) {
+    const fm = function (v, nd) { return fmt(num(v, 0), nd == null ? 1 : nd); };
+    const igual = function (cod, desc, fab, aj) { return [cod, desc, fab, aj, aj]; };
+    const In = d.In;
+    return {
+      titulo: 'PARAMETRIZAÇÃO · WEG CFW500',
+      sub: 'Manual de programação CFW500 V4.1x · módulo plug-in CFW500-IOS',
+      cols: ['Parâm.', 'Descrição', 'Fábrica', '2 fios', '3 fios'], ativa: tres ? 4 : 3,
+      linhas: [
+        igual('P0204', 'Carrega padrão de fábrica (1º)', '0', '5 (60 Hz)'),
+        igual('P0202', 'Tipo de controle', '0', '0 (V/f)'),
+        igual('P0400', 'Tensão nominal do motor', 'modelo', d.V + ' V'),
+        igual('P0401', 'Corrente nominal do motor', '1,0×Inom', fmt(In, 1) + ' A'),
+        igual('P0402', 'Rotação nominal do motor', '1710', 'placa'),
+        igual('P0403', 'Frequência nominal do motor', '60 Hz', '60 Hz'),
+        igual('P0404', 'Potência nominal do motor', 'modelo', fmt(d.cv, 2) + ' cv'),
+        igual('P0156', 'Sobrecarga a 100 % da velocidade', '1,1×Inom', fmt(1.1 * In, 1) + ' A'),
+        igual('P0100', 'Tempo de aceleração', '10,0 s', fm(p.rampa) + ' s'),
+        igual('P0101', 'Tempo de desaceleração', '10,0 s', fm(p.desacel) + ' s'),
+        igual('P0133', 'Frequência mínima', '3,0 Hz', fm(p.fmin) + ' Hz'),
+        igual('P0134', 'Frequência máxima', '66,0 Hz', fm(p.fmax) + ' Hz'),
+        igual('P0220', 'Seleção LOC/REM', '2', '1 (REM)'),
+        igual('P0222', 'Referência em REM', '1', '1 (AI1)'),
+        igual('P0226', 'Sentido de giro em REM', '4', '4 (DIx)'),
+        igual('P0227', 'Gira/Para em REM', '1', '1 (DIx)'),
+        igual('P0231', 'Função da AI1', '0', '0 (veloc.)'),
+        igual('P0233', 'Sinal da AI1 (chave DIP em V)', '0', '0 (0–10 V)'),
+        igual('P0271', 'Sinal das DIs', '0', '0 (NPN)'),
+        ['P0263', 'Função da DI1 (borne 1)', '1', '1 (Gira/Para)', '6 (Liga)'],
+        ['P0264', 'Função da DI2 (borne 3)', '8', '8 (Sentido)', '7 (Desliga)'],
+        ['P0265', 'Função da DI3 (borne 5)', '20', '20 (Reset)', '8 (Sentido)'],
+        ['P0266', 'Função da DI4 (borne 7)', '10', '0 (livre)', '20 (Reset)'],
+        igual('P0275', 'DO1 relé (11 NA · 13 C · 15 NF)', '13', '11 (Run)'),
+        igual('P0276', 'DO2 transistor NPN (borne 10)', '2', '26 (Falha)')
+      ],
+      notas: [
+        'Parametrize em ordem: P0204 = 5 (padrão 60 Hz), dados do motor (P0400 a P0404, pela placa) e depois as entradas e saídas. P0220 = 1 deixa o comando sempre pelos bornes (modo remoto).',
+        'Entradas NPN (P0271 = 0, padrão): o contato fecha a DI com o GND (borne 4). Potenciômetro R1: extremos em +10 V (8) e GND (4), cursor na AI1 (6), chave DIP da AI1 em V; a referência vai de P0133 a P0134.',
+        tres ? '3 fios (desenho): S1 (NA) dá o pulso de partida na DI1 e S0 (NF) mantém a DI2 fechada — o selo é interno ao inversor; abrir S0 para pela rampa de desaceleração.'
+          : '2 fios (desenho): S1 fechado na DI1 gira; aberto, para pela rampa. Ao voltar a energia com S1 fechado, o motor parte sozinho — para evitar, use 3 fios.',
+        'DO2 é transistor NPN (coletor aberto): aciona o relé de interface KA1 de 24 Vcc (borne 9) com diodo de roda livre. DO1 é relé (11 NA, 13 comum, 15 NF), usado em H1.',
+        'A proteção de sobrecarga do motor é feita pelo inversor (P0156 a P0158). Confira a versão de firmware (P0023) e o manual do seu modelo antes de energizar.'
+      ]
+    };
+  }
+  /** Tabela de parâmetros da SSW900 (manual de programação): grupos C1 partida e parada, C2 motor, C3 LOC/REM, C4 E/S. */
+  function parametrosSSW900(p, d, tres) {
+    const fm = function (v, nd) { return fmt(num(v, 0), nd == null ? 0 : nd); };
+    const igual = function (cod, desc, fab, aj) { return [cod, desc, fab, aj, aj]; };
+    const parada = num(p.paradaSoft, 0);
+    const notas = [
+      'Eletrônica alimentada pelo conector Control Supply: 1 (fase) e 2 (neutro), 110 a 240 V~ nos modelos de 10 A a 200 A. As DIs usam o +24 V interno (borne 13), com o jumper de fábrica 11-12 (0 V – COM).',
+      tres ? '3 fios (desenho): Start (NA) na DI1 e Stop (NF) na DI2; o selo é interno à soft-starter.'
+        : '2 fios (desenho): chave na DI1 (gira fechada / para aberta). Com a chave fechada, ao voltar a energia o motor parte de novo — para evitar, use 3 fios.',
+      'RL1 (Funcionamento) comanda o contator de isolação K1, como no manual do usuário (comandos por entradas digitais e contator de isolação). Relés de 1 A / 240 V~.',
+      'Soft-starter não varia a velocidade: não há potenciômetro de referência. Rampa, tensão inicial e limite de corrente são parâmetros (C1); nas SSW07 esses ajustes ficam nos trimpots frontais.',
+      'A proteção de sobrecarga do motor é feita pela SSW (classe térmica no grupo C5). Confira o manual da versão de firmware do seu equipamento.'
+    ];
+    if (d.Vc > 264) notas.unshift('ATENÇÃO: comando em ' + d.Vc + ' V~ está acima da alimentação da eletrônica e dos relés (até 240 V~): use comando fase-neutro ou transformador de comando.');
+    return {
+      titulo: 'PARAMETRIZAÇÃO · WEG SSW900',
+      sub: 'Manual de programação da SSW900 · grupos C1, C2, C3 e C4',
+      cols: ['Parâm.', 'Descrição', 'Fábrica', '2 fios', '3 fios'], ativa: tres ? 4 : 3,
+      linhas: [
+        igual('C1.1', 'Tipo de controle da partida', '1', '1 (V + lim. I)'),
+        igual('C1.2', 'Tensão inicial da partida', '30 %', fm(p.tensaoIni) + ' %'),
+        igual('C1.3', 'Tempo máximo de partida (rampa)', '20 s', fm(p.rampa) + ' s'),
+        igual('C1.4', 'Detecção do fim da partida', '1', '1 (auto)'),
+        igual('C1.7', 'Limite de corrente na partida', '300 %', fm(p.limCorrente) + ' %'),
+        igual('C1.13', 'Tempo de parada (0 = inércia)', '0 s', fm(parada) + ' s'),
+        igual('C2.1', 'Tensão nominal do motor', '380 V', d.V + ' V'),
+        igual('C2.2', 'Corrente nominal do motor', '10,0 A', fmt(d.In, 1) + ' A'),
+        igual('C2.3', 'Rotação nominal do motor', '1780 rpm', 'placa'),
+        igual('C2.4', 'Potência nominal do motor', '7,5 kW', fmt(d.kW, 2) + ' kW'),
+        igual('C2.5', 'Fator de potência do motor', '0,89', 'placa'),
+        igual('C2.6', 'Fator de serviço do motor', '1,00', 'placa'),
+        igual('C3.1', 'Modo LOC/REM', '3', '0 (LOC)'),
+        igual('C3.2', 'Comando em LOC', '0', '1 (DIx)'),
+        ['C4.1.1', 'Função da DI1 (borne 6)', '2', '1 (Gira/Para)', '2 (Start)'],
+        ['C4.1.2', 'Função da DI2 (borne 7)', '3', '11 (Reset)', '3 (Stop)'],
+        ['C4.1.3', 'Função da DI3 (borne 8)', '0', '0 (livre)', '11 (Reset)'],
+        igual('C4.2.1', 'DO1 · RL1 (14-15)', '1', '1 (Funcion.)'),
+        igual('C4.2.2', 'DO2 · RL2 (16-17)', '3', '2 (T. plena)'),
+        igual('C4.2.3', 'DO3 · RL3 (18 NA · 19 C · 20 NF)', '7', '7 (Falha)')
+      ],
+      notas: notas
+    };
+  }
+
   C.soft = function (p, d) {
-    const f = novaFolha(p, d, { titulo: 'Partida com soft-starter', sub: 'Motor ' + fmt(d.cv, 2) + ' cv · ' + d.V + ' V 3~ · In ' + fmt(d.In, 1) + ' A · rampa ' + num(p.rampa, 10) + ' s' });
+    const tres = p.fios === '3';
+    const f = novaFolha(p, d, { titulo: 'Partida com soft-starter', sub: 'Motor ' + fmt(d.cv, 2) + ' cv · ' + d.V + ' V 3~ · In ' + fmt(d.In, 1) + ' A · WEG SSW900 · comando a ' + (tres ? '3' : '2') + ' fios · rampa ' + num(p.rampa, 10) + ' s' });
+    f.fontes.push({ rede: 'P24', fase: 7 }, { rede: 'M24', n: true });
+    f.fixos = { P24: '+24', M24: '0V' };
     const xs = [52, 64, 76], cr = cores(p);
     f.fases(xs, 24);
     const pr = protecaoForca(p, d);
     if (pr[0].t === 'dm3') pr[0].soMag = false;
-    let r = f.forca(xs, 24, pr.concat([{ t: 'contator3', dev: 'K1', fun: 'Isolação' }, { t: 'soft3', id: 'U1', fun: 'Soft-starter' }]), ['L1', 'L2', 'L3']);
+    let r = f.forca(xs, 24, pr.concat([{ t: 'contator3', dev: 'K1', fun: 'Isolação' }, { t: 'soft3', id: 'U1', fun: 'SSW900' }]), ['L1', 'L2', 'L3']);
     f.motor(xs, r.y, r.redes, { fun: 'Motor ' + fmt(d.cv, 2) + ' cv', via: 'U1' });
-    const xa = 162, c0 = 184, c1 = 230, c2 = 266, c3 = 292, c4 = 318;
-    const b = comandoBase(f, xa, c4, [c0, c1, c2, c3, c4]);
-    f.serie(c0, b.y, f.yN, [NF('S0', { op: 'botao', fun: 'Desliga' }), { par: [[NA('S1', { op: 'botao', fun: 'Liga' })], [NA('K1')]], dx: 22 },
-      NF('U1.FALHA', { op: 'rele', rot: 'U1', fun: 'Falha', bornes: ['95', '96'] }), BOB('K1')], b.rede, 'CN');
-    f.serie(c1, b.y, f.yN, [NA('K1'), { t: 'entrada', id: 'U1', fun: 'Partida', bornes: ['DI1', 'COM'], fundo: true }], b.rede, 'CN');
-    f.serie(c2, b.y, f.yN, [NA('K1'), LAMP('H1', cr.liga, 'Ligado')], b.rede, 'CN');
-    f.serie(c3, b.y, f.yN, [NA('U1.FIM', { op: 'rele', rot: 'U1', fun: 'Fim rampa', bornes: ['13', '14'] }), LAMP('H2', cr.info, 'Regime')], b.rede, 'CN');
-    f.serie(c4, b.y, f.yN, [NA('U1.FALHA', { op: 'rele', rot: 'U1', fun: 'Falha', bornes: ['97', '98'] }), LAMP('H3', cr.falha, 'Falha')], b.rede, 'CN');
+    // entradas digitais no +24 V interno (borne 13); COM ligado ao 0 V pelo jumper de fábrica 11-12
+    const xa = 162, yB = 27, yT = 112;
+    f.yN = 240;
+    const cols = tres
+      ? [{ x: 178, di: 1, it: NA('S1', { op: 'botao', fun: 'Start' }) }, { x: 202, di: 2, it: NF('S0', { op: 'botao', fun: 'Stop' }) }, { x: 226, di: 3, it: NA('S3', { op: 'botao', fun: 'Reset' }) }]
+      : [{ x: 178, di: 1, it: NA('S1', { op: 'chave', fun: 'Gira/Para' }) }, { x: 202, di: 2, it: NA('S3', { op: 'botao', fun: 'Reset' }) }];
+    const x0v = 250, xCom = 262, x24 = 274;
+    f.texto(xa + 3, 19.5, 'U1 · SSW900 · entradas digitais no +24 V interno (borne 13)', 'fun');
+    colunasDI(f, cols, yB, yT, 'P24', x24);
+    f.fio('P24', [[x24, yB], [x24, yT]]);
+    f.fio('M24', [[x0v, yT], [x0v, yT - 7], [xCom, yT - 7], [xCom, yT]]);
+    f.texto((x0v + xCom) / 2, yT - 8.6, 'jumper de fábrica', 'borne', 'middle');
+    const di = function (n, x) { return { x: x, n: String(5 + n), s: 'DI' + n, rede: 'di' + n, tipo: 'di', int: 'M24', id: 'U1.DI' + n }; };
+    f.conector({ id: 'U1', rot: 'U1', fun: 'SSW900', x0: 168, x1: 282, y: yT,
+      bornes: [di(1, 178), di(2, 202), di(3, 226), { x: x0v, n: '11', s: '0 V', rede: 'M24' }, { x: xCom, n: '12', s: 'COM', rede: 'M24' }, { x: x24, n: '13', s: '+24 V', rede: 'P24' }],
+      nota: 'Relés: RL1 14-15 · RL2 16-17 · RL3 18 NA / 19 C / 20 NF (abaixo) · Control Supply 1-2' });
+    // 220 V: eletrônica, contator de isolação pelo RL1 e sinalização pelos relés
+    const c1 = 186, c2 = 214, c3 = 244, c4 = 272, c5 = 300;
+    const b = comandoBase(f, xa, c5, [c1, c2, c3, c4, c5], 138);
+    f.serie(c1, b.y, f.yN, [{ t: 'alim', id: 'U1', fun: 'Eletrônica', fundo: true }], b.rede, 'CN');
+    f.serie(c2, b.y, f.yN, [NA('U1.RUN', { op: 'rele', rot: 'U1', fun: 'RL1 Funcion.', bornes: ['14', '15'] }), BOB('K1')], b.rede, 'CN');
+    f.serie(c3, b.y, f.yN, [NA('K1'), LAMP('H1', cr.liga, 'Ligado')], b.rede, 'CN');
+    f.serie(c4, b.y, f.yN, [NA('U1.FIM', { op: 'rele', rot: 'U1', fun: 'RL2 T. plena', bornes: ['16', '17'] }), LAMP('H2', cr.info, 'Regime')], b.rede, 'CN');
+    f.serie(c5, b.y, f.yN, [NA('U1.FALHA', { op: 'rele', rot: 'U1', fun: 'RL3 Falha', bornes: ['19', '18'] }), LAMP('H3', cr.falha, 'Falha')], b.rede, 'CN');
     f.protecoes.unshift(p.protecao === 'fus+rt' ? 'F1' : 'Q1');
-    f.ops = [{ tipo: 'pulso', dev: 'S1', rot: 'S1 · Liga', sub: 'K1 e a partida do soft-starter' }, { tipo: 'pulso', dev: 'S0', rot: 'S0 · Desliga', sub: 'botão NF 11-12' }];
+    f.dis = tres ? { start: 1, stop: 2, reset: 3 } : { gira: 1, reset: 2 };
+    f.parametros = parametrosSSW900(p, d, tres);
+    f.ops = [];
+    if (p.emergencia) f.ops.push({ tipo: 'trava', dev: 'SE1', rot: 'SE1 · Emergência', sub: 'cogumelo com trava (clique de novo para destravar)' });
+    if (tres) f.ops.push({ tipo: 'pulso', dev: 'S1', rot: 'S1 · Start', sub: 'pulso NA na DI1 (C4.1.1 = 2)' }, { tipo: 'pulso', dev: 'S0', rot: 'S0 · Stop', sub: 'NF na DI2 (C4.1.2 = 3)' }, { tipo: 'pulso', dev: 'S3', rot: 'S3 · Reset', sub: 'DI3 (C4.1.3 = 11)' });
+    else f.ops.push({ tipo: 'comuta', dev: 'S1', rot: 'S1 · Gira / para', sub: 'comutador na DI1 (C4.1.1 = 1)' }, { tipo: 'pulso', dev: 'S3', rot: 'S3 · Reset', sub: 'DI2 (C4.1.2 = 11)' });
     if (p.protecao !== 'fus+rt') f.ops.push({ tipo: 'chave', dev: 'Q1', rot: 'Q1 · Disjuntor-motor', sub: 'liga / desliga a força' });
-    f.ops.push({ tipo: 'falhaDev', dev: 'U1', rot: 'Falha no soft-starter', sub: 'relé de falha 95-96 / 97-98' });
-    f.estado = ['Q1', 'F1', 'K1', 'U1', 'M1', 'H1', 'H2', 'H3'];
-    f.explica = 'K1 (contator de isolação) liga a força e, pelo auxiliar, a entrada de partida DI1 do soft-starter U1, que eleva a tensão do motor em rampa de ' + num(p.rampa, 10) +
-      ' s (partida suave, corrente de partida reduzida). No fim da rampa o relé 13-14 fecha (H2, regime; em muitos modelos o bypass interno assume). O relé de falha abre o 95-96 (desliga K1) e fecha o 97-98 (H3). ' +
-      'Soft-starter para ' + d.soft + ' A (≥ In ' + fmt(d.In, 1) + ' A); a proteção de sobrecarga fica no próprio U1.';
+    f.ops.push({ tipo: 'falhaDev', dev: 'U1', rot: 'Falha na soft-starter', sub: 'RL3 fecha; RL1 abre e K1 cai' });
+    f.estado = ['Q1', 'F1', 'SE1', 'U1', 'K1', 'M1', 'H1', 'H2', 'H3'];
+    f.explica = (tres ? 'Comando a 3 fios: o pulso de S1 (Start, NA) na DI1 parte e o selo é interno à SSW900; S0 (Stop, NF) na DI2 para. '
+      : 'Comando a 2 fios: S1 fechado na DI1 parte e mantém; aberto, para. ') +
+      'Com a partida, o relé RL1 (Funcionamento, C4.2.1 = 1) liga o contator de isolação K1 e a SSW eleva a tensão do motor de ' + num(p.tensaoIni, 30) + ' % a 100 % em até ' + num(p.rampa, 10) +
+      ' s, limitando a corrente a ' + num(p.limCorrente, 300) + ' % de In. No fim da rampa o RL2 (tensão plena) acende H2 e o bypass interno assume. Em falha, o RL3 acende H3 e o RL1 abre (K1 cai); S3 na DI reseta. ' +
+      'Soft-starter para ' + d.soft + ' A (≥ In ' + fmt(d.In, 1) + ' A); a sobrecarga do motor é protegida pela própria SSW.';
     return f;
   };
 
   C.inversor = function (p, d) {
-    const f = novaFolha(p, d, { titulo: 'Inversor de frequência', sub: 'Motor ' + fmt(d.cv, 2) + ' cv · ' + d.V + ' V 3~ · In ' + fmt(d.In, 1) + ' A · comando a 2 fios (24 Vcc interno)' });
+    const tres = p.fios === '3';
+    const f = novaFolha(p, d, { titulo: 'Inversor de frequência', sub: 'Motor ' + fmt(d.cv, 2) + ' cv · ' + d.V + ' V 3~ · In ' + fmt(d.In, 1) + ' A · WEG CFW500 · comando a ' + (tres ? '3' : '2') + ' fios · velocidade pelo potenciômetro' });
     f.fontes.push({ rede: 'P24', fase: 7 }, { rede: 'M24', n: true });
+    f.fixos = { P24: '+24', M24: 'GND' };
     const xs = [52, 64, 76], cr = cores(p);
     f.fases(xs, 24);
     const pr = protecaoForca(p, d);
     if (pr[0].t === 'dm3') pr[0].soMag = false;
-    let r = f.forca(xs, 24, pr.concat([{ t: 'inv3', id: 'U1', fun: 'Inversor' }]), ['L1', 'L2', 'L3']);
+    let r = f.forca(xs, 24, pr.concat([{ t: 'inv3', id: 'U1', fun: 'CFW500' }]), ['L1', 'L2', 'L3']);
     f.motor(xs, r.y, r.redes, { fun: 'Motor ' + fmt(d.cv, 2) + ' cv', via: 'U1' });
-    // comando a 2 fios no 24 Vcc do inversor
-    const xa = 162, c0 = 176, c1 = 206, c2 = 238;
-    f.texto(xa + 3, 19.5, 'U1 · +24 Vcc interno', 'fun');
-    f.fio('P24', [[xa, 15.5], [xa, 22], [c1, 22]]); f.ponto('P24', c0, 22);
-    f.serie(c0, 22, 118, [NA('S1', { op: 'chave', fun: 'Liga', bornes: ['13', '14'] }), { t: 'entrada', id: 'U1.DI1', fun: 'Gira', bornes: ['DI1', 'COM'], fundo: true }], 'P24', 'M24');
-    f.serie(c1, 22, 118, [NA('S2', { op: 'chave', fun: 'Sentido', bornes: ['13', '14'] }), { t: 'entrada', id: 'U1.DI2', fun: 'Anti-hor.', bornes: ['DI2', 'COM'], fundo: true }], 'P24', 'M24');
-    f.trilho('M24', 118, xa + 8, c1, [c0, c1]);
-    f.texto(xa + 6, 119, 'COM', 'borne', 'end');
-    f.el({ t: 'pot', id: 'R1', x: c2, y: 30, fun: 'Velocidade (AI1)' });
-    // sinalização em 220 V pelos relés do inversor
-    const yS = 132, s1 = 262, s2 = 296;
-    f.texto(xa, yS - 4, (f.ff ? 'L1 / L2 · ' : 'L1 · N · ') + d.Vc + ' V~ (sinalização)', 'fun');
-    f.fio('CL', [[xa, yS - 2], [xa, yS]]);
-    f.el({ t: 'fusivel', id: 'F21', x: xa, y: yS, h: 16, a: 'CL', b: 'c0', bornes: ['1', '2'], fun: '2 A gL' });
-    f.fio('c0', [[xa, yS + 16], [xa, yS + 22]]);
-    f.trilho('c0', yS + 22, xa, s2, [s1, s2]);
-    f.trilho('CN', f.yN, xa + 8, s2, [s1, s2]); f.texto(xa + 6, f.yN + 1, f.ff ? 'L2' : 'N', 'rot', 'end');
-    f.serie(s1, yS + 22, f.yN, [NA('U1.RUN', { op: 'rele', rot: 'U1', fun: 'Em operação', bornes: ['RL1', 'C1'] }), LAMP('H1', cr.liga, 'Gira')], 'c0', 'CN');
-    f.serie(s2, yS + 22, f.yN, [NA('U1.FALHA', { op: 'rele', rot: 'U1', fun: 'Falha', bornes: ['RL2', 'C2'] }), LAMP('H3', cr.falha, 'Falha')], 'c0', 'CN');
+    // entradas digitais NPN (P0271 = 0): o contato fecha a DI com o GND (borne 4)
+    const xa = 162, yB = 27, yT = 112;
+    f.yN = 240;
+    const cols = tres
+      ? [{ x: 174, di: 1, it: NA('S1', { op: 'botao', fun: 'Liga' }) }, { x: 196, di: 2, it: NF('S0', { op: 'botao', fun: 'Desliga' }) },
+        { x: 218, di: 3, it: NA('S2', { op: 'chave', fun: 'Sentido' }) }, { x: 240, di: 4, it: NA('S3', { op: 'botao', fun: 'Reset' }) }]
+      : [{ x: 174, di: 1, it: NA('S1', { op: 'chave', fun: 'Gira/Para' }) }, { x: 196, di: 2, it: NA('S2', { op: 'chave', fun: 'Sentido' }) }, { x: 218, di: 3, it: NA('S3', { op: 'botao', fun: 'Reset' }) }];
+    const xG = 256, xAI = 269, x10 = 282, x24 = 295, xDO = 308, yP = 60, yK = 42;
+    f.texto(xa + 3, 19.5, 'U1 · CFW500-IOS · entradas digitais NPN: o contato liga a DI ao GND (borne 4)', 'fun');
+    colunasDI(f, cols, yB, yT, 'M24', xG);
+    f.fio('M24', [[xG, yB], [xG, yT]]);
+    // potenciômetro: extremos em +10 V e GND, cursor na AI1
+    f.ponto('M24', xG, yP);
+    f.fio('M24', [[xG, yP], [xAI - 6, yP]]);
+    f.fio('p10', [[xAI + 6, yP], [x10, yP], [x10, yT]]);
+    f.fio('ai1', [[xAI, yP + 5], [xAI, yT]]);
+    f.el({ t: 'pot', id: 'R1', x: xAI, y: yP, fun: '10 kΩ' });
+    // DO2 (transistor NPN) aciona o relé de interface KA1 no +24 V
+    f.fio('P24', [[x24, yT], [x24, yK], [xDO, yK]]);
+    f.serie(xDO, yK, yT, [BOB('KA1', { fun: 'Falha', vcc: true, refLado: true })], 'P24', 'do2');
+    const di = function (n, x) { return { x: x, n: String(2 * n - 1), s: 'DI' + n, rede: 'di' + n, tipo: 'di', int: 'P24', id: 'U1.DI' + n }; };
+    f.conector({ id: 'U1', rot: 'U1', fun: 'CFW500-IOS', x0: 166, x1: 316, y: yT,
+      bornes: [di(1, 174), di(2, 196), di(3, 218), di(4, 240), { x: xG, n: '4', s: 'GND', rede: 'M24' }, { x: xAI, n: '6', s: 'AI1', rede: 'ai1' },
+        { x: x10, n: '8', s: '+10 V', rede: 'p10' }, { x: x24, n: '9', s: '+24 V', rede: 'P24' }, { x: xDO, n: '10', s: 'DO2', rede: 'do2', tipo: 'do', int: 'M24', id: 'U1.DO2' }],
+      nota: 'DO1 (relé): 11 NA · 13 C · 15 NF (H1, abaixo) · chave DIP da AI1 em V (0–10 V)' });
+    // sinalização em 220 V: DO1 (relé) e KA1
+    const s1 = 204, s2 = 240;
+    const b = comandoBase(f, xa, s2, [s1, s2], 138, ' (sinalização)');
+    f.serie(s1, b.y, f.yN, [NA('U1.RUN', { op: 'rele', rot: 'U1', fun: 'DO1 Run', bornes: ['13', '11'] }), LAMP('H1', cr.liga, 'Gira')], b.rede, 'CN');
+    f.serie(s2, b.y, f.yN, [NA('KA1'), LAMP('H3', cr.falha, 'Falha')], b.rede, 'CN');
     f.protecoes = [p.protecao === 'fus+rt' ? 'F1' : 'Q1', 'F21'];
-    f.ops = [{ tipo: 'comuta', dev: 'S1', rot: 'S1 · Liga / desliga', sub: 'seletor 2 posições (DI1)' }, { tipo: 'comuta', dev: 'S2', rot: 'S2 · Sentido', sub: 'aberto = horário; fechado = anti-horário (DI2)' },
-      { tipo: 'faixa', dev: 'R1', rot: 'R1 · Velocidade', min: 0, max: 100, passo: 5, unid: '%' }];
+    f.dis = tres ? { liga: 1, desliga: 2, sentido: 3, reset: 4 } : { gira: 1, sentido: 2, reset: 3 };
+    f.parametros = parametrosCFW500(p, d, tres);
+    f.ops = tres
+      ? [{ tipo: 'pulso', dev: 'S1', rot: 'S1 · Liga', sub: 'pulso NA na DI1 (P0263 = 6)' }, { tipo: 'pulso', dev: 'S0', rot: 'S0 · Desliga', sub: 'NF na DI2 (P0264 = 7)' },
+        { tipo: 'comuta', dev: 'S2', rot: 'S2 · Sentido', sub: 'DI3 (P0265 = 8): fechado = anti-horário' }, { tipo: 'pulso', dev: 'S3', rot: 'S3 · Reset', sub: 'DI4 (P0266 = 20)' }]
+      : [{ tipo: 'comuta', dev: 'S1', rot: 'S1 · Gira / para', sub: 'comutador na DI1 (P0263 = 1)' }, { tipo: 'comuta', dev: 'S2', rot: 'S2 · Sentido', sub: 'DI2 (P0264 = 8): fechado = anti-horário' },
+        { tipo: 'pulso', dev: 'S3', rot: 'S3 · Reset', sub: 'DI3 (P0265 = 20)' }];
+    f.ops.push({ tipo: 'faixa', dev: 'R1', rot: 'R1 · Velocidade (AI1)', min: 0, max: 100, passo: 5, unid: '%' });
     if (p.protecao !== 'fus+rt') f.ops.push({ tipo: 'chave', dev: 'Q1', rot: 'Q1 · Disjuntor', sub: 'liga / desliga a força' });
-    f.ops.push({ tipo: 'falhaDev', dev: 'U1', rot: 'Falha no inversor', sub: 'sobrecorrente / sobretensão' });
-    f.estado = ['Q1', 'F1', 'U1', 'M1', 'H1', 'H3'];
-    f.explica = 'O inversor U1 retifica a rede e sintetiza no motor tensão e frequência variáveis (V/f), de 0 a 60 Hz com rampa de aceleração. Comando a 2 fios no 24 Vcc interno: S1 fechado na DI1 = gira; S2 na DI2 = sentido anti-horário; ' +
-      'o potenciômetro R1 (10 kΩ na AI1) ajusta a velocidade. Os relés RL1 (em operação) e RL2 (falha) acendem H1 e H3. Inversor para ' + d.inv + ' A (≥ In ' + fmt(d.In, 1) + ' A); a sobrecarga do motor é feita pelo próprio U1 (ajuste da corrente do motor).';
+    f.ops.push({ tipo: 'falhaDev', dev: 'U1', rot: 'Falha no inversor', sub: 'sobrecorrente / sobretensão: DO2 liga KA1' });
+    f.estado = ['Q1', 'F1', 'U1', 'M1', 'KA1', 'H1', 'H3'];
+    f.explica = 'O inversor U1 (CFW500) retifica a rede e sintetiza no motor tensão e frequência variáveis (V/f). ' +
+      (tres ? 'Comando a 3 fios: o pulso de S1 (NA) na DI1 liga e o selo é interno; S0 (NF) na DI2 desliga pela rampa; S2 na DI3 escolhe o sentido e S3 na DI4 reseta falhas. '
+        : 'Comando a 2 fios: S1 fechado na DI1 gira, aberto para pela rampa; S2 na DI2 escolhe o sentido e S3 na DI3 reseta falhas. ') +
+      'As entradas são NPN: cada contato fecha a DI com o GND (borne 4). O potenciômetro R1 (+10 V, AI1, GND) dá a referência de ' + num(p.fmin, 3) + ' a ' + num(p.fmax, 60) + ' Hz, com rampas de ' + num(p.rampa, 10) + ' s (P0100) e ' + num(p.desacel, 10) +
+      ' s (P0101). O relé DO1 (Run) acende H1; a DO2 (transistor) liga o relé de interface KA1, que acende H3 na falha. Inversor para ' + d.inv + ' A (≥ In ' + fmt(d.In, 1) + ' A); a sobrecarga do motor é protegida pelo próprio U1 (P0156).';
     f.fisica = 'inversor';
     return f;
   };
@@ -672,7 +823,7 @@ window.App = window.App || {};
 
   /** Número de cada fio de comando (como a numeração automática do QElectroTech): 1, 2, 3… na ordem do desenho. */
   function numerarFios(f) {
-    const fixos = { CL: f.ff ? 'L1' : 'L1', CN: f.ff ? 'L2' : 'N', P24: '+24', M24: 'COM' };
+    const fixos = Object.assign({ CL: f.ff ? 'L1' : 'L1', CN: f.ff ? 'L2' : 'N', P24: '+24', M24: 'COM' }, f.fixos || {});
     const forca = {};
     f.els.forEach(function (e) { if (e.xs) [].concat(e.a || [], e.b || [], e.z || []).forEach(function (r) { forca[r] = true; }); });
     ['L1', 'L2', 'L3', 'N', 'PE', 'Y'].forEach(function (r) { forca[r] = true; });
@@ -747,12 +898,16 @@ window.App = window.App || {};
       const ie = f.modelo === 'estrela' ? (k === 'K3' ? d.kEst : d.kTri) : f.modelo === 'camara' && k === 'K2' ? d.kDegelo : f.modelo === 'iluminacao' ? d.kLuz : d.kLinha;
       add(k, 'Contator tripolar ' + ie + ' A (AC-3), bobina ' + bob + ', ' + Math.max(a.na, 1) + 'NA' + (a.nf ? '+' + a.nf + 'NF' : '') + ' auxiliares (' + (ks[k].fun || '') + ')');
     });
-    els.filter(function (e) { return e.t === 'bobina' && !ks[e.dev] && !e.tempo; }).forEach(function (e) { const a = auxDe(e.dev); add(e.dev, 'Contator auxiliar / relé ' + bob + ', ' + a.na + 'NA+' + a.nf + 'NF'); });
+    els.filter(function (e) { return e.t === 'bobina' && !ks[e.dev] && !e.tempo; }).forEach(function (e) {
+      const a = auxDe(e.dev);
+      if (e.vcc) add(e.dev, 'Relé de interface 24 Vcc (borne / trilho DIN) com diodo de roda livre, ' + a.na + 'NA' + (a.nf ? '+' + a.nf + 'NF' : '') + ' — ' + (e.fun || '').toLowerCase());
+      else add(e.dev, 'Contator auxiliar / relé ' + bob + ', ' + a.na + 'NA+' + a.nf + 'NF');
+    });
     els.filter(function (e) { return e.t === 'bobina' && e.tempo; }).forEach(function (e) { add(e.dev, 'Relé de tempo ' + (e.tempo.tipo === 'on' ? 'com retardo na energização' : 'com retardo na desenergização') + ', ' + bob + ', ajuste em ' + e.tempo.t + ' s, contato reversor (15-16 / 15-18)'); });
     if (tem(function (e) { return e.t === 'termico3'; })) add('F7', 'Relé térmico de sobrecarga, faixa ' + fmtFaixa(d.rt) + ', ajuste em ' + fmt(d.rtAjuste, 1) + ' A, contatos 95-96 / 97-98');
-    if (tem(function (e) { return e.t === 'soft3'; })) add('U1', 'Soft-starter ' + d.soft + ' A, ' + d.V + ' V, com relés de fim de rampa e de falha, entrada de partida em ' + bob);
-    if (tem(function (e) { return e.t === 'inv3'; })) add('U1', 'Inversor de frequência ' + d.inv + ' A (≥ ' + fmt(d.cv, 2) + ' cv), ' + d.V + ' V, entradas digitais 24 Vcc, 2 relés de saída');
-    if (tem(function (e) { return e.t === 'pot'; })) add('R1', 'Potenciômetro 10 kΩ linear com knob (referência de velocidade)');
+    if (tem(function (e) { return e.t === 'soft3'; })) add('U1', 'Soft-starter WEG SSW900 ' + d.soft + ' A (≥ In ' + fmt(d.In, 1) + ' A), ' + d.V + ' V, bypass interno, 3 relés (RL1 funcionamento, RL2 tensão plena, RL3 falha), eletrônica 110–240 V~');
+    if (tem(function (e) { return e.t === 'inv3'; })) add('U1', 'Inversor de frequência WEG CFW500 ' + d.inv + ' A (≥ ' + fmt(d.cv, 2) + ' cv), ' + d.V + ' V 3~, com módulo plug-in CFW500-IOS (4 DI, AI1, DO1 relé, DO2 transistor)');
+    if (tem(function (e) { return e.t === 'pot'; })) add('R1', 'Potenciômetro linear 10 kΩ com knob (referência de velocidade: +10 V, AI1 e GND do inversor)');
     if (tem(function (e) { return e.t === 'alim'; })) add('A1', 'Controlador digital de refrigeração com sensores de câmara e de evaporador, saídas compressor, degelo e ventilação, alimentação ' + bob);
     if (tem(function (e) { return e.t === 'resist3'; })) add('E1', 'Resistências de degelo ' + fmt(d.potDegelo, 1) + ' kW total, ligação em estrela ' + d.V + ' V');
     els.filter(function (e) { return e.t === 'motor1'; }).forEach(function (e) { add(e.id, 'Motor monofásico ' + (f.ff ? d.V : d.Vfn) + ' V do ' + String(e.fun || '').toLowerCase()); });
@@ -787,6 +942,7 @@ window.App = window.App || {};
     const S = { press: {}, trava: {}, liga: {}, trip: {}, bob: {}, atu: {}, sel: {}, saida: {}, temp: {}, dev: {}, agora: 0, inter: true, log: [], vars: {}, falhas: {} };
     f.els.forEach(function (e) { if (/^(disj3|dm3|disj1)$/.test(e.t)) S.liga[e.id] = true; });
     (f.ops || []).forEach(function (o) { if (o.tipo === 'seletor') S.sel[o.dev] = o.pos[o.pos.length - 1][0]; });
+    f.els.forEach(function (e) { if (e.t === 'soft3' || e.t === 'inv3') S.dev[e.id] = { p: 0, freq: 0, fs: 0, saida: false, run: false }; });
     if (f.modelo === 'inversor') { S.sel.S1 = ''; S.sel.S2 = ''; S.vars.R1 = 70; }
     if (FIS[f.fisica]) FIS[f.fisica].ini(S, f);
     return S;
@@ -832,6 +988,10 @@ window.App = window.App || {};
         case 'termico3': e.a.forEach(function (r, i) { out.push({ a: r, b: e.b[i], on: true }); }); break;
         case 'soft3': case 'inv3': e.a.forEach(function (r, i) { out.push({ a: r, b: e.b[i], on: !!(S.dev[e.id] && S.dev[e.id].saida) }); }); break;
         case 'bobina': case 'lampada': case 'motor1': case 'alim': case 'entrada': case 'valvula': case 'luminaria': out.push({ a: e.a, b: e.b, carga: e }); break;
+        case 'conector': e.bornes.forEach(function (b) {
+          if (b.tipo === 'di') out.push({ a: b.rede, b: b.int, carga: b.carga || (b.carga = { t: 'entrada', id: b.id }) });
+          else if (b.tipo === 'do') out.push({ a: b.rede, b: b.int, on: !!S.saida[b.id] });
+        }); break;
         default: break;
       }
     });
@@ -920,7 +1080,7 @@ window.App = window.App || {};
         if (!!S.bob[id] !== on) {
           S.bob[id] = on; mudou = true;
           if (f.tempos[id]) S.temp[id] = S.agora;
-          registrar(S, (e.t === 'bobina' ? id + (on ? ' energizado (A1-A2).' : ' desenergizado.') : e.t === 'alim' ? 'Controlador ' + id + (on ? ' alimentado.' : ' sem alimentação.') :
+          registrar(S, (e.t === 'bobina' ? id + (on ? ' energizado (A1-A2).' : ' desenergizado.') : e.t === 'alim' ? (e.fun === 'Eletrônica' ? 'Eletrônica de ' + id + (on ? ' alimentada (Control Supply).' : ' sem alimentação.') : 'Controlador ' + id + (on ? ' alimentado.' : ' sem alimentação.')) :
             e.t === 'valvula' ? 'Válvula ' + id + (on ? ' aberta (bobina energizada).' : ' fechada.') : 'Entrada ' + id + (on ? ' acionada.' : ' desacionada.')), e.t === 'alim' && !on);
           break;
         }
@@ -952,29 +1112,61 @@ window.App = window.App || {};
     R = resolver(f, S);
     return R;
   }
-  /** Soft-starter e inversor: habilitação, rampa e relés de saída. */
+  /**
+   * Soft-starter e inversor: comando pelas entradas digitais (2 fios = nível; 3 fios = pulso de partida com o selo interno, enquanto a
+   * entrada de parada NF estiver fechada), reset de falha pela DI, rampas e saídas (relés / transistor).
+   */
   function dispositivos(f, S, R, dt) {
+    const m = f.dis || {};
     f.els.filter(function (e) { return e.t === 'soft3' || e.t === 'inv3'; }).forEach(function (e) {
-      const D = S.dev[e.id] || (S.dev[e.id] = { p: 0, freq: 0, saida: false });
+      const D = S.dev[e.id] || (S.dev[e.id] = { p: 0, freq: 0, fs: 0, saida: false, run: false });
       const rede = e.a.every(function (r) { return R.pot[r] && R.pot[r].f.size === 1; });
+      // a eletrônica da soft-starter tem alimentação própria (Control Supply); a do inversor vem do barramento CC
+      const eletr = e.t === 'soft3' ? !!R.energ[e.id] : rede;
+      const di = function (n) { return !!n && eletr && !!R.energ[e.id + '.DI' + n]; };
+      if (S.falhas[e.id] && di(m.reset)) { S.falhas[e.id] = false; registrar(S, e.id + ': falha resetada pela DI' + m.reset + '.'); }
+      const antes = !!D.run;
+      if (!eletr || S.falhas[e.id]) D.run = false;
+      else if (m.stop || m.desliga) { if (!di(m.stop || m.desliga)) D.run = false; else if (di(m.start || m.liga)) D.run = true; }   // 3 fios
+      else D.run = di(m.gira);                                                                                                 // 2 fios
+      if (D.run !== antes && eletr && !S.falhas[e.id]) registrar(S, e.id + (D.run ? ': comando de partida pela DI' + (m.start || m.liga || m.gira) + (m.stop || m.desliga ? ' (selo interno, 3 fios).' : ' (2 fios).') : ': comando de parada.'));
       if (e.t === 'soft3') {
-        const cmd = !!R.energ[e.id] && rede && !S.falhas[e.id];
-        const T = num(f.p.rampa, 10);
-        if (cmd) { D.p = Math.min(1, D.p + dt / T); D.saida = true; } else { D.p = 0; D.saida = false; }
-        const fim = D.p >= 1 - 1e-9;
-        if (!!S.saida[e.id + '.FIM'] !== fim) { S.saida[e.id + '.FIM'] = fim; if (fim) registrar(S, e.id + ': fim da rampa, motor em regime (13-14 fechou).'); }
+        const T = Math.max(0.1, num(f.p.rampa, 10)), Tp = num(f.p.paradaSoft, 0), ini = num(f.p.tensaoIni, 30) / 100;
+        if (D.run && rede) { D.p = Math.min(1, D.p + dt / T); D.parando = false; }
+        else if (!D.run && D.p > 0 && Tp > 0 && rede && eletr && !S.falhas[e.id] && (D.parando || antes)) { D.parando = true; D.p = Math.max(0, D.p - dt / Tp); if (!D.p) D.parando = false; }
+        else { D.p = 0; D.parando = false; }
+        D.saida = D.p > 0 || (D.run && rede);
+        D.v = D.saida ? Math.round(100 * (ini + (1 - ini) * D.p)) : 0;
+        const run = D.run || !!D.parando;
+        if (!!S.saida[e.id + '.RUN'] !== run) { S.saida[e.id + '.RUN'] = run; registrar(S, e.id + (run ? ': RL1 (funcionamento) fechou — liga K1.' : ': RL1 abriu — K1 cai.')); }
+        const fim = D.run && D.p >= 1 - 1e-9;
+        if (!!S.saida[e.id + '.FIM'] !== fim) { S.saida[e.id + '.FIM'] = fim; if (fim) registrar(S, e.id + ': tensão plena — RL2 fechou, bypass interno.'); }
       } else {
-        const run = !!R.energ[e.id + '.DI1'] && rede && !S.falhas[e.id];
-        const alvo = run ? 60 * (num(S.vars.R1, 70) / 100) : 0;
-        const acc = 60 / num(f.p.rampa, 5);
-        D.freq = D.freq < alvo ? Math.min(alvo, D.freq + acc * dt) : Math.max(alvo, D.freq - acc * dt);
-        if (!rede) D.freq = 0;
-        D.sentido = R.energ[e.id + '.DI2'] ? 'a' : 'h';
+        const fmax = num(f.p.fmax, 60), fmin = num(f.p.fmin, 3);
+        const ref = Math.min(fmax, Math.max(fmin, fmax * num(S.vars.R1, 70) / 100));
+        const sentido = di(m.sentido) ? -1 : 1;
+        const alvo = D.run ? sentido * ref : 0;
+        const acc = fmax / Math.max(0.1, num(f.p.rampa, 10)), dec = fmax / Math.max(0.1, num(f.p.desacel, 10));
+        if (!rede || S.falhas[e.id]) D.fs = 0;   // sem rede ou em falha: o motor para por inércia
+        else if (D.fs !== alvo) {
+          const acelera = Math.abs(alvo) > Math.abs(D.fs) && (D.fs === 0 || Math.sign(alvo) === Math.sign(D.fs));
+          const passo = (acelera ? acc : dec) * dt;
+          D.fs = Math.abs(alvo - D.fs) <= passo ? alvo : D.fs + Math.sign(alvo - D.fs) * passo;
+        }
+        D.freq = Math.abs(D.fs);
+        if (D.freq > 0.05) D.sentido = D.fs < 0 ? 'a' : 'h';
         D.saida = D.freq > 0.05;
-        if (!!S.saida[e.id + '.RUN'] !== D.saida) { S.saida[e.id + '.RUN'] = D.saida; registrar(S, e.id + (D.saida ? ': saída ativa (RL1).' : ': parado (RL1 abriu).')); }
+        if (!!S.saida[e.id + '.RUN'] !== D.saida) { S.saida[e.id + '.RUN'] = D.saida; registrar(S, e.id + (D.saida ? ': saída ativa — DO1 (Run) fechou.' : ': parado — DO1 abriu.')); }
       }
       S.saida[e.id + '.FALHA'] = !!S.falhas[e.id];
+      S.saida[e.id + '.DO2'] = !!S.falhas[e.id] && eletr;
     });
+  }
+  /** Depois de uma ação na tela: resolve, deixa os dispositivos reagirem (sem avançar o tempo) e resolve de novo. */
+  function reagir(f, S) {
+    let R = resolver(f, S);
+    if (Object.keys(S.dev).length) { dispositivos(f, S, R, 0); R = resolver(f, S); }
+    return R;
   }
 
   /* ------------------------------------------------------------------ física dos modelos */
@@ -1133,8 +1325,16 @@ window.App = window.App || {};
   FIS.inversor = {
     ini: function () {},
     passo: function () {},
-    medidas: function (S) { const D = S.dev.U1 || { freq: 0 }; return [{ rot: 'Frequência', v: D.freq, u: 'Hz', nd: 1, min: 0, max: 60, lim: [] }, { rot: 'Rotação (4 polos)', v: D.freq * 30 * 0.97, u: 'rpm', nd: 0, min: 0, max: 1800, lim: [] }]; },
-    visor: function (S) { const D = S.dev.U1 || { freq: 0 }; return { valor: D.freq.toFixed(1), unid: 'Hz', leds: [['RUN', !!D.saida, 'v'], ['REV', D.sentido === 'a'], ['FLT', !!S.falhas.U1]], linha: (D.saida ? (D.sentido === 'a' ? 'Anti-horário' : 'Horário') : 'Parado') + ' · referência ' + num(S.vars.R1, 70) + ' % (' + (0.6 * num(S.vars.R1, 70)).toFixed(0) + ' Hz)' }; }
+    medidas: function (S, f) {
+      const D = S.dev.U1 || { freq: 0 }, fmax = num(f && f.p.fmax, 60);
+      return [{ rot: 'Frequência', v: D.freq, u: 'Hz', nd: 1, min: 0, max: fmax, lim: [] }, { rot: 'Rotação (4 polos)', v: D.freq * 30 * 0.97, u: 'rpm', nd: 0, min: 0, max: fmax * 30, lim: [] }];
+    },
+    visor: function (S, f) {
+      const D = S.dev.U1 || { freq: 0 }, fmax = num(f && f.p.fmax, 60), fmin = num(f && f.p.fmin, 3);
+      const ref = Math.min(fmax, Math.max(fmin, fmax * num(S.vars.R1, 70) / 100));
+      return { valor: D.freq.toFixed(1), unid: 'Hz', leds: [['RUN', !!D.saida, 'v'], ['REV', D.sentido === 'a' && !!D.saida], ['FLT', !!S.falhas.U1]],
+        linha: (D.saida ? (D.sentido === 'a' ? 'Anti-horário' : 'Horário') : D.run ? 'Partindo' : 'Parado') + ' · AI1 ' + num(S.vars.R1, 70) + ' % → ' + ref.toFixed(1) + ' Hz' };
+    }
   };
   function hm(s) { const m = String(s).match(/(\d{1,2}):(\d{2})/); return m ? (Number(m[1]) * 3600 + Number(m[2]) * 60) : 0; }
 
@@ -1143,7 +1343,7 @@ window.App = window.App || {};
     return {
       modelo: 'direta', titulo: '', clienteId: '', obra: '', endereco: '', data: '', desenhista: '',
       tensao: '380', comando: 'FN', cv: 5, inPlaca: '', protecao: 'dm+rt', emergencia: false, sinalizacao: 'iec', interBotoes: false,
-      tempoY: 8, rampa: 10, retardo: 180, camara: 'resfriados', degelo: 'eletrico', potDegelo: 3, potLuz: 1.2, progLiga: '17:30', progDesliga: '23:30', notas: ''
+      tempoY: 8, rampa: 10, retardo: 180, fios: '2', desacel: 10, fmin: 3, fmax: 60, tensaoIni: 30, limCorrente: 300, paradaSoft: 0, camara: 'resfriados', degelo: 'eletrico', potDegelo: 3, potLuz: 1.2, progLiga: '17:30', progDesliga: '23:30', notas: ''
     };
   }
   function normalizar(p) {
@@ -1158,6 +1358,6 @@ window.App = window.App || {};
     MODELOS: MODELOS, CV: CV, AC3: AC3, RT: RT, DM: DM, FUS: FUS, TENSOES: TENSOES, PROTECOES: PROTECOES, ALT: ALT, ALT3: ALT3,
     num: num, fmt: fmt, modelo: modelo, correnteMotor: correnteMotor, faixa: faixa, caboMotor: caboMotor, dimensionar: dimensionar,
     montar: montar, novo: novo, normalizar: normalizar,
-    novoEstado: novoEstado, resolver: resolver, passo: passo, contando: contando, atuado: atuado, conduz: conduz, ligado: ligado, registrar: registrar, FIS: FIS, hhmm: hhmm
+    novoEstado: novoEstado, resolver: resolver, passo: passo, reagir: reagir, contando: contando, atuado: atuado, conduz: conduz, ligado: ligado, registrar: registrar, FIS: FIS, hhmm: hhmm
   };
 })(window.App);

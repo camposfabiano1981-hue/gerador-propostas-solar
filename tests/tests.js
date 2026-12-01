@@ -3523,17 +3523,67 @@
       cont(est.f, 'KT1', 'NF')[0] === '15-16' && cont(est.f, 'KT1', 'NA')[0] === '15-18', [y0, R.tri.M1]);
     est.S.bob.K3 = true;
     ok('comandos: K2 e K3 intertravados (os NF 21-22 / 41-42 impedem os dois juntos)', (function () { est.res(); return !(est.S.bob.K2 && est.S.bob.K3); })());
-    // soft-starter e inversor
-    const sf = modelo('soft', { rampa: 4 });
-    sf.pulso('S1'); for (let i = 0; i < 25; i++) R = sf.passo(0.2);
-    ok('comandos: soft-starter — rampa e relé de fim de rampa (H2)', sf.S.dev.U1.p === 1 && sf.S.saida['U1.FIM'] && R.energ.H2 && R.tri.M1.gira);
-    sf.S.falhas.U1 = true; R = sf.passo(0.1);
-    ok('comandos: falha do soft-starter abre o 95-96 (K1 cai) e acende H3', !sf.S.bob.K1 && R.energ.H3);
-    const inv = modelo('inversor', { rampa: 2 });
+    // soft-starter WEG SSW900 e inversor WEG CFW500: comando a 2 e a 3 fios, potenciômetro e tabela de parâmetros
+    const reag = function (x) { return CC.reagir(x.f, x.S); };
+    const pulsoR = function (x, dev) { x.S.press[dev] = true; reag(x); x.S.press[dev] = false; return reag(x); };
+    const linhaP = function (x, cod) { return x.f.parametros.linhas.find(function (l) { return l[0] === cod; }) || []; };
+    const sf = modelo('soft', { rampa: 4, fios: '3' });
+    pulsoR(sf, 'S1');
+    ok('comandos: SSW900 a 3 fios — o pulso de Start (NA) na DI1 fica selado na soft-starter e o RL1 (funcionamento) liga K1', sf.S.dev.U1.run && sf.S.bob.K1 && !sf.S.press.S1);
+    for (let i = 0; i < 25; i++) R = sf.passo(0.2);
+    ok('comandos: soft-starter — rampa de tensão e RL2 (tensão plena) acende H2', sf.S.dev.U1.p === 1 && sf.S.saida['U1.FIM'] && R.energ.H2 && R.tri.M1.gira);
+    pulsoR(sf, 'S0');
+    ok('comandos: SSW900 — Stop (NF) na DI2 desfaz o selo: RL1 abre e K1 cai', !sf.S.dev.U1.run && !sf.S.bob.K1);
+    pulsoR(sf, 'S1'); sf.S.falhas.U1 = true; R = sf.passo(0.1);
+    const falhaSoft = !sf.S.bob.K1 && R.energ.H3;
+    pulsoR(sf, 'S3');
+    ok('comandos: falha da soft-starter — RL3 acende H3 e o RL1 abre (K1 cai); S3 na DI3 reseta', falhaSoft && !sf.S.falhas.U1);
+    const sf2 = modelo('soft', { fios: '2', rampa: 2, paradaSoft: 4 });
+    sf2.S.sel.S1 = 'on'; for (let i = 0; i < 15; i++) sf2.passo(0.2);
+    const ligado2 = sf2.S.bob.K1 && sf2.S.dev.U1.p === 1;
+    sf2.S.sel.S1 = ''; sf2.passo(1);
+    const parando2 = sf2.S.bob.K1 && sf2.S.dev.U1.parando;
+    for (let i = 0; i < 20; i++) sf2.passo(0.2);
+    ok('comandos: SSW900 a 2 fios — a chave na DI1 parte e mantém; aberta, a parada suave (C1.13) segura K1 até o fim da rampa de descida', ligado2 && parando2 && !sf2.S.bob.K1);
+    ok('comandos: tabela SSW900 — C4.1.1 = 1 (Gira/Para) a 2 fios e 2 (Start) a 3 fios; C4.1.2 = 3 (Stop); C3.2 = 1 (DIx); C4.2.1 = 1 (funcionamento); coluna da ligação desenhada',
+      /^1 /.test(linhaP(sf2, 'C4.1.1')[3]) && /^2 /.test(linhaP(sf, 'C4.1.1')[4]) && /^3 /.test(linhaP(sf, 'C4.1.2')[4]) && /^1 /.test(linhaP(sf, 'C3.2')[3]) && /^1 /.test(linhaP(sf, 'C4.2.1')[3]) &&
+      linhaP(sf, 'C1.3')[3] === '4 s' && sf.f.parametros.ativa === 4 && sf2.f.parametros.ativa === 3);
+    const regS = sf.f.els.find(function (e) { return e.t === 'conector'; });
+    ok('comandos: régua SSW900 — DI1 6, DI2 7, DI3 8, 0 V 11, COM 12, +24 V 13; os botões ligam o +24 V às DIs (o COM vai ao 0 V pelo jumper 11-12)',
+      regS.bornes.map(function (b) { return b.n + ':' + b.s; }).join(' ') === '6:DI1 7:DI2 8:DI3 11:0 V 12:COM 13:+24 V' &&
+      el(sf.f, function (e) { return e.t === 'contato' && e.dev === 'S1'; })[0].a === 'P24' && regS.bornes[0].int === 'M24');
+    const sfC = modelo('soft', { comando: 'FF', tensao: '380' });
+    ok('comandos: SSW900 com comando entre fases em 380 V — aviso: a eletrônica e os relés aceitam até 240 V~', /ATENÇÃO: comando em 380 V/.test(sfC.f.parametros.notas[0]));
+    const inv = modelo('inversor', { rampa: 2, desacel: 2, fios: '2' });
     inv.S.sel.S1 = 'on'; inv.S.vars.R1 = 50;
     for (let i = 0; i < 20; i++) R = inv.passo(0.2);
-    const f1 = inv.S.dev.U1.freq; inv.S.sel.S2 = 'on'; R = inv.passo(0.1);
-    ok('comandos: inversor — DI1 liga, a frequência sobe pela rampa até a referência do potenciômetro e DI2 inverte o sentido', Math.abs(f1 - 30) < 0.01 && inv.S.dev.U1.sentido === 'a' && R.energ.H1);
+    const f1 = inv.S.dev.U1.freq; inv.S.sel.S2 = 'on'; for (let i = 0; i < 30; i++) R = inv.passo(0.2);
+    ok('comandos: CFW500 a 2 fios — DI1 liga, a frequência sobe pela rampa até a referência do potenciômetro (AI1) e a DI2 inverte o sentido passando por zero',
+      Math.abs(f1 - 30) < 0.01 && inv.S.dev.U1.sentido === 'a' && Math.abs(inv.S.dev.U1.fs + 30) < 0.01 && R.energ.H1, [f1, inv.S.dev.U1.fs]);
+    const inv3 = modelo('inversor', { fios: '3', rampa: 1, desacel: 1 });
+    pulsoR(inv3, 'S1'); for (let i = 0; i < 15; i++) inv3.passo(0.2);
+    const gir = inv3.S.dev.U1.freq;
+    pulsoR(inv3, 'S0'); for (let i = 0; i < 15; i++) inv3.passo(0.2);
+    ok('comandos: CFW500 a 3 fios — o pulso de S1 (DI1 = 6, liga) com S0 NF fechado (DI2 = 7, desliga) gira com selo interno; S0 para pela rampa', gir > 40 && inv3.S.dev.U1.freq === 0 && !inv3.S.dev.U1.run, gir);
+    inv3.S.falhas.U1 = true; R = inv3.passo(0.1);
+    const falhaInv = inv3.S.bob.KA1 && R.energ.H3;
+    pulsoR(inv3, 'S3');
+    ok('comandos: falha no inversor — a DO2 (transistor) liga o relé de interface KA1 de 24 Vcc, que acende H3; S3 na DI4 reseta', falhaInv && !inv3.S.falhas.U1 && !inv3.S.bob.KA1);
+    ok('comandos: tabela CFW500 — P0263 = 1 / 6, P0264 = 8 / 7, P0222 = 1 (AI1), P0227 = 1 (DIx), P0271 = 0 (NPN), P0233 = 0 (0–10 V), P0401 = In e P0100 = rampa',
+      /^1 /.test(linhaP(inv, 'P0263')[3]) && /^6 /.test(linhaP(inv3, 'P0263')[4]) && /^8 /.test(linhaP(inv, 'P0264')[3]) && /^7 /.test(linhaP(inv3, 'P0264')[4]) &&
+      /^1 \(AI1\)/.test(linhaP(inv, 'P0222')[3]) && /^1 /.test(linhaP(inv, 'P0227')[3]) && /^0 \(NPN\)/.test(linhaP(inv, 'P0271')[3]) && /^0 /.test(linhaP(inv, 'P0233')[3]) &&
+      linhaP(inv, 'P0401')[3] === CC.fmt(CC.dimensionar(inv.p).In, 1) + ' A' && linhaP(inv, 'P0100')[3] === '2 s');
+    const regI = inv3.f.els.find(function (e) { return e.t === 'conector'; });
+    ok('comandos: régua CFW500-IOS — DI1 1, DI2 3, DI3 5, DI4 7, GND 4, AI1 6, +10 V 8, +24 V 9, DO2 10; os contatos fecham a DI com o GND (NPN)',
+      regI.bornes.map(function (b) { return b.n + ':' + b.s; }).join(' ') === '1:DI1 3:DI2 5:DI3 7:DI4 4:GND 6:AI1 8:+10 V 9:+24 V 10:DO2' &&
+      el(inv3.f, function (e) { return e.t === 'contato' && e.dev === 'S0'; })[0].a === 'M24' && regI.bornes[0].int === 'P24' && el(inv3.f, function (e) { return e.t === 'pot'; }).length === 1);
+    const fInv = CD.montar(Object.assign(CC.novo(), { modelo: 'inversor', fios: '3' }), { empresa: {}, cliente: {} });
+    const tInv = fInv[0].itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    const tInv2 = fInv[1].itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    ok('comandos: folha 1 do inversor com a régua CFW500-IOS, o potenciômetro e a tabela de parâmetros (fábrica, 2 fios, 3 fios)',
+      ['PARAMETRIZAÇÃO · WEG CFW500', 'NOTAS DE PARAMETRIZAÇÃO', 'P0263', '6 (Liga)', '7 (Desliga)', 'CFW500-IOS', 'AI1', '+10 V', 'R1', 'KA1', 'Fábrica', '2 fios', '3 fios'].every(function (s) { return tInv.indexOf(s) >= 0; }) &&
+      fInv[0].itens.some(function (o) { return o.k === 'CMD-PARAMETROS'; }) && tInv2.some(function (s) { return /^Inversor de frequência WEG CFW500/.test(s); }) && tInv2.some(function (s) { return /^Relé de interface 24 Vcc/.test(s); }),
+      ['PARAMETRIZAÇÃO · WEG CFW500', 'P0263', '6 (Liga)', 'CFW500-IOS', '+10 V', 'KA1'].filter(function (s) { return tInv.indexOf(s) < 0; }));
     // refrigeração e prediais
     const cam = modelo('camara');
     let ligou = 0;

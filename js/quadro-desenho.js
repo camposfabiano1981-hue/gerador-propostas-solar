@@ -47,7 +47,7 @@ window.App = window.App || {};
   };
   /** Texto que não passa da largura: diminui a altura até caber. */
   Grupo.prototype.txtCabe = function (x, y, s, h, j, larg) {
-    const w = largTexto(s, h);
+    const w = largTexto(s, h) * 1.18;   // folga: maiúsculas e acentos são mais largos que a média
     return this.txt(x, y, s, w > larg && larg > 0 ? h * larg / w : h, j);
   };
   Grupo.prototype.tracejado = function (pts, w, tr, esp) {
