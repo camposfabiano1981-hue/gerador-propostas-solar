@@ -671,7 +671,7 @@ window.App = window.App || {};
     const notas = [];
     if (C.modelo(p.modelo).motor) {
       notas.push('Motor ' + C.fmt(d.cv, 2) + ' cv (' + C.fmt(d.kW, 2) + ' kW), ' + d.V + ' V, corrente nominal In = ' + C.fmt(d.In, 1) + ' A' + (Number(p.inPlaca) > 0 ? ' (placa)' : ' (P / (√3 · V · η · cos φ), valores típicos de motor 4 polos; confira a placa)') + '; partida direta ≈ 6 a 8 × In.');
-      notas.push('Contator pela corrente de emprego em AC-3 (IEC 60947-4-1): ' + (p.modelo === 'estrela' ? 'K1 e K2 ≥ 0,58 × In = ' + C.fmt(0.58 * d.In, 1) + ' A (' + d.kTri + ' A); K3 ≥ 0,34 × In (' + d.kEst + ' A)' : '≥ In (' + d.kLinha + ' A)') + '.');
+      if (p.modelo !== 'inversor') notas.push('Contator pela corrente de emprego em AC-3 (IEC 60947-4-1): ' + (p.modelo === 'estrela' ? 'K1 e K2 ≥ 0,58 × In = ' + C.fmt(0.58 * d.In, 1) + ' A (' + d.kTri + ' A); K3 ≥ 0,34 × In (' + d.kEst + ' A)' : '≥ In (' + d.kLinha + ' A)') + '.');
       const eqp = p.modelo === 'soft' || p.modelo === 'inversor';
       const sch = p.modelo === 'inversor' && p.marcaInv === 'schneider', sel = d.invSel;
       if (eqp) notas.push('Sobrecarga do motor protegida pel' + (p.modelo === 'soft' ? 'a soft-starter (classe térmica C5.9 da SSW900)' : 'o inversor (' + (sch ? 'ITH do ATV320' : 'P0156 a P0158 do CFW500') + ')') + ': não há relé térmico separado. ' +
@@ -679,7 +679,8 @@ window.App = window.App || {};
           : sch ? 'Proteção testada pela Schneider (anexo SCCR NVE21777): ' + sel.modelo + ' com disjuntor-motor ' + sel.dj + ' ou fusíveis classe J ' + C.fmt(sel.classeJ, 1) + ' A; para fusíveis aR, escolha pelo I²t com o fabricante do fusível.'
             : 'Proteção do ' + sel.modelo + ' (guia de instalação, tabela 5): fusível ultrarrápido aR ' + sel.fusAR + ' (I²t ' + C.fmt(sel.i2t, 0) + ' A²s), que protege também a ponte retificadora, ou disjuntor-motor ' + sel.dj + '.'));
       if (p.protecao !== 'dm' && !eqp) notas.push('Relé térmico na faixa ' + C.fmt(d.rt[0], 2) + '–' + C.fmt(d.rt[1], 2) + ' A, ajustado em ' + C.fmt(d.rtAjuste, 1) + ' A' + (p.modelo === 'estrela' ? ' (corrente do enrolamento, In ÷ √3, pois o relé fica no ramo do triângulo)' : '') + '; classe 10.');
-      if (p.protecao !== 'fus+rt' && !(p.modelo === 'inversor')) notas.push('Disjuntor-motor na faixa ' + C.fmt(d.dm[0], 2) + '–' + C.fmt(d.dm[1], 2) + ' A' + (eqp ? ' (proteção do circuito contra curto' + (p.protecao === 'aR' ? '; com os fusíveis aR, coordenação tipo 2)' : ')') : p.protecao === 'dm+rt' ? ' (proteção contra curto; a sobrecarga fica no relé térmico)' : ', térmico ajustado em In') + '. Coordenação conforme a tabela do fabricante.');
+      if (p.modelo === 'inversor') { /* proteção do inversor: nota acima, pelo fabricante */ }
+      else if (p.protecao !== 'fus+rt') notas.push('Disjuntor-motor na faixa ' + C.fmt(d.dm[0], 2) + '–' + C.fmt(d.dm[1], 2) + ' A' + (eqp ? ' (proteção do circuito contra curto' + (p.protecao === 'aR' ? '; com os fusíveis aR, coordenação tipo 2)' : ')') : p.protecao === 'dm+rt' ? ' (proteção contra curto; a sobrecarga fica no relé térmico)' : ', térmico ajustado em In') + '. Coordenação conforme a tabela do fabricante.');
       else notas.push('Fusíveis gL/gG ' + d.fus + ' A (≈ ' + (p.modelo === 'estrela' ? '1,6' : '2') + ' × In, para suportar a partida); conferir a coordenação tipo 2 no catálogo.');
       notas.push('Cabo do motor ' + d.cabo + ' mm² cobre PVC 70 °C, método B1: Iz ≥ 1,25 × a corrente do circuito (NBR 5410, 6.5.1.2); confira a queda de tensão e o comprimento.');
     }
@@ -715,7 +716,8 @@ window.App = window.App || {};
       if (a.e.t === 'contato') contato(Dl, Object.assign(e, { rot: ' ', fun: '' }), cxL);
       else if (a.e.t === 'bobina') bobina(Dl, Object.assign(e, { dev: ' ' }), cxL);
       else if (a.e.t === 'lampada') lampada(Dl, Object.assign(e, { id: ' ', fun: '', cor: '' }), cxL);
-      Dl.itens.forEach(function (o) { if (o.t !== 'x' || /^(A1|A2|X1|X2|P|θ|I>)$/.test(o.s)) D.itens.push(o); });
+      else if (a.e.t === 'transmissor') transmissor(Dl, Object.assign(e, { id: a.e.id, fun: '', campo: null }), cxL);
+      Dl.itens.forEach(function (o) { if (o.t !== 'x' || /^(A1|A2|X1|X2|P|θ|I>|PT|LT|TT|\d|\+|−)$/.test(o.s)) D.itens.push(o); });
       D.txt(x + 10, y0 + 10, a.d, 1.75, 'ML');
     });
     return { w: W, h: H, itens: D.itens, logo: c.logo, nome: f.titulo + ' (materiais)' };
@@ -741,6 +743,7 @@ window.App = window.App || {};
         else if (op === 'tempo') add('tp' + e.k, { t: 'contato', k: e.k, op: 'tempo', dev: e.dev }, 'Temporizado ' + e.k + ' (retardo na energização)');
       } else if (e.t === 'bobina') add(e.tempo ? 'bt' : 'bb', { t: 'bobina', tempo: e.tempo ? { tipo: e.tempo.tipo, t: '' } : null }, e.tempo ? 'Bobina de relé de tempo (retardo na energização)' : 'Bobina de contator / relé (A1-A2)');
       else if (e.t === 'lampada') add('lp', { t: 'lampada' }, 'Sinaleiro (lâmpada de sinalização)');
+      else if (e.t === 'transmissor') add('tr', { t: 'transmissor', tag: e.tag, id: e.id }, 'Transmissor 4–20 mA (ISA 5.1)');
     });
     return L;
   }
