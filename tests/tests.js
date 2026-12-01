@@ -3311,14 +3311,43 @@
     q2.origem = q1.id; g0.origem = ''; QC.sincronizar(pj);
     const folhas = QD.montarProjeto(pj, { empresa: {}, cliente: {} });
     const txts = function (f) { return f.itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; }); };
-    ok('quadros: projeto — uma folha por quadro, numeradas', folhas.length === 3 && txts(folhas[0]).indexOf('01/03') >= 0 && txts(folhas[2]).indexOf('03/03') >= 0 &&
-      txts(folhas[1]).indexOf('DIAGRAMA MULTIFILAR - QD-1') >= 0);
-    ok('quadros: projeto — no unifilar o quadro alimentado (verde) e a origem do alimentador', txts(folhas[0]).some(function (t) { return /^3 - QD-1 - QUADRO DA COZINHA$/.test(t); }) &&
-      txts(folhas[1]).indexOf('Alimentado pelo QDG (circuito 3)') >= 0 && folhas[0].itens.some(function (o) { return o.t === 'x' && /QD-1 - QUADRO DA COZINHA/.test(o.s) && o.c === '0,140,0'; }));
+    ok('quadros: projeto — unifilar geral na folha 01 e uma folha por quadro, numeradas', folhas.length === 4 && txts(folhas[0]).indexOf('01/04') >= 0 &&
+      txts(folhas[0]).indexOf('DIAGRAMA UNIFILAR GERAL') >= 0 && txts(folhas[1]).indexOf('DIAGRAMA UNIFILAR - QDG') >= 0 && txts(folhas[1]).indexOf('02/04') >= 0 &&
+      txts(folhas[3]).indexOf('04/04') >= 0 && txts(folhas[2]).indexOf('DIAGRAMA MULTIFILAR - QD-1') >= 0, folhas.map(function (f) { return f.nome; }));
+    ok('quadros: projeto — no unifilar do quadro (sem subordinados) o alimentado termina no símbolo (verde) e o alimentado começa na origem',
+      txts(folhas[1]).some(function (t) { return /^3 - QD-1 - QUADRO DA COZINHA$/.test(t); }) &&
+      txts(folhas[2]).indexOf('Alimentado pelo QDG (circuito 3)') >= 0 && folhas[1].itens.some(function (o) { return o.t === 'x' && /QD-1 - QUADRO DA COZINHA/.test(o.s) && o.c === '0,140,0'; }));
+    // AltoQi (a04): no unifilar do quadro alimentado, depois do símbolo da origem vem o disjuntor do circuito no quadro de origem e o cabo
+    const polosQd1 = folhas[2].itens.filter(function (o) { return o.k === 'QD-UNIFILAR' && o.t === 'p' && o.c === '220,0,0' && o.p.length === 2 && Math.abs(o.p[0][0] - o.p[1][0]) < 1e-6 && Math.abs(o.p[0][1] - o.p[1][1]) < 2.2 * 0.95; }).length;
+    const d1f = rp.porQuadro[q1.id];
+    ok('quadros: unifilar do quadro alimentado com o disjuntor de proteção do alimentador (no de origem) e o geral',
+      polosQd1 === d1f.linhas.reduce(function (a, l) { return a + l.polos; }, 0) + 2 * d1f.dg.polos, polosQd1);
     const bx = QD.dxf(folhas);
     let tx = ''; for (let i = 0; i < bx.length; i++) tx += String.fromCharCode(bx[i]);
     ok('quadros: projeto — DXF com as folhas lado a lado', (tx.match(/\r\n0\r\nTEXT\r\n/g) || []).length === folhas.reduce(function (a, f) { return a + txts(f).length; }, 0) &&
-      tx.indexOf('DIAGRAMA MULTIFILAR - QD-2') > 0 && new RegExp('\\$EXTMAX\\r\\n10\\r\\n' + (841 * 3 + 120)).test(tx));
+      tx.indexOf('DIAGRAMA MULTIFILAR - QD-2') > 0 && tx.indexOf('DIAGRAMA UNIFILAR GERAL') > 0 && new RegExp('\\$EXTMAX\\r\\n10\\r\\n' + (841 * 4 + 180)).test(tx));
+    // unifilar geral (AltoQi "com quadros subordinados"): cada quadro alimentado desenhado como o de origem, com todos os circuitos, à direita
+    const rg = QC.dimensionarProjeto(pj), ug = QD.unifilarGeral(rg);
+    const ugTx = ug.itens.filter(function (o) { return o.t === 'x'; });
+    const barras = ug.itens.filter(function (o) { return o.t === 'p' && o.w === 0.6; });
+    const xBarra = barras.map(function (o) { return o.p[0][0]; });
+    ok('quadros: unifilar geral — um barramento por quadro, cada nível 140 mm à direita do de origem', barras.length === 3 && xBarra.join() === '115,255,395', xBarra);
+    ok('quadros: unifilar geral — todos os circuitos de todos os quadros, com o nome de cada quadro em verde',
+      rg.ordem.every(function (id) {
+        const qq = rg.quadros[id];
+        return ugTx.some(function (o) { return o.c === '0,140,0' && o.s.indexOf(qq.nome + ' (') === 0; }) &&
+          rg.porQuadro[id].linhas.filter(function (l) { return l.tipo !== 'quadro'; }).every(function (l) { return ugTx.some(function (o) { return o.s === l.n + ' (' + l.desc.toUpperCase() + ')'; }); });
+      }) && !ugTx.some(function (o) { return /^\d+ - QD-/.test(o.s); }));
+    // a linha do circuito do quadro alimentado chega à entrada (disjuntor geral) do bloco dele
+    const mg = QD.medirBloco(g0.id, rg, 11), iQ1 = rg.porQuadro[g0.id].linhas.findIndex(function (l) { return l.quadroId === q1.id; });
+    const yLinha = -18 - mg.ys[iQ1], disco = ug.itens.filter(function (o) { return o.t === 'd' && Math.abs(o.x - 255) < 1e-6 && Math.abs(o.y - yLinha) < 1e-6; });
+    ok('quadros: unifilar geral — a linha do circuito do QD-1 no QDG entra no disjuntor geral e no barramento do QD-1', disco.length >= 1, yLinha);
+    const caixasTx = ugTx.map(function (o) { return QD.caixa([o]); });
+    let sobre = 0;
+    caixasTx.forEach(function (a, i) { caixasTx.slice(i + 1).forEach(function (b) { if (a.x0 < b.x1 - 0.2 && b.x0 < a.x1 - 0.2 && a.y0 < b.y1 - 0.2 && b.y0 < a.y1 - 0.2) sobre++; }); });
+    ok('quadros: unifilar geral — textos sem sobreposição', sobre === 0, sobre);
+    ok('quadros: unifilar geral só com quadros subordinados (um quadro só: sem a folha)', QD.temGeral(rg) && !QD.temGeral(QC.dimensionarProjeto(QC.normalizar(JSON.parse(JSON.stringify(velho))))) &&
+      QD.numeroFolha(rg) === '01/04' && QD.numeroFolha(rg, q2.id) === '04/04');
     // disjuntores: minidisjuntor com curva até 125 A; acima, caixa moldada com térmico (Ir) e magnético (Im)
     const dm = QC.escolherDisjuntor(18.2, { curva: 'C', min: 10 });
     ok('quadros: minidisjuntor até 125 A pela curva (C: disparo garantido em 10 In)', dm.tipo === 'mini' && dm.In === 20 && dm.ir === 20 && dm.ia === 200 &&

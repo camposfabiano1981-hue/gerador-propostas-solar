@@ -2,8 +2,8 @@
  * Execução › Quadros elétricos: quadro de cargas e diagramas unifilar e multifilar dos quadros de distribuição, no padrão do
  * AltoQi. Cada registro é o projeto de uma obra com um ou mais quadros (QDG, QD-1, QD-2…), cada um alimentado pelo padrão de
  * entrada ou por outro quadro — o quadro alimentado entra como circuito no de origem. Os circuitos são dimensionados ao digitar
- * (NBR 5410, App.QuadroCalc); a prancha A1 de cada quadro aparece na tela e o projeto sai em PDF (uma página por quadro) e em DXF
- * para o AutoCAD (App.QuadroDesenho).
+ * (NBR 5410, App.QuadroCalc); a prancha A1 de cada quadro aparece na tela e o projeto sai em PDF (uma página por quadro e, com
+ * quadros subordinados, antes delas o unifilar geral) e em DXF para o AutoCAD (App.QuadroDesenho).
  */
 window.App = window.App || {};
 
@@ -198,6 +198,7 @@ window.App = window.App || {};
 
     // ---- painel do quadro aberto
     let celulas = [], resumoBox, avisosBox, tabelaBox, previa, aplicarZoom;
+    let verGeral = false; // prévia do unifilar geral (com os quadros subordinados) em vez da prancha do quadro
     function desenharPainel() {
       painel.innerHTML = '';
       const q = quadro();
@@ -287,7 +288,18 @@ window.App = window.App || {};
       const zoom = { v: 100 };
       const zoomIn = h('input', { type: 'range', min: '60', max: '400', step: '20', value: '100', 'aria-label': 'Zoom da prancha', oninput: function () { zoom.v = Number(zoomIn.value); aplicarZoom(); } });
       aplicarZoom = function () { const s = previa.querySelector('svg'); if (s) s.style.width = zoom.v + '%'; };
-      painel.appendChild(h('div.card', h('div.quadro-circ-topo', h('h3', 'Prancha A1 do ' + (q.nome || 'quadro') + ' (prévia)'), h('label.quadro-zoom', 'Zoom ', zoomIn)), previa));
+      // com quadros alimentados por outros, o projeto ganha a folha do unifilar geral (como o "com quadros subordinados" do AltoQi)
+      const hier = p.quadros.some(function (x) { return !!x.origem; });
+      if (!hier) verGeral = false;
+      const tituloPrevia = h('h3');
+      const rotularPrevia = function () { tituloPrevia.textContent = verGeral ? 'Unifilar geral com os quadros subordinados (prévia)' : 'Prancha A1 do ' + (q.nome || 'quadro') + ' (prévia)'; };
+      rotularPrevia();
+      const selFolha = h('select.quadro-folha', {
+        'aria-label': 'Folha da prévia', onchange: function () { verGeral = selFolha.value === 'geral'; rotularPrevia(); calcular(); }
+      }, h('option', { value: 'quadro' }, 'Prancha do ' + (q.nome || 'quadro')), h('option', { value: 'geral' }, 'Unifilar geral (todos os quadros)'));
+      selFolha.value = verGeral ? 'geral' : 'quadro';
+      painel.appendChild(h('div.card', h('div.quadro-circ-topo', tituloPrevia,
+        h('div.acoes', hier ? h('label.quadro-zoom', 'Folha ', selFolha) : null, h('label.quadro-zoom', 'Zoom ', zoomIn))), previa));
       desenharCircuitos();
     }
 
@@ -407,8 +419,8 @@ window.App = window.App || {};
       const av = d.avisos.filter(function (a) { return a.nivel !== 'info'; });
       if (av.length) avisosBox.appendChild(h('ul.quadro-avisos-lista', av.map(function (a) { return h('li.' + a.nivel, (a.nivel === 'erro' ? '⛔ ' : '⚠ ') + a.txt); })));
       try {
-        const i = r.ordem.indexOf(q.id), n = r.ordem.length, dois = function (x) { return (x < 10 ? '0' : '') + x; };
-        const des = QD().montar(r.quadros[q.id], contexto(p), { d: d, folha: dois(i + 1) + '/' + dois(n) });
+        const des = verGeral && QD().temGeral(r) ? QD().montarGeral(r, contexto(p), { folha: QD().numeroFolha(r) })
+          : QD().montar(r.quadros[q.id], contexto(p), { d: d, folha: QD().numeroFolha(r, q.id) });
         previa.innerHTML = QD().svg(des);
         aplicarZoom();
       } catch (e) { console.error(e); previa.textContent = 'Não foi possível desenhar a prancha: ' + e.message; }

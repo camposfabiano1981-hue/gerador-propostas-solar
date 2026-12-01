@@ -6,6 +6,8 @@
  * retângulos cheios e textos com altura de maiúscula e alinhamento do AutoCAD), da qual saem a tela (SVG), o PDF e o DXF.
  * Projeto com mais de um quadro: uma folha por quadro (montarProjeto), o PDF com uma página por folha e o DXF com as folhas lado a lado;
  * o quadro alimentado aparece no de origem como circuito em verde, com o símbolo de quadro, e o seu alimentador indica a origem.
+ * Com quadros subordinados, a primeira folha é o unifilar geral (montarGeral), como o "com quadros subordinados" do AltoQi: cada
+ * quadro alimentado desenhado igual ao de origem, com todos os circuitos, à direita da linha que o alimenta, recursivamente.
  */
 window.App = window.App || {};
 
@@ -99,12 +101,12 @@ window.App = window.App || {};
     return { x0: x0, y0: y0, x1: x1, y1: y1 };
   }
 
-  /** Coloca o grupo na região [x0, y0, x1, y1] da folha, reduzindo (nunca ampliando) para caber. al: 'TL' | 'TC' | 'C'. */
-  function encaixar(dest, g, reg, al) {
+  /** Coloca o grupo na região [x0, y0, x1, y1] da folha, reduzindo para caber (e ampliando só até smax, se dado). al: 'TL' | 'TC' | 'C'. */
+  function encaixar(dest, g, reg, al, smax) {
     const b = caixa(g.itens);
     if (!isFinite(b.x0)) return 1;
     const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
-    const s = Math.min(1, (reg[2] - reg[0]) / bw, (reg[3] - reg[1]) / bh);
+    const s = Math.min(smax || 1, (reg[2] - reg[0]) / bw, (reg[3] - reg[1]) / bh);
     const dx = (al === 'TC' || al === 'C' ? reg[0] + ((reg[2] - reg[0]) - bw * s) / 2 : reg[0]) - b.x0 * s;
     const dy = (al === 'C' ? reg[1] + ((reg[3] - reg[1]) - bh * s) / 2 : reg[3] - bh * s) - b.y0 * s;
     g.itens.forEach(function (o) {
@@ -293,69 +295,226 @@ window.App = window.App || {};
     } else if (dj && dj.curva) g.txt(x, y + 1.2, 'Curva ' + dj.curva, 1.5, 'BL');
   }
 
+  /*
+   * Unifilar no padrão do AltoQi Builder. O contorno tracejado do quadro envolve o disjuntor geral, o DPS, o barramento e os
+   * disjuntores (e DR) dos circuitos; o nome do quadro fica em verde acima do contorno e as potências (W e VA) dentro, no canto
+   * de cima. Fora do contorno, em cada circuito: as marcas dos condutores com a seção, o cabo e o eletroduto embaixo da linha, a
+   * potência e as fases no fim e o número com a descrição. Posições em relação ao barramento (xb):
+   */
+  const UN = { dg: -40, dps: -20, cx0: -50, cx1: 41, dj: 12, dr: 31, marca: 46, cabo: 60, fim: 152, dx: 140 };
+
+  function cabo(iso) { return iso === 'EPR' ? 'Unipolar - EPR (90°C)' : 'Unipolar - PVC (70°C)'; }
+  function marcas(c) {
+    const ks = [];
+    for (let k = 0; k < c.nf; k++) ks.push('F');
+    if (c.neutro) ks.push('N');
+    ks.push('T');
+    return ks;
+  }
+
+  /** Começo da linha de um circuito no barramento (xb): ligação, disjuntor, DR e as marcas dos condutores com a seção. */
+  function inicioCircuito(g, c, xb, y) {
+    g.disco(xb, y, 0.5); g.ln(xb, y, xb + UN.dj, y); simbDisj(g, xb + UN.dj, y, c.polos);
+    g.txt(xb + UN.dj + 4, y + 3.2, c.dj + ' A', 1.8, 'BC'); rotDisj(g, xb + UN.dj + 8.5, xb + UN.dj + 4, y, c.disj, c.icc, xb + UN.dj);
+    let x = xb + UN.dj + 8;
+    if (c.dr) {
+      g.ln(x, y, xb + UN.dr, y); g.cor(VERM).ret(xb + UN.dr, y - 2, xb + UN.dr + 7, y + 2, 0.25).txt(xb + UN.dr + 3.5, y, 'DR', 1.5, 'MC').cor(PRETO);
+      g.txt(xb + UN.dr + 3.5, y + 2.6, c.idr + ' A', 1.6, 'BC');
+      x = xb + UN.dr + 7;
+    }
+    if (!c.reserva) {
+      const ks = marcas(c), xm = xb + UN.marca;
+      ks.forEach(function (k, j) { marcaFio(g, xm + j * 2.2, y, k); });
+      g.txt(xm + (ks.length - 1) * 1.1, y - 2.6, c.sec, 1.6, 'TC');
+    }
+    return x;
+  }
+
+  /** Linha completa do circuito (sem quadros subordinados): termina na descrição ou, no quadro alimentado, no símbolo do quadro. */
+  function linhaCircuito(g, c, xb, y) {
+    const x = inicioCircuito(g, c, xb, y);
+    g.ln(x, y, xb + UN.fim, y);
+    if (!c.reserva) {
+      g.txt(xb + UN.cabo, y - 1.0, cabo(c.iso), 1.7, 'TL');
+      if (c.tipo === 'quadro') g.txt(xb + UN.cabo, y - 3.6, 'ø' + c.conduto + '(PVC)', 1.6, 'TL');
+    }
+    g.txt(xb + UN.fim - 1, y + 0.8, '(' + br(c.p) + ' W)', 1.7, 'BR'); g.txt(xb + UN.fim - 1, y - 0.8, c.fases, 1.6, 'TR');
+    if (c.tipo === 'quadro') {
+      simbQuadro(g, xb + UN.fim + 1, y);
+      g.cor(VERDE).txt(xb + UN.fim + 8, y, c.n + ' - ' + c.desc.toUpperCase(), 1.9, 'ML').cor(PRETO);
+    } else g.txt(xb + UN.fim + 2, y, c.n + ' (' + c.desc.toUpperCase() + ')', 1.9, 'ML');
+  }
+
+  /** Cabo do alimentador entre a origem e o quadro (marcas, seção, fases e, embaixo, o cabo e o eletroduto), como no AltoQi. */
+  function caboAlimentador(g, xm, y, nf, sec, fases, isoTxt, conduto, xt) {
+    const ks = [];
+    for (let k = 0; k < nf; k++) ks.push('F');
+    ks.push('N', 'T');
+    ks.forEach(function (k, j) { marcaFio(g, xm + j * 2.2, y, k); });
+    g.txt(xm + (ks.length - 1) * 1.1, y - 2.6, sec, 1.6, 'TC');
+    g.txt(xm + (ks.length - 1) * 2.2 + 1.6, y + 0.8, fases, 1.6, 'BL');
+    g.txt(xt, y - 5.0, 'Unipolar - Cobre - ' + isoTxt, 1.6, 'TL');
+    g.txt(xt, y - 7.6, 'ø' + conduto + '(PVC)', 1.6, 'TL');
+  }
+
+  /**
+   * Corpo do quadro: contorno (cx: {topo, base}), disjuntor geral e DPS na entrada (yA), barramento com o aterramento e as linhas dos
+   * circuitos (ys). sub(c, y, i): desenha a continuação da linha de um quadro alimentado (unifilar com quadros subordinados).
+   */
+  function corpoQuadro(g, q, d, xb, yA, ys, cx, sub) {
+    const L = d.linhas;
+    g.tracejado([[xb + UN.cx0, cx.base], [xb + UN.cx1, cx.base], [xb + UN.cx1, cx.topo], [xb + UN.cx0, cx.topo], [xb + UN.cx0, cx.base]], 0.3, 2.5, 1.2);
+    g.cor(VERDE).txt(xb + UN.cx0 + 1, cx.topo + 1.5, (q.nome || 'QD') + (q.descricao ? ' (' + q.descricao + ')' : ''), 2.4, 'BL').cor(PRETO);
+    g.txt(xb + UN.cx0 + 1.5, cx.topo - 1.2, '(' + br(d.inst) + ' W)', 1.7, 'TL');
+    g.txt(xb + UN.cx0 + 1.5, cx.topo - 3.6, '(' + br(d.vaInst) + ' VA)', 1.7, 'TL');
+    // disjuntor geral e DPS
+    const xg = xb + UN.dg;
+    simbDisj(g, xg, yA, d.dg.polos);
+    g.txt(xg + 4, yA + 3.2, d.dg.corrente + ' A', 1.8, 'BC'); rotDisj(g, xg + 8.5, xg + 4, yA, d.dg, d.dg.icc, xg);
+    g.ln(xg + 8, yA, xb, yA);
+    g.disco(xb, yA, 0.5);
+    if (d.dps.ativo) {
+      const xd = xb + UN.dps;
+      g.ln(xd, yA, xd, yA - 12); g.ret(xd - 2, yA - 18, xd + 2, yA - 12, 0.25); g.pl([[xd, yA - 13], [xd - 1, yA - 14.5], [xd + 1, yA - 15.5], [xd, yA - 17]], 0.2);
+      g.ln(xd, yA - 18, xd, yA - 23); terra(g, xd, yA - 23, 1);
+      g.txt(xd - 3, yA - 14.5, 'DPS ' + d.dps.qtd + 'x' + d.dps.uc + 'V - ' + d.dps.imax + 'kA', 1.7, 'MR'); g.txt(xd - 3, yA - 17.5, '#10 mm²', 1.7, 'MR');
+    }
+    // barramento (do primeiro circuito ao aterramento)
+    const yTopoB = Math.max(yA, ys.length ? ys[0] : yA) + 7;
+    g.ln(xb, yTopoB, xb, cx.base + 4, 0.6);
+    terra(g, xb, cx.base + 4, 0.9);
+    L.forEach(function (c, i) {
+      if (sub && c.tipo === 'quadro' && sub(c, ys[i], i)) return;
+      linhaCircuito(g, c, xb, ys[i]);
+    });
+  }
+
+  /** Origem do alimentador (à esquerda): o símbolo do quadro de origem (ou MED) com o nome em verde, o disjuntor do circuito no quadro de origem e o cabo. */
+  function entrada(g, q, d, xb, yA) {
+    const A = d.alim, x0 = xb - 113;
+    simbQuadro(g, x0, yA);
+    g.cor(VERDE).txt(x0 + 2.25, yA + 5.2, d.origem ? d.origem.nome : 'MED', 2.4, 'BC').cor(PRETO);
+    g.txt(x0, yA + 15.5, d.origem ? 'Alimentado pelo ' + d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Alimentado pelo padrão de entrada', 2.0, 'BL');
+    g.txt(x0, yA + 12, A.texto, 1.8, 'BL');
+    if (d.origem) {
+      // o disjuntor que protege o alimentador fica no quadro de origem (o mesmo do circuito de lá), logo depois do símbolo
+      const xd = x0 + 12;
+      g.ln(x0 + 4.5, yA, xd, yA); simbDisj(g, xd, yA, d.dg.polos);
+      g.txt(xd + 4, yA + 3.2, d.dg.corrente + ' A', 1.8, 'BC'); rotDisj(g, xd + 8.5, xd + 4, yA, d.dg, d.dg.icc, xd);
+      g.ln(xd + 8, yA, xb + UN.dg, yA);
+    } else g.ln(x0 + 4.5, yA, xb + UN.dg, yA);
+    caboAlimentador(g, x0 + 30, yA, A.nf, QC().fmtSec(A.s), d.fases.join('+'), A.isolacaoTxt, A.conduto, x0 + 21);
+  }
+
+  /** Unifilar de um quadro (sem quadros subordinados: o quadro alimentado termina no símbolo, como no AltoQi). */
   function unifilar(q, d) {
     const g = new Grupo().camada('QD-UNIFILAR');
-    const L = d.linhas, n = L.length, A = d.alim;
-    const passo = 12.6, yA = 412;
-    const yTopo = 446, yBase = Math.min(433 - (n - 1) * passo - 10, d.dps.ativo ? 381 : 402);
+    const n = d.linhas.length, passo = 12.6, yA = 412, xb = 115;
     titulo(g, 210, 456, 'DIAGRAMA UNIFILAR - ' + (q.nome || 'QD'), 'SEM ESCALA');
-    // origem do alimentador como no AltoQi: o símbolo do quadro (retângulo com a diagonal) e o nome em verde — o quadro de
-    // origem ou o padrão de entrada (MED); no alimentador, as marcas dos condutores com a seção, as fases e o cabo embaixo
-    simbQuadro(g, 2, yA);
-    g.cor(VERDE).txt(4.25, yA + 5.2, d.origem ? d.origem.nome : 'MED', 2.4, 'BC').cor(PRETO);
-    g.txt(2, yA + 15.5, d.origem ? 'Alimentado pelo ' + d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Alimentado pelo padrão de entrada', 2.0, 'BL');
-    g.txt(2, yA + 12, A.texto, 1.8, 'BL');
-    const ksA = [];
-    for (let k = 0; k < A.nf; k++) ksA.push('F');
-    ksA.push('N', 'T');
-    const xm0 = 16;
-    ksA.forEach(function (k, j) { marcaFio(g, xm0 + j * 2.2, yA, k); });
-    g.txt(xm0 + (ksA.length - 1) * 1.1, yA - 2.6, QC().fmtSec(A.s), 1.6, 'TC');
-    g.txt(xm0 + (ksA.length - 1) * 2.2 + 1.6, yA + 0.8, d.fases.join('+'), 1.6, 'BL');
-    g.txt(29, yA - 5.6, 'Unipolar - Cobre - ' + A.isolacaoTxt, 1.6, 'TC');
-    g.txt(29, yA - 8.2, 'ø' + A.conduto + '(PVC)', 1.6, 'TC');
-    g.ln(6.5, yA, 60, yA); simbDisj(g, 60, yA, d.dg.polos);
-    g.txt(64, yA + 3.2, d.dg.corrente + ' A', 1.8, 'BC'); rotDisj(g, 69, 64, yA, d.dg, d.dg.icc, 60);
-    g.ln(68, yA, 100, yA);
-    if (d.dps.ativo) {
-      g.ln(80, yA, 80, 400); g.ret(78, 394, 82, 400, 0.25); g.pl([[80, 399], [79, 397.5], [81, 396.5], [80, 395]], 0.2);
-      g.ln(80, 394, 80, 389); terra(g, 80, 389, 1);
-      g.txt(77, 397.5, 'DPS ' + d.dps.qtd + 'x' + d.dps.uc + 'V - ' + d.dps.imax + 'kA', 1.7, 'MR'); g.txt(77, 394.5, '#10 mm²', 1.7, 'MR');
-    }
-    // o disjuntor geral e o DPS ficam dentro do contorno do quadro
-    g.tracejado([[50, yBase], [388, yBase], [388, yTopo], [50, yTopo], [50, yBase]], 0.3, 2.5, 1.2);
-    g.cor(VERDE).txt(52, yTopo + 1.5, (q.nome || 'QD') + ' (' + br(d.inst) + ' W)', 2.4, 'BL').cor(PRETO);
-    g.ln(100, 440, 100, yBase + 4, 0.6);
-    terra(g, 100, yBase + 4, 0.9);
-    L.forEach(function (c, i) {
-      const y = 433 - i * passo;
-      g.disco(100, y, 0.5); g.ln(100, y, 112, y); simbDisj(g, 112, y, c.polos);
-      g.txt(116, y + 3.2, c.dj + ' A', 1.8, 'BC'); rotDisj(g, 120.5, 116, y, c.disj, c.icc, 112);
-      let x = 120;
-      if (c.dr) {
-        g.ln(x, y, 131, y); g.cor(VERM).ret(131, y - 2, 138, y + 2, 0.25).txt(134.5, y, 'DR', 1.5, 'MC').cor(PRETO);
-        g.txt(134.5, y + 2.6, c.idr + ' A', 1.6, 'BC');
-        x = 138;
-      }
-      g.ln(x, y, 252, y);
-      if (!c.reserva) {
-        const ks = [];
-        for (let k = 0; k < c.nf; k++) ks.push('F');
-        if (c.neutro) ks.push('N');
-        ks.push('T');
-        ks.forEach(function (k, j) { marcaFio(g, 144 + j * 2.2, y, k); });
-        g.txt(144 + (ks.length - 1) * 1.1, y - 2.6, c.sec, 1.6, 'TC');
-        g.txt(158, y + 0.8, c.iso === 'EPR' ? 'Unipolar - EPR (90°C)' : 'Unipolar - PVC (70°C)', 1.7, 'BL');
-      }
-      g.txt(251, y + 0.8, '(' + br(c.p) + ' W)', 1.7, 'BR'); g.txt(251, y - 0.8, c.fases, 1.6, 'TR');
-      if (c.tipo === 'quadro') {
-        // quadro alimentado: símbolo de quadro e o nome em verde (como no AltoQi)
-        simbQuadro(g, 253, y);
-        g.cor(VERDE).txt(260, y, c.n + ' - ' + c.desc.toUpperCase(), 1.9, 'ML').cor(PRETO);
-      } else g.txt(254, y, c.n + ' (' + c.desc.toUpperCase() + ')', 1.9, 'ML');
+    const ys = d.linhas.map(function (c, i) { return 433 - i * passo; });
+    const base = Math.min(433 - (n - 1) * passo - 10, d.dps.ativo ? yA - 31 : yA - 10);
+    entrada(g, q, d, xb, yA);
+    corpoQuadro(g, q, d, xb, yA, ys, { topo: 444, base: base });
+    return g;
+  }
+
+  /* ------------------------------------------------------------ unifilar geral (com quadros subordinados) */
+
+  /**
+   * Medidas do bloco de um quadro no unifilar geral, em distâncias para baixo a partir do alto do bloco: as linhas dos circuitos (o
+   * quadro alimentado ocupa a altura do seu próprio bloco, com a linha na entrada dele), a entrada do disjuntor geral (meio do
+   * barramento), o contorno e a altura total.
+   */
+  function medirBloco(id, r, P, pilha) {
+    const d = r.porQuadro[id];
+    pilha = (pilha || []).concat([id]);
+    let t = 0;
+    const ys = [], filhos = [];
+    d.linhas.forEach(function (c) {
+      const f = c.tipo === 'quadro' && r.porQuadro[c.quadroId] && pilha.indexOf(c.quadroId) < 0 ? medirBloco(c.quadroId, r, P, pilha) : null;
+      if (f) { ys.push(t + f.yA); t += f.H; } else { ys.push(t + P / 2); t += P; }
+      filhos.push(f);
+    });
+    const n = ys.length;
+    const yA = n ? (ys[0] + ys[n - 1]) / 2 : P;
+    const topo = Math.min(n ? ys[0] - 6.5 : yA - 12, yA - 12);
+    const base = Math.max(n ? ys[n - 1] + 8 : 0, yA + (d.dps.ativo ? 31 : 10));
+    const alto = topo - 4.5, fim = Math.max(base + 6, t);
+    const s = -Math.min(0, alto);
+    return { id: id, ys: ys.map(function (v) { return v + s; }), yA: yA + s, topo: topo + s, base: base + s, H: fim + s, filhos: filhos };
+  }
+
+  /** Desenha o bloco medido com o barramento em xb e o alto em y0 (y para cima), e os quadros alimentados à direita, recursivamente. */
+  function desenharBloco(g, r, m, xb, y0) {
+    const q = r.quadros[m.id], d = r.porQuadro[m.id];
+    const Y = function (o) { return y0 - o; };
+    corpoQuadro(g, q, d, xb, Y(m.yA), m.ys.map(Y), { topo: Y(m.topo), base: Y(m.base) }, function (c, y, i) {
+      const f = m.filhos[i];
+      if (!f) return false;
+      const df = r.porQuadro[c.quadroId];
+      const x = inicioCircuito(g, Object.assign({}, c, { reserva: true }), xb, y);
+      g.ln(x, y, xb + UN.dx + UN.dg, y);
+      caboAlimentador(g, xb + UN.marca, y, df.alim.nf, c.sec, df.fases.join('+'), df.alim.isolacaoTxt, df.alim.conduto, xb + UN.cx1 + 2);
+      desenharBloco(g, r, f, xb + UN.dx, y0 - (m.ys[i] - f.yA));
+      return true;
+    });
+  }
+
+  /** Há quadros alimentados por outros quadros (o projeto ganha a folha do unifilar geral)? */
+  function temGeral(r) { return r.ordem.some(function (id) { return !!r.pai[id]; }); }
+
+  /**
+   * Unifilar geral do projeto, como o "diagrama unifilar com quadros subordinados" do AltoQi: cada quadro alimentado é desenhado
+   * igual ao de origem, com todos os seus circuitos, à direita da linha que o alimenta, recursivamente (visão global). Cada quadro
+   * ligado ao padrão de entrada começa à esquerda com a origem (MED).
+   */
+  function unifilarGeral(r) {
+    const g = new Grupo().camada('QD-UNIFILAR');
+    const P = 11, xb = 115;
+    let y0 = 0;
+    r.ordem.filter(function (id) { return !r.pai[id]; }).forEach(function (id) {
+      const m = medirBloco(id, r, P);
+      const topo = y0 - 18;
+      desenharBloco(g, r, m, xb, topo);
+      entrada(g, r.quadros[id], r.porQuadro[id], xb, topo - m.yA);
+      y0 = topo - m.H - 8;
     });
     return g;
   }
+
+  /** Tabela dos quadros do projeto (folha do unifilar geral). */
+  function tabelaQuadros(r) {
+    const g = new Grupo().camada('QD-QUADRO-CARGAS');
+    g.txt(0, 3, 'QUADROS DO PROJETO', 4.0, 'BL');
+    const cab = ['Quadro', 'Descrição', 'Alimentado por', 'Instalada (W)', 'Demandada (W)', 'Disjuntor geral', 'Alimentador'];
+    const lin = r.ordem.map(function (id) {
+      const q = r.quadros[id], d = r.porQuadro[id];
+      return [q.nome || 'QD', q.descricao || '', d.origem ? d.origem.nome + (d.origem.n ? ' (circ. ' + d.origem.n + ')' : '') : 'Padrão de entrada',
+        br(d.inst), br(d.dem), QC().textoDisj(d.dg, d.dg.polos, d.dg.icc, true), d.alim.texto + ' - ø' + d.alim.conduto];
+    });
+    g.tabela(0, 0, [22, 52, 34, 22, 24, 62, 70], [cab].concat(lin), 5.4, 1.9, ['C', 'L', 'L', 'R', 'R', 'L', 'L']);
+    return g;
+  }
+
+  /** Folha do unifilar geral: o diagrama com os quadros subordinados, a tabela dos quadros, a legenda e o carimbo. */
+  function montarGeral(r, ctx, opc) {
+    opc = opc || {};
+    const raiz = r.ordem.find(function (id) { return !r.pai[id]; }) || r.ordem[0];
+    const nomes = r.ordem.map(function (id) { return r.quadros[id].nome || 'QD'; }).join(', ');
+    const q = Object.assign({}, r.quadros[raiz], { folha: opc.folha || '01/01', projetoTxt: 'DIAGRAMA UNIFILAR GERAL - ' + nomes });
+    const itens = [];
+    moldura(itens);
+    const t = new Grupo().camada('QD-UNIFILAR');
+    titulo(t, 428, 570, 'DIAGRAMA UNIFILAR GERAL', 'COM OS QUADROS SUBORDINADOS - SEM ESCALA');
+    itens.push.apply(itens, t.itens);
+    // o geral pode crescer até 1,6× para ocupar a folha (projetos pequenos); nos grandes, reduz para caber
+    encaixar(itens, unifilarGeral(r), [30, 104, 816, 556], 'TC', 1.6);
+    encaixar(itens, tabelaQuadros(r), [30, 14, 470, 100], 'TL');
+    encaixar(itens, legenda(q), [480, 14, 646, 100], 'TL');
+    const c = carimbo(itens, q, r.porQuadro[raiz], ctx);
+    return { w: FOLHA.w, h: FOLHA.h, itens: itens, logo: c.logo, dados: null, nome: 'Unifilar geral' };
+  }
+
 
   /* ------------------------------------------------------------ diagrama multifilar (formato do AltoQi Builder) */
 
@@ -606,7 +765,7 @@ window.App = window.App || {};
     g.txtCabe((xm + x1) / 2, y0 + 26, cli.documento ? 'CPF/CNPJ: ' + cli.documento : '', 2.0, 'MC', 86);
     // projeto
     g.cor(AZUL).txt(x0 + 2, y0 + 17, 'Projeto:', 2.2, 'ML').cor(PRETO);
-    g.txtCabe(x0 + 17, y0 + 17, 'QUADRO DE CARGAS E DIAGRAMAS UNIFILAR E MULTIFILAR - ' + (q.nome || 'QD'), 2.3, 'ML', 160);
+    g.txtCabe(x0 + 17, y0 + 17, q.projetoTxt || 'QUADRO DE CARGAS E DIAGRAMAS UNIFILAR E MULTIFILAR - ' + (q.nome || 'QD'), 2.3, 'ML', 160);
     // data, escala, desenho, folha
     const xs = [x0, x0 + 40, x0 + 80, x0 + 130, x1];
     xs.slice(1, -1).forEach(function (x) { g.ln(x, y0, x, y0 + 12, 0.25); });
@@ -640,11 +799,21 @@ window.App = window.App || {};
     return { w: FOLHA.w, h: FOLHA.h, itens: itens, logo: c.logo, dados: d, nome: q.nome || 'QD' };
   }
 
-  /** Uma folha por quadro do projeto, da origem para os alimentados, com a numeração das folhas (01/03, 02/03…). */
+  function dois(x) { return (x < 10 ? '0' : '') + x; }
+  /** Número da folha ("02/04") do quadro (id) ou, sem id, do unifilar geral — que, havendo quadros subordinados, é a primeira. */
+  function numeroFolha(r, id) {
+    const g = temGeral(r) ? 1 : 0, n = r.ordem.length + g;
+    return dois(id ? r.ordem.indexOf(id) + 1 + g : 1) + '/' + dois(n);
+  }
+
+  /**
+   * Folhas do projeto: com quadros subordinados, primeiro o unifilar geral; depois uma folha por quadro, da origem para os
+   * alimentados, com a numeração das folhas (01/03, 02/03…).
+   */
   function montarProjeto(p, ctx) {
     const r = App.QuadroCalc.dimensionarProjeto(p);
-    const n = r.ordem.length, dois = function (x) { return (x < 10 ? '0' : '') + x; };
-    return r.ordem.map(function (id, i) { return montar(r.quadros[id], ctx, { d: r.porQuadro[id], folha: dois(i + 1) + '/' + dois(n) }); });
+    const folhas = temGeral(r) ? [montarGeral(r, ctx, { folha: numeroFolha(r) })] : [];
+    return folhas.concat(r.ordem.map(function (id) { return montar(r.quadros[id], ctx, { d: r.porQuadro[id], folha: numeroFolha(r, id) }); }));
   }
 
   /* ------------------------------------------------------------ saídas: SVG, PDF e DXF */
@@ -859,5 +1028,8 @@ window.App = window.App || {};
     return bytes;
   }
 
-  App.QuadroDesenho = { montar: montar, montarProjeto: montarProjeto, svg: svg, pdf: pdf, dxf: dxf, caixa: caixa, Grupo: Grupo, FOLHA: FOLHA };
+  App.QuadroDesenho = {
+    montar: montar, montarProjeto: montarProjeto, montarGeral: montarGeral, unifilar: unifilar, unifilarGeral: unifilarGeral, medirBloco: medirBloco,
+    temGeral: temGeral, numeroFolha: numeroFolha, svg: svg, pdf: pdf, dxf: dxf, caixa: caixa, Grupo: Grupo, FOLHA: FOLHA
+  };
 })(window.App);
