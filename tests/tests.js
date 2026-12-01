@@ -3470,5 +3470,124 @@
     ok('quadros: coleção na sincronização e no backup', App.Store.COLECOES.indexOf('quadros') >= 0);
   })();
 
+  // ---------------------------------------------------------------- comandos elétricos (força e comando com simulação)
+  (function () {
+    const CC = App.ComandoCalc, CD = App.ComandoDesenho;
+    const modelo = function (id, extra) {
+      const pr = Object.assign(CC.novo(), { modelo: id }, extra || {});
+      const f = CC.montar(pr), S = CC.novoEstado(f);
+      return { p: pr, f: f, S: S, R: CC.resolver(f, S), res: function () { return CC.resolver(f, S); }, passo: function (dt) { return CC.passo(f, S, dt); },
+        pulso: function (dev) { S.press[dev] = true; CC.resolver(f, S); S.press[dev] = false; return CC.resolver(f, S); } };
+    };
+    const el = function (f, fn) { return f.els.filter(fn); };
+    // dimensionamento
+    const d5 = CC.dimensionar(Object.assign(CC.novo(), { cv: 5 }));
+    ok('comandos: motor 5 cv 380 V ≈ 8 A (P / (√3 V η cos φ)); contator 9 A AC-3; relé térmico 5,5–8 A; disjuntor-motor 6,3–10 A; cabo 2,5 mm²',
+      Math.abs(d5.In - 8.0) < 0.3 && d5.kLinha === 9 && d5.rt[0] === 5.5 && d5.rt[1] === 8 && d5.dm[0] === 6.3 && d5.cabo === 2.5, d5);
+    ok('comandos: corrente de placa prevalece', CC.dimensionar(Object.assign(CC.novo(), { cv: 5, inPlaca: '7,6' })).In === 7.6);
+    const dy = CC.dimensionar(Object.assign(CC.novo(), { modelo: 'estrela', cv: 30 }));
+    ok('comandos: estrela-triângulo — K1/K2 ≥ 0,58 In, K3 ≥ 0,34 In e relé térmico no enrolamento (In ÷ √3)',
+      dy.kTri >= 0.58 * dy.In && dy.kEst >= 0.34 * dy.In && dy.kEst < dy.kTri && Math.abs(dy.rtAjuste - dy.In / Math.sqrt(3)) < 1e-9, dy);
+    ok('comandos: cabo do motor com Iz ≥ 1,25 In (NBR 5410)', [1, 5, 15, 30, 60].every(function (cv) { const dd = CC.dimensionar(Object.assign(CC.novo(), { cv: cv })); return App.QuadroCalc.ic(dd.cabo, 3, 'PVC', 'B1') >= 1.25 * dd.In; }));
+    // partida direta: numeração IEC e simulação
+    const dir = modelo('direta');
+    const cont = function (f, dev, k) { return el(f, function (e) { return e.t === 'contato' && e.dev === dev && e.k === k; }).map(function (e) { return e.bornes.join('-'); }); };
+    ok('comandos: bornes IEC — S0 11-12, S1 13-14, selo de K1 13-14, NF de K1 21-22, relé térmico 95-96 / 97-98',
+      cont(dir.f, 'S0', 'NF')[0] === '11-12' && cont(dir.f, 'S1', 'NA')[0] === '13-14' && cont(dir.f, 'K1', 'NA')[0] === '13-14' && cont(dir.f, 'K1', 'NF')[0] === '21-22' &&
+      cont(dir.f, 'F7', 'NF')[0] === '95-96' && cont(dir.f, 'F7', 'NA')[0] === '97-98', [cont(dir.f, 'K1', 'NA'), cont(dir.f, 'K1', 'NF')]);
+    let R = dir.pulso('S1');
+    ok('comandos: partida direta — S1 energiza K1 e o selo 13-14 mantém; o motor gira e H1 acende', dir.S.bob.K1 && R.tri.M1.gira && R.energ.H1 && !R.energ.H2);
+    R = dir.pulso('S0');
+    ok('comandos: S0 (NF) desliga K1; H2 (NF de K1) acende', !dir.S.bob.K1 && !R.tri.M1.gira && R.energ.H2);
+    dir.pulso('S1'); dir.S.trip.F7 = true; R = dir.res();
+    ok('comandos: sobrecarga — F7 abre o 95-96 (K1 cai) e fecha o 97-98 (H3)', !dir.S.bob.K1 && R.energ.H3);
+    const dm = modelo('direta', { protecao: 'dm', emergencia: true });
+    dm.pulso('S1'); dm.S.trava.SE1 = true; dm.res();
+    ok('comandos: emergência com trava corta o comando; sem relé térmico, o auxiliar 13-14 do disjuntor-motor fica no comando', !dm.S.bob.K1 &&
+      el(dm.f, function (e) { return e.op === 'auxq' && e.bornes.join('-') === '13-14'; }).length === 1 && !el(dm.f, function (e) { return e.t === 'termico3'; }).length);
+    // reversão
+    const rev = modelo('reversao');
+    rev.pulso('S1'); R = rev.pulso('S2');
+    ok('comandos: reversão — intertravamento pelo NF 21-22 do outro contator (S2 não liga K2 com K1 ligado)', rev.S.bob.K1 && !rev.S.bob.K2 && R.tri.M1.sentido === 'h' &&
+      cont(rev.f, 'K2', 'NF')[0] === '21-22');
+    rev.pulso('S0'); R = rev.pulso('S2');
+    ok('comandos: K2 inverte L1 e L3 (anti-horário)', rev.S.bob.K2 && R.tri.M1.sentido === 'a');
+    rev.pulso('S0'); rev.S.inter = false; rev.pulso('S1'); rev.pulso('S2');
+    ok('comandos: sem intertravamento, K1 e K2 juntos dão curto entre fases e o disjuntor-motor desarma', !!rev.S.trip.Q1 && /Curto-circuito entre fases: Q1/.test(rev.S.log.map(function (l) { return l.m; }).join('|')));
+    // estrela-triângulo
+    const est = modelo('estrela', { tempoY: 5 });
+    R = est.pulso('S1');
+    const y0 = R.tri.M1;
+    for (let i = 0; i < 60; i++) R = est.passo(0.1);
+    ok('comandos: estrela-triângulo — parte em estrela (K1+K3) e, após o tempo de KT1, passa a triângulo (K1+K2)', y0.gira && y0.ligacao === 'Y' && R.tri.M1.ligacao === 'Δ' && est.S.bob.K2 && !est.S.bob.K3 &&
+      cont(est.f, 'KT1', 'NF')[0] === '15-16' && cont(est.f, 'KT1', 'NA')[0] === '15-18', [y0, R.tri.M1]);
+    est.S.bob.K3 = true;
+    ok('comandos: K2 e K3 intertravados (os NF 21-22 / 41-42 impedem os dois juntos)', (function () { est.res(); return !(est.S.bob.K2 && est.S.bob.K3); })());
+    // soft-starter e inversor
+    const sf = modelo('soft', { rampa: 4 });
+    sf.pulso('S1'); for (let i = 0; i < 25; i++) R = sf.passo(0.2);
+    ok('comandos: soft-starter — rampa e relé de fim de rampa (H2)', sf.S.dev.U1.p === 1 && sf.S.saida['U1.FIM'] && R.energ.H2 && R.tri.M1.gira);
+    sf.S.falhas.U1 = true; R = sf.passo(0.1);
+    ok('comandos: falha do soft-starter abre o 95-96 (K1 cai) e acende H3', !sf.S.bob.K1 && R.energ.H3);
+    const inv = modelo('inversor', { rampa: 2 });
+    inv.S.sel.S1 = 'on'; inv.S.vars.R1 = 50;
+    for (let i = 0; i < 20; i++) R = inv.passo(0.2);
+    const f1 = inv.S.dev.U1.freq; inv.S.sel.S2 = 'on'; R = inv.passo(0.1);
+    ok('comandos: inversor — DI1 liga, a frequência sobe pela rampa até a referência do potenciômetro e DI2 inverte o sentido', Math.abs(f1 - 30) < 0.01 && inv.S.dev.U1.sentido === 'a' && R.energ.H1);
+    // refrigeração e prediais
+    const cam = modelo('camara');
+    let ligou = 0;
+    for (let i = 0; i < 400; i++) { const k = cam.S.bob.K1; R = cam.passo(6); if (!k && cam.S.bob.K1) ligou++; }
+    ok('comandos: câmara fria — o controlador cicla o compressor entre o setpoint e o diferencial', ligou >= 2 && Math.abs(cam.S.vars.T - 1) < 2, [ligou, cam.S.vars.T]);
+    cam.S.vars.proxDeg = 0; let viuDeg = false, viuK1nf = true;
+    for (let i = 0; i < 200; i++) { R = cam.passo(6); if (cam.S.bob.K2) { viuDeg = true; if (cam.S.bob.K1) viuK1nf = false; } }
+    ok('comandos: degelo elétrico — K2 liga as resistências com o compressor parado (NF de K1) até o evaporador chegar a 10 °C', viuDeg && viuK1nf && /Fim do degelo/.test(cam.S.log.map(function (l) { return l.m; }).join('|')));
+    cam.S.falhas.falhaCond = true; for (let i = 0; i < 300; i++) cam.passo(6);
+    ok('comandos: falha no ventilador do condensador — a alta sobe e o pressostato B1 desarma (rearme manual)', cam.S.atu.B1 && !cam.S.bob.K1);
+    const pd = modelo('pumpdown');
+    for (let i = 0; i < 600; i++) pd.passo(6);
+    const lp = pd.S.log.map(function (l) { return l.m; }).join('|');
+    ok('comandos: pump-down — o termostato abre a solenoide, B2 liga o compressor e, fechada a válvula, recolhe o gás até B2 abrir', /B2 fechou/.test(lp) && /fim do recolhimento/.test(lp) && /fecha a solenoide/.test(lp));
+    const cd = modelo('condensadora', { retardo: 120 });
+    let tK1 = null;
+    for (let i = 0; i < 100; i++) { cd.passo(3); if (cd.S.bob.K1 && tK1 == null) tK1 = cd.S.agora; }
+    ok('comandos: condensadora — o compressor só liga depois do retardo anti-reciclagem de KT1', tK1 != null && tK1 >= 120 && tK1 <= 126, tK1);
+    const bo = modelo('bomba');
+    for (let i = 0; i < 500; i++) bo.passo(10);
+    const lb = bo.S.log.map(function (l) { return l.m; }).join('|');
+    ok('comandos: bomba — boia superior liga a 30 % e desliga a 90 %; a inferior protege contra funcionamento a seco', /B1 abriu/.test(lb) && /B1 fechou/.test(lb));
+    bo.S.falhas.rua = false; bo.S.vars.inf = 14; bo.passo(1); R = bo.res();
+    ok('comandos: sem água na cisterna, B2 bloqueia a bomba e acende H2', !bo.S.bob.K1 && R.energ.H2);
+    const il = modelo('iluminacao');
+    for (let i = 0; i < 400; i++) R = il.passo(60);
+    ok('comandos: iluminação — fotocélula e programador horário em série ligam K1 e os circuitos', /fotocélula B1 fechou/.test(il.S.log.map(function (l) { return l.m; }).join('|')) && /P1 ligou/.test(il.S.log.map(function (l) { return l.m; }).join('|')));
+    // desenho
+    const ctx = { empresa: { razao: 'Empresa Teste' }, cliente: { nome: 'Cliente Teste' } };
+    const folhas = CD.montar(Object.assign(CC.novo(), { modelo: 'estrela', obra: 'Obra Teste' }), ctx);
+    const tx = function (des) { return des.itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; }); };
+    const t1 = tx(folhas[0]), t2 = tx(folhas[1]);
+    ok('comandos: folha 1 A3 com força e comando, designações IEC 81346-2, bornes e referência cruzada sob as bobinas',
+      folhas.length === 2 && folhas[0].w === 420 && folhas[0].h === 297 && ['FORÇA', 'COMANDO', 'K1', 'K2', 'K3', 'KT1', 'F7', 'M1', 'A1', 'A2', '15-16 /6', 'X1:U2', 'Obra Teste'].every(function (s) { return t1.indexOf(s) >= 0; }),
+      ['FORÇA', 'COMANDO', 'K1', 'K2', 'K3', 'KT1', 'F7', 'M1', 'A1', 'A2', '15-16 /6', 'X1:U2', 'Obra Teste'].filter(function (s) { return t1.indexOf(s) < 0; }));
+    ok('comandos: folha 2 com lista de materiais, régua de bornes, dimensionamento e legenda', ['LISTA DE MATERIAIS', 'RÉGUA DE BORNES', 'DIMENSIONAMENTO E NOTAS', 'LEGENDA DE SÍMBOLOS (IEC 60617)'].every(function (s) { return t2.indexOf(s) >= 0; }) &&
+      t2.some(function (s) { return /^Contator tripolar \d+ A \(AC-3\)/.test(s); }) && t2.some(function (s) { return /^Relé de tempo com retardo na energização/.test(s); }));
+    ok('comandos: fios de comando numerados', t1.indexOf('1') >= 0 && t1.indexOf('5') >= 0);
+    const camF = CC.montar(Object.assign(CC.novo(), { modelo: 'camara' }));
+    const b2 = camF.regua.X2.find(function (b) { return /B1 2 \/ B2 1/.test(b.destino); });
+    ok('comandos: régua X2 — dispositivos de campo em série dividem o borne (B1 2 / B2 1)', !!b2 && camF.regua.X2.length === 5, camF.regua.X2.map(function (b) { return b.borne + ':' + b.destino; }));
+    // simulação na tela: SVG com as áreas clicáveis e as redes coloridas
+    const sv = modelo('direta');
+    sv.pulso('S1');
+    const des = CD.folhaDiagrama(sv.f, ctx, { sim: { S: sv.S, R: sv.res() } });
+    const svgTxt = CD.svg(des, { S: sv.S, R: sv.res() });
+    ok('comandos: SVG da simulação com as botoeiras clicáveis, condutores energizados e o motor girando', /class="cmd-alvo" data-dev="S1" data-op="botao"/.test(svgTxt) && /cmd-l cmd-fase/.test(svgTxt) &&
+      /cmd-l cmd-neutro/.test(svgTxt) && /class="cmd-rotor h"/.test(svgTxt) && /cmd-bob-on/.test(svgTxt));
+    const dx = App.QuadroDesenho.dxf(folhas);
+    let dxt = ''; for (let i = 0; i < dx.length; i++) dxt += String.fromCharCode(dx[i]);
+    ok('comandos: DXF com as camadas de força, comando e referência cruzada', ['CMD-FORCA', 'CMD-COMANDO', 'CMD-REFERENCIA', 'CMD-CARIMBO', 'CMD-MATERIAIS'].every(function (k) { return dxt.indexOf('\r\n' + k + '\r\n') > 0; }) && dxt.indexOf('KT1') > 0);
+    ok('comandos: coleção na sincronização e no backup', App.Store.COLECOES.indexOf('comandos') >= 0);
+    ok('comandos: todos os modelos montam e resolvem sem oscilação', CC.MODELOS.every(function (m) { const x = modelo(m.id); for (let i = 0; i < 5; i++) x.passo(1); return !x.S.log.some(function (l) { return /não estabilizou/.test(l.m); }); }));
+  })();
+
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
 })();

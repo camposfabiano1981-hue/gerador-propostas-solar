@@ -84,7 +84,8 @@ window.App = window.App || {};
         (alvo === '/propostas' && caminho.indexOf('/proposta/') === 0 && caminho !== '/proposta/nova') ||
         (alvo === '/instalacoes' && caminho.indexOf('/instalacao/') === 0) || (alvo === '/ordens' && caminho.indexOf('/ordem/') === 0) ||
         (alvo === '/compras' && caminho.indexOf('/compra/') === 0) || (alvo === '/leads' && caminho.indexOf('/lead/') === 0) ||
-        (alvo === '/quadros' && caminho.indexOf('/quadro/') === 0));
+        (alvo === '/quadros' && caminho.indexOf('/quadro/') === 0) ||
+        (alvo === '/comandos' && caminho.indexOf('/comando/') === 0));
     });
   };
 
