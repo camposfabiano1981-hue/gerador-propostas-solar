@@ -155,7 +155,7 @@ window.App = window.App || {};
       r.push(dec(c.fct, 2), dec(c.fca, 2), c.p ? dec(c.inl, 1) : '-', c.p ? dec(c.ip, 1) : '-', c.sec, br(c.ic), String(c.icc),
         c.disj && c.disj.tipo === 'cm' ? c.dj + ' (Ir ' + br(c.disj.ir) + ')' : String(c.dj), c.disj ? (c.disj.tipo === 'cm' ? c.disj.disparador : c.disj.curva) : '',
         c.reserva || !isFinite(c.ikMin) ? '-' : br(c.ikMin),
-        c.dr ? String(c.idr) : '-', c.p ? dec(c.dv, 2) : '-', c.p ? dec(c.dvt, 2) : '-');
+        c.dr ? String(c.idr) + (c.drGrupo ? ' ' + c.drGrupo : '') : '-', c.p ? dec(c.dv, 2) : '-', c.p ? dec(c.dvt, 2) : '-');
       return r;
     });
     const tot = ['TOTAL', '', '', '', ''];
@@ -223,6 +223,9 @@ window.App = window.App || {};
       ['Queda de tensão no alimentador', dec(d.alim.dv, 2) + ' % (' + br(d.alim.L, 1) + ' m)'],
       ['Tensão / esquema de aterramento', tensao + ' - ' + (q.aterramento || 'TN-S')],
       ['Alimentado por', d.origem ? d.origem.nome + (d.origem.n ? ' (circuito ' + d.origem.n + ')' : '') : 'Padrão de entrada (medição)'],
+      ['DR geral (montante)', d.drGeral ? d.drGeral.texto : 'Não'],
+      ['DR dos circuitos', (d.gruposDr || []).length ? (d.gruposDr || []).map(function (gr) { return gr.nome + ' ' + gr.polos + 'P ' + gr.In + ' A (' + gr.membros.join(', ') + ')'; }).join('; ')
+        : d.linhas.some(function (l) { return l.drIndiv; }) ? 'IDR 30 mA por circuito' : '-'],
       ['Circuitos reserva (NBR 5410, tab. 59)', d.reservas.previstas + ' de ' + d.reservas.exigidas + ' exigidas (' + d.reservas.efetivos + ' circuitos)' +
         (d.reservas.potencia > 0 ? ' - ' + br(d.reservas.potencia) + ' W no alimentador' : '')]
     ];
@@ -254,7 +257,7 @@ window.App = window.App || {};
     });
     const y0 = -26;
     simbDisj(g, 0, y0, 3); g.txt(10, y0, 'Disjuntor termomagnético (um traço por polo: 1P, 2P, 3P)', 2.0, 'ML');
-    g.cor(VERM).ret(0.5, y0 - 8.5, 7.5, y0 - 4.5, 0.25).txt(4, y0 - 6.5, 'DR', 1.6, 'MC').cor(PRETO); g.txt(10, y0 - 6.5, 'Interruptor diferencial residual (IDR) 30 mA', 2.0, 'ML');
+    simbDR(g, 0.5, y0 - 6.5, 7, 4); g.txt(10, y0 - 6.5, 'Interruptor diferencial residual (IDR): 30 mA nos circuitos e grupos', 2.0, 'ML');
     g.cor(PRETO).disco(4, y0 - 13, 0.5); g.txt(10, y0 - 13, 'Ligação ao barramento', 2.0, 'ML');
     terra(g, 4, y0 - 17.5, 0.9); g.txt(10, y0 - 19.5, 'Aterramento', 2.0, 'ML');
     const t = [(q.aterramento || 'TN-S') + ' - ' + (q.tensao || '127/220') + ' V', 'Método de instalação ' + (q.metodo || 'B1') + ' (eletroduto)',
@@ -269,6 +272,15 @@ window.App = window.App || {};
     const n = Math.max(1, Math.min(4, polos || 1));
     for (let k = 0; k < n; k++) { const xt = x + 4 + (k - (n - 1) / 2) * 0.75; g.ln(xt, y + 0.9, xt, y + 2.5, 0.2); }
     g.cor(PRETO);
+  }
+  /** DR no unifilar (AltoQi): caixa vermelha com "DR", o botão de teste (⊓) em cima, a corrente acima e, se dado, um texto embaixo. */
+  function simbDR(g, x, y, w, h, corr, sub) {
+    const xc = x + w / 2, yt = y + h / 2, yb = y - h / 2;
+    g.cheio(x, yb, x + w, yt, BRANCO);
+    g.cor(VERM).ret(x, yb, x + w, yt, 0.25).txt(xc, y, 'DR', 1.5, 'MC')
+      .ln(xc - 0.45, yt, xc - 0.45, yt + 1.5, 0.2).ln(xc + 0.45, yt, xc + 0.45, yt + 1.5, 0.2).ln(xc - 0.9, yt + 1.5, xc + 0.9, yt + 1.5, 0.2).cor(PRETO);
+    if (corr) g.txt(xc, yt + 2.1, corr, 1.6, 'BC');
+    if (sub) g.txt(xc, yb - 0.6, sub, 1.4, 'TC');
   }
   function terra(g, x, y, esc) {
     const s = esc || 1;
@@ -301,7 +313,11 @@ window.App = window.App || {};
    * de cima. Fora do contorno, em cada circuito: as marcas dos condutores com a seção, o cabo e o eletroduto embaixo da linha, a
    * potência e as fases no fim e o número com a descrição. Posições em relação ao barramento (xb):
    */
-  const UN = { dg: -40, dps: -20, cx0: -50, cx1: 41, dj: 12, dr: 31, marca: 46, cabo: 60, fim: 152, dx: 140 };
+  const UN = { dg: -40, dps: -20, drg: -14, cx0: -50, cx1: 41, dj: 12, dr: 31, marca: 46, cabo: 60, fim: 152, dx: 140, gdr: 1.5, gsub: 9, gdj: 16 };
+  // grupo de DR (AltoQi): o DR sai do barramento (gdr) para um barramento secundário (gsub), de onde saem os disjuntores do grupo (gdj)
+
+  /** Ordem das linhas no unifilar: os circuitos sem grupo de DR e, no fim, cada grupo reunido (como no AltoQi). */
+  function ordemUnifilar(d) { return d.ordemDesenho || d.linhas.map(function (_, i) { return i; }); }
 
   function cabo(iso) { return iso === 'EPR' ? 'Unipolar - EPR (90°C)' : 'Unipolar - PVC (70°C)'; }
   function marcas(c) {
@@ -312,14 +328,17 @@ window.App = window.App || {};
     return ks;
   }
 
-  /** Começo da linha de um circuito no barramento (xb): ligação, disjuntor, DR e as marcas dos condutores com a seção. */
+  /**
+   * Começo da linha de um circuito no barramento (xb) — ou, no grupo de DR, no barramento secundário do grupo —: ligação, disjuntor,
+   * DR do próprio circuito e as marcas dos condutores com a seção.
+   */
   function inicioCircuito(g, c, xb, y) {
-    g.disco(xb, y, 0.5); g.ln(xb, y, xb + UN.dj, y); simbDisj(g, xb + UN.dj, y, c.polos);
-    g.txt(xb + UN.dj + 4, y + 3.2, c.dj + ' A', 1.8, 'BC'); rotDisj(g, xb + UN.dj + 8.5, xb + UN.dj + 4, y, c.disj, c.icc, xb + UN.dj);
-    let x = xb + UN.dj + 8;
-    if (c.dr) {
-      g.ln(x, y, xb + UN.dr, y); g.cor(VERM).ret(xb + UN.dr, y - 2, xb + UN.dr + 7, y + 2, 0.25).txt(xb + UN.dr + 3.5, y, 'DR', 1.5, 'MC').cor(PRETO);
-      g.txt(xb + UN.dr + 3.5, y + 2.6, c.idr + ' A', 1.6, 'BC');
+    const x0 = c.drGrupo ? xb + UN.gsub : xb, xd = c.drGrupo ? xb + UN.gdj : xb + UN.dj;
+    g.disco(x0, y, 0.5); g.ln(x0, y, xd, y); simbDisj(g, xd, y, c.polos);
+    g.txt(xd + 4, y + 3.2, c.dj + ' A', 1.8, 'BC'); rotDisj(g, xd + 8.5, xd + 4, y, c.disj, c.icc, xd);
+    let x = xd + 8;
+    if (c.drIndiv) {
+      g.ln(x, y, xb + UN.dr, y); simbDR(g, xb + UN.dr, y, 7, 4, c.idr + ' A');
       x = xb + UN.dr + 7;
     }
     if (!c.reserva) {
@@ -367,11 +386,16 @@ window.App = window.App || {};
     g.cor(VERDE).txt(xb + UN.cx0 + 1, cx.topo + 1.5, (q.nome || 'QD') + (q.descricao ? ' (' + q.descricao + ')' : ''), 2.4, 'BL').cor(PRETO);
     g.txt(xb + UN.cx0 + 1.5, cx.topo - 1.2, '(' + br(d.inst) + ' W)', 1.7, 'TL');
     g.txt(xb + UN.cx0 + 1.5, cx.topo - 3.6, '(' + br(d.vaInst) + ' VA)', 1.7, 'TL');
-    // disjuntor geral e DPS
+    // disjuntor geral, DPS e (a critério do projetista) o DR geral a montante, depois do DPS
     const xg = xb + UN.dg;
     simbDisj(g, xg, yA, d.dg.polos);
     g.txt(xg + 4, yA + 3.2, d.dg.corrente + ' A', 1.8, 'BC'); rotDisj(g, xg + 8.5, xg + 4, yA, d.dg, d.dg.icc, xg);
-    g.ln(xg + 8, yA, xb, yA);
+    if (d.drGeral) {
+      const G = d.drGeral;
+      g.ln(xg + 8, yA, xb + UN.drg, yA);
+      simbDR(g, xb + UN.drg, yA, 5.5, 6, G.rele ? 'Relé DR' : G.In + ' A', G.sens + ' mA' + (G.seletivo ? ' - S' : ''));
+      g.ln(xb + UN.drg + 5.5, yA, xb, yA);
+    } else g.ln(xg + 8, yA, xb, yA);
     g.disco(xb, yA, 0.5);
     if (d.dps.ativo) {
       const xd = xb + UN.dps;
@@ -380,12 +404,24 @@ window.App = window.App || {};
       g.txt(xd - 3, yA - 14.5, 'DPS ' + d.dps.qtd + 'x' + d.dps.uc + 'V - ' + d.dps.imax + 'kA', 1.7, 'MR'); g.txt(xd - 3, yA - 17.5, '#10 mm²', 1.7, 'MR');
     }
     // barramento (do primeiro circuito ao aterramento)
+    const ord = ordemUnifilar(d);
     const yTopoB = Math.max(yA, ys.length ? ys[0] : yA) + 7;
     g.ln(xb, yTopoB, xb, cx.base + 4, 0.6);
     terra(g, xb, cx.base + 4, 0.9);
-    L.forEach(function (c, i) {
-      if (sub && c.tipo === 'quadro' && sub(c, ys[i], i)) return;
-      linhaCircuito(g, c, xb, ys[i]);
+    // grupos de DR: do barramento, o DR (no meio do grupo) e o barramento secundário com os disjuntores do grupo
+    (d.gruposDr || []).forEach(function (gr) {
+      const yg = ord.map(function (i, k) { return gr.linhas.indexOf(L[i]) >= 0 ? ys[k] : null; }).filter(function (y) { return y != null; });
+      if (!yg.length) return;
+      const n = yg.length, yd = n === 1 ? yg[0] : (yg[Math.floor(n / 2) - 1] + yg[Math.floor(n / 2)]) / 2;
+      g.disco(xb, yd, 0.5); g.ln(xb, yd, xb + UN.gdr, yd);
+      simbDR(g, xb + UN.gdr, yd, 5.5, 6, gr.In + ' A', gr.nome);
+      g.ln(xb + UN.gdr + 5.5, yd, xb + UN.gsub, yd);
+      if (n > 1) g.ln(xb + UN.gsub, yg[0], xb + UN.gsub, yg[n - 1], 0.35);
+    });
+    ord.forEach(function (i, k) {
+      const c = L[i];
+      if (sub && c.tipo === 'quadro' && sub(c, ys[k], k)) return;
+      linhaCircuito(g, c, xb, ys[k]);
     });
   }
 
@@ -411,7 +447,7 @@ window.App = window.App || {};
     const g = new Grupo().camada('QD-UNIFILAR');
     const n = d.linhas.length, passo = 12.6, yA = 412, xb = 115;
     titulo(g, 210, 456, 'DIAGRAMA UNIFILAR - ' + (q.nome || 'QD'), 'SEM ESCALA');
-    const ys = d.linhas.map(function (c, i) { return 433 - i * passo; });
+    const ys = ordemUnifilar(d).map(function (i, k) { return 433 - k * passo; });
     const base = Math.min(433 - (n - 1) * passo - 10, d.dps.ativo ? yA - 31 : yA - 10);
     entrada(g, q, d, xb, yA);
     corpoQuadro(g, q, d, xb, yA, ys, { topo: 444, base: base });
@@ -430,7 +466,8 @@ window.App = window.App || {};
     pilha = (pilha || []).concat([id]);
     let t = 0;
     const ys = [], filhos = [];
-    d.linhas.forEach(function (c) {
+    ordemUnifilar(d).forEach(function (i) {
+      const c = d.linhas[i];
       const f = c.tipo === 'quadro' && r.porQuadro[c.quadroId] && pilha.indexOf(c.quadroId) < 0 ? medirBloco(c.quadroId, r, P, pilha) : null;
       if (f) { ys.push(t + f.yA); t += f.H; } else { ys.push(t + P / 2); t += P; }
       filhos.push(f);
@@ -536,6 +573,7 @@ window.App = window.App || {};
     // DG e DPS
     fs.forEach(function (f) { disjV(g, XB[f], 429); });
     g.txt(XB[fs[0]] - 1.6, 424.8, d.dg.corrente + ' A', 1.9, 'MR');
+    const yDrG = 396;   // DR geral: depois do DPS, atravessando as fases e o neutro (desenhado sobre os barramentos, no fim)
     if (d.dps.ativo) {
       const alvo = fs.concat(['N']);
       const xd0 = xPE + 18;
@@ -549,17 +587,27 @@ window.App = window.App || {};
       g.txt(xdF + 4, 399, 'DPS Classe ' + d.dps.classe + ' - ' + d.dps.uc + ' V - ' + d.dps.imax + ' kA (' + d.dps.qtd + 'x)', 1.8, 'ML');
       g.txt(xdF + 4, 395.5, 'Interligação #10 mm² - Cobre - PVC (70°C) - 450/750V', 1.6, 'ML');
     }
-    // circuitos: metade à esquerda, metade à direita
+    // circuitos: metade à esquerda, metade à direita, na ordem do unifilar; cada grupo de DR fica inteiro de um lado
+    const blocos = [];
+    ordemUnifilar(d).forEach(function (i) {
+      const c = L[i], ult = blocos[blocos.length - 1];
+      if (c.drGrupo && ult && ult.grupo && ult.grupo.nome === c.drGrupo) ult.linhas.push(c);
+      else blocos.push({ grupo: c.drGrupo ? (d.gruposDr || []).find(function (gr) { return gr.nome === c.drGrupo; }) : null, linhas: [c] });
+    });
     const metade = Math.ceil(L.length / 2);
+    const lados = { '-1': [], '1': [] };
+    let nEsq = 0;
+    blocos.forEach(function (b) { if (nEsq < metade) { lados['-1'].push(b); nEsq += b.linhas.length; } else lados['1'].push(b); });
     const yms = { '-1': [], '1': [] };
     const fim = { '-1': 378, '1': 378 };
-    [[-1, L.slice(0, metade)], [1, L.slice(metade)]].forEach(function (par) {
+    [-1, 1].forEach(function (lado) {
       let y = 378;
-      par[1].forEach(function (c) {
-        const r = circuitoMF(g, c, y, par[0], XB);
-        y = r.prox; if (r.ym != null) yms[String(par[0])].push(r.ym);
+      lados[String(lado)].forEach(function (b) {
+        if (b.grupo) { const r = grupoMF(g, b.grupo, b.linhas, y, lado, XB); y = r.prox; yms[String(lado)].push.apply(yms[String(lado)], r.yms); return; }
+        const r = circuitoMF(g, b.linhas[0], y, lado, XB);
+        y = r.prox; if (r.ym != null) yms[String(lado)].push(r.ym);
       });
-      fim[String(par[0])] = y;
+      fim[String(lado)] = y;
     });
     // potências por fase (abaixo dos circuitos da esquerda)
     const yTab = fim['-1'] + 4;
@@ -580,6 +628,14 @@ window.App = window.App || {};
       g.ret(x - 0.8, YBOT - 6, x + 0.8, YBOT, 0.2);
     });
     g.cor(PRETO);
+    if (d.drGeral) {
+      const G = d.drGeral, xa = XB[fs[0]] - 2.2, xz = XB.N + 2.2, xc = (xa + xz) / 2;
+      g.cheio(xa, yDrG - 3, xz, yDrG + 3, BRANCO);
+      g.cor(VERM).ret(xa, yDrG - 3, xz, yDrG + 3, 0.25).txt(xc, yDrG, 'DR', 1.8, 'MC')
+        .ln(xc - 0.5, yDrG + 3, xc - 0.5, yDrG + 5, 0.2).ln(xc + 0.5, yDrG + 3, xc + 0.5, yDrG + 5, 0.2).ln(xc - 1.0, yDrG + 5, xc + 1.0, yDrG + 5, 0.2).cor(PRETO);
+      g.txt(xa - 1.2, yDrG + 1.2, G.rele ? 'Relé DR' : G.In + ' A', 1.9, 'MR');
+      g.txt(xa - 1.2, yDrG - 1.6, G.sens + ' mA' + (G.seletivo ? ' - S' : ''), 1.6, 'MR');
+    }
     Object.keys(XB).forEach(function (f) {
       const c = corDoFio(cores[f]);
       g.cor(c).txt(XB[f] - 1.0, (yLivre + YBOT) / 2 + 1, cores[f] || '', 1.7, 'BC', 90);
@@ -657,7 +713,7 @@ window.App = window.App || {};
     g.txt(xb + DJ_L / 2, ys[0] + 4.9, c.dj + ' A', 1.8, 'BC');
     if (!c.reserva) {
       if (esq) g.txt(xb - 1.0, ys[0] + 1.4, c.sec, 1.7, 'BR'); else g.txt(xb + DJ_L + 1.0, ys[0] + 1.4, c.sec, 1.7, 'BL');
-      if (c.dr) drMF(g, xdr, ys[0] + 1.8, ys[ys.length - 1] - 1.8, c.idr);
+      if (c.drIndiv) drMF(g, xdr, ys[0] + 1.8, ys[ys.length - 1] - 1.8, c.idr);
     }
     const yt = ys[0] + 2.5, yb = ys[ys.length - 1] - 2.5, ym = (yt + yb) / 2;
     const xa = Math.min(xin, xout), xz = Math.max(xin, xout);
@@ -684,6 +740,40 @@ window.App = window.App || {};
     return { prox: ys[ys.length - 1] - 18, ym: rymPE };
   }
 
+  /**
+   * Grupo de DR no multifilar: de cada barramento usado pelo grupo (fases e neutro) sai um condutor para um barramento secundário,
+   * o DR atravessa esses condutores e os circuitos do grupo saem dos barramentos secundários para os seus disjuntores.
+   */
+  function grupoMF(g, gr, membros, ytop, lado, XB) {
+    const esq = lado < 0;
+    const conds = gr.fases.split('').concat(gr.neutro ? ['N'] : []);
+    const xs = {}, ySt = {}, yMin = {};
+    conds.forEach(function (f, k) {
+      xs[f] = esq ? 581 + k * 3 : 636 + k * 3;
+      ySt[f] = ytop - k * 2.5;
+      g.ln(XB[f], ySt[f], xs[f], ySt[f]); ponto(g, XB[f], ySt[f]);
+      yMin[f] = ySt[f];
+    });
+    const yDrT = ytop - (conds.length - 1) * 2.5 - 3.5, yDrB = yDrT - 5;
+    let y = yDrB - 8;
+    const yms = [];
+    const XBg = Object.assign({}, XB, xs);
+    membros.forEach(function (c) {
+      c.fases.split('').concat(c.neutro && !c.reserva ? ['N'] : []).forEach(function (f, k) { yMin[f] = Math.min(yMin[f], y - k * 4.0); });
+      const r = circuitoMF(g, c, y, lado, XBg);
+      y = r.prox; if (r.ym != null) yms.push(r.ym);
+    });
+    conds.forEach(function (f) { g.ln(xs[f], ySt[f], xs[f], yMin[f], 0.3); });
+    const xv = conds.map(function (f) { return xs[f]; });
+    const xa = Math.min.apply(null, xv) - 1.6, xz = Math.max.apply(null, xv) + 1.6, xc = (xa + xz) / 2;
+    g.cheio(xa, yDrB, xz, yDrT, BRANCO);
+    g.cor(VERM).ret(xa, yDrB, xz, yDrT, 0.25).txt(xc, (yDrT + yDrB) / 2, 'DR', 1.6, 'MC')
+      .ln(xc - 0.5, yDrT, xc - 0.5, yDrT + 1.8, 0.2).ln(xc + 0.5, yDrT, xc + 0.5, yDrT + 1.8, 0.2).ln(xc - 1.0, yDrT + 1.8, xc + 1.0, yDrT + 1.8, 0.2).cor(PRETO);
+    const rot = gr.In + ' A - ' + gr.nome;
+    if (esq) g.txt(xa - 1.2, (yDrT + yDrB) / 2, rot, 1.7, 'MR'); else g.txt(xz + 1.2, (yDrT + yDrB) / 2, rot, 1.7, 'ML');
+    return { prox: y, yms: yms };
+  }
+
   /* ------------------------------------------------------------ notas, materiais, carimbo e moldura */
 
   function notas(q, d) {
@@ -691,8 +781,8 @@ window.App = window.App || {};
     const t = ['NOTAS:',
       '1. Dimensionamento pela NBR 5410: Ip = P / (V x FP); In\' = Ip / (FCT x FCA); seção pela capacidade de condução (método ' + (q.metodo || 'B1') + ') e pela queda de tensão; disjuntor com Ip <= In <= Iz.',
       '2. Queda de tensão máxima: ' + dec(Number(q.dvCircuito) || 2, 1) + ' % no circuito e ' + dec(Number(q.dvTotal) || 4, 1) + ' % no total, desde o padrão de entrada (alimentadores dos quadros de origem incluídos); cobre a 70 °C.',
-      '3. DR (IDR 30 mA) nos circuitos indicados (tomadas, áreas molhadas e chuveiros); fase(s) e neutro do circuito passam pelo DR.',
-      d.dps.ativo ? '4. DPS classe ' + d.dps.classe + ', ' + d.dps.uc + ' V, ' + d.dps.imax + ' kA, ligados após o disjuntor geral, de cada fase e do neutro para a barra PE.' : '4. Sem DPS no quadro (proteção contra surtos em outro ponto da instalação).',
+      notaDr(d),
+      d.dps.ativo ? '4. DPS classe ' + d.dps.classe + ', ' + d.dps.uc + ' V, ' + d.dps.imax + ' kA, ligados após o disjuntor geral' + (d.drGeral ? ' e antes do DR geral' : '') + ', de cada fase e do neutro para a barra PE.' : '4. Sem DPS no quadro (proteção contra surtos em outro ponto da instalação).',
       '5. Esquema ' + (q.aterramento || 'TN-S') + ': N e PE em barras isoladas; o PE de cada circuito parte da barra PE do quadro.',
       '6. Cores dos condutores: ' + ['R', 'S', 'T'].slice(0, d.fases.length).map(function (f) { return f + ' ' + String(((q.cores || {})[f]) || ({ R: 'preto', S: 'vermelho', T: 'marrom' })[f]).toLowerCase(); }).join(', ') +
         '; neutro ' + String((q.cores || {}).N || 'azul-claro').toLowerCase() + '; PE ' + String((q.cores || {}).PE || 'verde-amarelo').toLowerCase() + ' (NBR 5410: neutro azul-claro; PE verde-amarelo ou verde).',
@@ -707,6 +797,24 @@ window.App = window.App || {};
       partes.forEach(function (p) { g.txt(0, y, p, k === 0 ? 2.6 : 2.2, 'TL'); y -= k === 0 ? 4.6 : 3.6; });
     });
     return g;
+  }
+
+  /** Nota dos DR: por circuito, por grupo (com os circuitos de cada grupo) e o DR geral a montante. */
+  function notaDr(d) {
+    const ind = d.linhas.filter(function (l) { return l.drIndiv; }).map(function (l) { return l.n; });
+    const grs = d.gruposDr || [];
+    let t = '3. DR (IDR 30 mA, NBR NM 61008)';
+    if (grs.length) {
+      t += ' por grupo de circuitos: ' + grs.map(function (gr) { return gr.nome + ' (circuitos ' + gr.membros.join(', ') + ') ' + gr.polos + 'P ' + gr.In + ' A'; }).join('; ') +
+        ' - corrente do IDR >= a maior soma das correntes de projeto por fase e >= o maior disjuntor do grupo' + (ind.length ? '; IDR próprio no(s) circuito(s) ' + ind.join(', ') : '') + '.';
+    } else if (ind.length) t += ' nos circuitos indicados (' + ind.join(', ') + '), com corrente >= a do disjuntor; fase(s) e neutro do circuito passam pelo DR.';
+    else t += ': nenhum circuito com DR próprio.';
+    if (d.drGeral) {
+      const G = d.drGeral;
+      t += ' DR geral a montante, no barramento principal: ' + G.texto + (G.rele ? '' : ', corrente >= a do quadro e a do disjuntor geral') +
+        (G.jusante ? (G.seletivo ? ', seletivo (tipo S, com retardo) com os DR de 30 mA dos circuitos.' : ' - sem seletividade com os DR dos circuitos.') : ', protegendo todos os circuitos.');
+    }
+    return t;
   }
 
   function quebrar(s, h, larg) {

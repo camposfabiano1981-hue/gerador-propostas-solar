@@ -259,10 +259,17 @@ window.App = window.App || {};
         { k: 'dps.classe', label: 'Classe do DPS', type: 'select', options: ['I', 'II', 'I+II'] },
         { k: 'dps.uc', label: 'Uc do DPS', type: 'number', suffix: 'V' },
         { k: 'dps.imax', label: 'Imáx do DPS', type: 'number', suffix: 'kA' },
+        { k: 'drModo', label: 'DR dos circuitos (esquema do IDR, como no AltoQi)', type: 'select', options: QC().MODOS_DR.map(function (m) { return { v: m.id, t: m.t }; }),
+          help: 'Por grupo: um IDR para vários circuitos — corrente ≥ a maior soma das correntes de projeto por fase e ≥ o maior disjuntor do grupo. Automático: circuitos com DR nas mesmas fases; manual: escolha o grupo na coluna DR.' },
+        { k: 'drGeral.ativo', label: 'DR geral a montante (no barramento principal, depois do DPS)', type: 'checkbox' },
+        { k: 'drGeral.sens', label: 'Sensibilidade do DR geral (IΔn)', type: 'select', options: [{ v: '', t: 'Automática (300 mA com DR nos circuitos; senão 30 mA)' }].concat(QC().SENS_DR.map(function (v) { return { v: v, t: v + ' mA' }; })) },
+        { k: 'drGeral.tipo', label: 'Tipo do DR geral', type: 'select', options: [{ v: '', t: 'Automático (seletivo S com DR nos circuitos)' }, { v: 'G', t: 'Instantâneo (uso geral)' }, { v: 'S', t: 'Seletivo — tipo S, com retardo (NBR NM 61008)' }] },
+        { k: 'drGeral.corrente', label: 'Corrente do DR geral', type: 'select', options: [{ v: '', t: 'Automática (≥ quadro e disjuntor geral)' }].concat(QC().IDR.map(function (v) { return { v: v, t: v + ' A' }; })) },
         { k: 'modulosExtras', label: 'Outros módulos DIN no quadro', type: 'int', help: 'Programador horário, contatores, relés… (entram na contagem de módulos).' },
         { k: 'itensExtras', label: 'Itens extras na lista de materiais (um por linha, "2 x Contator 25 A")', type: 'textarea', cls: 'span2' }
       ];
-      painel.appendChild(h('div.card', h('h3', q.origem ? 'Alimentador (circuito no quadro de origem) e proteção geral' : 'Alimentador e proteção geral'), UI.grade(defsAlim, q, mudou, 4)));
+      painel.appendChild(h('div.card', h('h3', q.origem ? 'Alimentador (circuito no quadro de origem) e proteção geral' : 'Alimentador e proteção geral'),
+        UI.grade(defsAlim, q, function (k) { if (k === 'drModo') desenharCircuitos(); mudou(); }, 4)));
 
       // circuitos
       resumoBox = h('div.quadro-resumo');
@@ -301,6 +308,26 @@ window.App = window.App || {};
       painel.appendChild(h('div.card', h('div.quadro-circ-topo', tituloPrevia,
         h('div.acoes', hier ? h('label.quadro-zoom', 'Folha ', selFolha) : null, h('label.quadro-zoom', 'Zoom ', zoomIn))), previa));
       desenharCircuitos();
+    }
+
+    /**
+     * Coluna DR: no esquema por circuito ou por grupo automático, a caixa "precisa de DR 30 mA"; no grupo manual (AltoQi), a escolha
+     * do grupo: sem DR, IDR do próprio circuito ou G1…G8 (circuitos de fases diferentes podem dividir o mesmo IDR).
+     */
+    function celulaDr(c, q) {
+      if (c.tipo === 'reserva') return h('span.mini', '—');
+      if ((q.drModo || 'circuito') !== 'manual') {
+        return h('input', { type: 'checkbox', checked: !!c.dr, 'aria-label': 'DR 30 mA', title: q.drModo === 'auto' ? 'DR 30 mA (os circuitos nas mesmas fases dividem um IDR)' : 'DR 30 mA no circuito', onchange: function (ev) { c.dr = ev.target.checked; mudou(); } });
+      }
+      const opts = [{ v: '', t: '—' }, { v: 'ind', t: 'Próprio' }];
+      for (let k = 1; k <= 8; k++) opts.push({ v: 'G' + k, t: 'G' + k });
+      const s = h('select.drg', {
+        'aria-label': 'DR do circuito (grupo)', title: 'DR 30 mA: do próprio circuito ou do grupo (G1, G2…)',
+        onchange: function () { c.dr = !!s.value; c.grupoDr = /^G/.test(s.value) ? s.value : ''; mudou(); }
+      }, opts.map(function (o) { return h('option', { value: o.v }, o.t); }));
+      const g = String(c.grupoDr || '').toUpperCase().replace(/^G?(\d)/, 'G$1');
+      s.value = !c.dr ? '' : /^G\d$/.test(g) ? g : 'ind';
+      return s;
     }
 
     function novoCircuito() {
@@ -366,7 +393,7 @@ window.App = window.App || {};
           h('td', inp('fp', 'Fator de potência', 'curto')),
           h('td', inp('comprimento', 'Comprimento (m)', 'curto')),
           h('td', inp('agrupamento', 'Circuitos no mesmo eletroduto', 'curto')),
-          h('td.centro', h('input', { type: 'checkbox', checked: !!c.dr, 'aria-label': 'DR 30 mA', onchange: function (ev) { c.dr = ev.target.checked; mudou(); } })),
+          h('td.centro', celulaDr(c, q)),
           h('td', out.cv = sel2([{ v: '', t: 'auto' }, { v: 'B', t: 'B' }, { v: 'C', t: 'C' }, { v: 'D', t: 'D' }, { v: 'CM', t: 'Cx. moldada' }], 'curva', 'Curva do disjuntor (B, C, D) ou caixa moldada', null, 'curva')),
           out.p, out.ip, h('td', out.sec), h('td', out.dj), out.dv, out.ik,
           h('td.acoes-col', subir,
@@ -394,12 +421,12 @@ window.App = window.App || {};
         if (l.tipo === 'quadro') { o.sec.textContent = l.sec; o.dj.textContent = l.polos + 'P ' + l.dj + (l.disj && l.disj.tipo === 'cm' ? ' (Ir ' + U.fmt(l.disj.ir, 0) + ')' : ''); } else {
           o.sec.placeholder = l.sec;
           o.dj.placeholder = String(l.dj) + (l.disj && l.disj.tipo === 'cm' ? ' Ir' + U.fmt(l.disj.ir, 0) : '');
-          o.dj.parentNode.title = QC().textoDisj(l.disj, l.polos, l.icc, true) + (l.dr ? ' + IDR ' + l.idr + ' A 30 mA' : '');
+          o.dj.parentNode.title = QC().textoDisj(l.disj, l.polos, l.icc, true) + (l.dr ? ' + IDR ' + l.idr + ' A 30 mA' + (l.drGrupo ? ' (grupo ' + l.drGrupo + ')' : '') : '');
         }
         if (o.cv && o.cv.options[0] && l.disj) o.cv.options[0].textContent = 'auto (' + (l.disj.tipo === 'cm' ? l.disj.disparador : l.disj.curva) + ')';
         o.ik.textContent = l.reserva || !isFinite(l.ikMin) ? '—' : U.fmt(l.ikMin, 0);
-        o.ik.title = l.reserva || !l.disj ? '' : 'Disparo magnético garantido: ' + U.fmt(l.disj.ia, 0) + ' A' + (l.lmax ? ' · comprimento máximo ' + U.fmt(l.lmax, 0) + ' m' : '') + (l.okIk ? '' : l.dr ? ' · protegido pelo DR' : ' · NÃO ALCANÇA');
-        o.ik.classList.toggle('erro-txt', !l.reserva && !l.okIk && !l.dr);
+        o.ik.title = l.reserva || !l.disj ? '' : 'Disparo magnético garantido: ' + U.fmt(l.disj.ia, 0) + ' A' + (l.lmax ? ' · comprimento máximo ' + U.fmt(l.lmax, 0) + ' m' : '') + (l.okIk ? '' : l.protDr ? ' · protegido pelo DR' : ' · NÃO ALCANÇA');
+        o.ik.classList.toggle('erro-txt', !l.reserva && !l.okIk && !l.protDr);
         o.dv.textContent = l.reserva ? '—' : U.fmt(l.dv, 2);
         o.dv.classList.toggle('erro-txt', l.dv > (U.num(p.dvCircuito) || 2) + 1e-9);
       });
@@ -412,6 +439,9 @@ window.App = window.App || {};
         h('span', h('strong', 'Alimentador: '), d.alim.texto + ' · ' + d.alim.isolacaoTxt + ' · ø' + d.alim.conduto + ' · ΔV ' + U.fmt(d.alim.dv, 2) + '%' +
           (d.origem ? ' (do ' + d.origem.nome + '; ΔV acima: ' + U.fmt(d.dvAcima, 2) + '%)' : '')),
         h('span', h('strong', 'Disjuntor geral: '), QC().textoDisj(d.dg, d.dg.polos, d.dg.icc, true)),
+        d.drGeral || d.gruposDr.length ? h('span', h('strong', 'DR: '), [d.drGeral ? 'geral ' + d.drGeral.texto : ''].concat(d.gruposDr.map(function (gr) {
+          return gr.nome + ' ' + gr.polos + 'P ' + gr.In + ' A (circ. ' + gr.membros.join(', ') + '; maior fase ' + U.fmt(gr.maxFase, 1) + ' A)';
+        })).filter(Boolean).join(' · ')) : null,
         h('span', h('strong', 'Quadro: '), d.caixa + ' módulos DIN (' + d.modulos + ' ocupados)'),
         h('span' + (d.reservas.previstas < d.reservas.exigidas ? '.aviso-txt' : ''), h('strong', 'Reservas (NBR 5410, tab. 59): '),
           d.reservas.previstas + ' de ' + d.reservas.exigidas + ' exigidas para ' + d.reservas.efetivos + ' circuitos' + (d.reservas.potencia > 0 ? ' · ' + U.fmt(d.reservas.potencia, 0) + ' W previstos no alimentador' : ''))));

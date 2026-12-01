@@ -3251,7 +3251,7 @@
     const uni = des.itens.filter(function (o) { return o.k === 'QD-UNIFILAR' && o.t === 'p' && o.p.length === 2; });
     const vert = function (o) { return Math.abs(o.p[0][0] - o.p[1][0]) < 1e-6; }, horiz = function (o) { return Math.abs(o.p[0][1] - o.p[1][1]) < 1e-6; };
     const comp = function (o) { return Math.hypot(o.p[1][0] - o.p[0][0], o.p[1][1] - o.p[0][1]); };
-    const tracosPolos = uni.filter(function (o) { return o.c === '220,0,0' && vert(o) && comp(o) < 2; }).length;
+    const tracosPolos = uni.filter(function (o) { return o.c === '220,0,0' && vert(o) && Math.abs(comp(o) - 1.6) < 0.01; }).length;   // o botão de teste do DR tem 1,5
     ok('quadros: unifilar indica os polos do disjuntor (um traço por polo no geral e nos circuitos)', tracosPolos === L.reduce(function (a, l) { return a + l.polos; }, 0) + d.dg.polos,
       tracosPolos + ' x ' + (L.reduce(function (a, l) { return a + l.polos; }, 0) + d.dg.polos));
     const nN = L.filter(function (l) { return l.neutro && !l.reserva; }).length + 1;   // + o alimentador
@@ -3318,8 +3318,8 @@
       txts(folhas[1]).some(function (t) { return /^3 - QD-1 - QUADRO DA COZINHA$/.test(t); }) &&
       txts(folhas[2]).indexOf('Alimentado pelo QDG (circuito 3)') >= 0 && folhas[1].itens.some(function (o) { return o.t === 'x' && /QD-1 - QUADRO DA COZINHA/.test(o.s) && o.c === '0,140,0'; }));
     // AltoQi (a04): no unifilar do quadro alimentado, depois do símbolo da origem vem o disjuntor do circuito no quadro de origem e o cabo
-    const polosQd1 = folhas[2].itens.filter(function (o) { return o.k === 'QD-UNIFILAR' && o.t === 'p' && o.c === '220,0,0' && o.p.length === 2 && Math.abs(o.p[0][0] - o.p[1][0]) < 1e-6 && Math.abs(o.p[0][1] - o.p[1][1]) < 2.2 * 0.95; }).length;
     const d1f = rp.porQuadro[q1.id];
+    const polosQd1 = QD.unifilar(rp.quadros[q1.id], d1f).itens.filter(function (o) { return o.t === 'p' && o.c === '220,0,0' && o.p.length === 2 && Math.abs(o.p[0][0] - o.p[1][0]) < 1e-6 && Math.abs(Math.abs(o.p[0][1] - o.p[1][1]) - 1.6) < 0.01; }).length;
     ok('quadros: unifilar do quadro alimentado com o disjuntor de proteção do alimentador (no de origem) e o geral',
       polosQd1 === d1f.linhas.reduce(function (a, l) { return a + l.polos; }, 0) + 2 * d1f.dg.polos, polosQd1);
     const bx = QD.dxf(folhas);
@@ -3348,6 +3348,81 @@
     ok('quadros: unifilar geral — textos sem sobreposição', sobre === 0, sobre);
     ok('quadros: unifilar geral só com quadros subordinados (um quadro só: sem a folha)', QD.temGeral(rg) && !QD.temGeral(QC.dimensionarProjeto(QC.normalizar(JSON.parse(JSON.stringify(velho))))) &&
       QD.numeroFolha(rg) === '01/04' && QD.numeroFolha(rg, q2.id) === '04/04');
+    // DR (AltoQi, Proteção IDR do quadro): por circuito, por grupo (automático e manual) e o DR geral a montante
+    const mkDr = function (a) { return { desc: a[0], tipo: a[1], esquema: a[2], fases: a[3], cargas: a[4], fp: 1, comprimento: a[5] || 10, agrupamento: 1, dr: a[6] !== false, grupoDr: a[7] || '' }; };
+    const qDr = QC.novo();
+    qDr.circuitos = [['Casa de máquinas', 'tue', 'F+F+T', 'RS', '2574'], ['Hidromassagem', 'tue', 'F+F+T', 'RS', '1496'], ['Chuveiro lazer', 'tue', 'F+F+T', 'RT', '6800'],
+      ['Chuveiro 1', 'tue', 'F+F+T', 'ST', '6800'], ['Chuveiro 2', 'tue', 'F+F+T', 'RT', '6800'], ['Chuveiro 3', 'tue', 'F+F+T', 'ST', '6800']].map(function (a) { return mkDr(a.concat([10, true, 'G1'])); });
+    qDr.drModo = 'manual';
+    const dDr = QC.dimensionar(qDr), gDr = dDr.gruposDr[0];
+    ok('quadros: DR do grupo como no AltoQi (exemplo do suporte: maior soma das correntes por fase, 123,6 A na fase T → IDR tetrapolar 125 A)',
+      dDr.gruposDr.length === 1 && gDr.membros.join() === '1,2,3,4,5,6' && Math.abs(gDr.maxFase - 4 * 6800 / 220) < 0.01 && Math.abs(gDr.iFase.R - (2574 + 1496 + 2 * 6800) / 220) < 0.01 &&
+      gDr.In === 125 && gDr.polos === 4 && gDr.fases === 'RST' && !gDr.neutro && dDr.linhas.every(function (l) { return l.drGrupo === 'G1' && l.idr === 125 && !l.drIndiv; }), gDr);
+    qDr.circuitos.push(mkDr(['Tomadas', 'tug', 'F+N+T', 'R', '600', 10, true, 'G2']));
+    const dDr2 = QC.dimensionar(qDr);
+    ok('quadros: DR do grupo ≥ o maior disjuntor do grupo; grupo com fase e neutro de um circuito só = IDR bipolar',
+      dDr2.gruposDr[1].nome === 'G2' && dDr2.gruposDr[1].In === 25 && dDr2.gruposDr[1].polos === 2 && dDr2.gruposDr[1].req === dDr2.linhas[6].dj, dDr2.gruposDr[1]);
+    qDr.circuitos.forEach(function (c) { c.grupoDr = ''; });
+    qDr.circuitos.push(mkDr(['Tomadas 2', 'tug', 'F+N+T', 'R', '400']), mkDr(['Tomadas 3', 'tug', 'F+N+T', 'S', '400']));
+    qDr.drModo = 'auto';
+    const dAu = QC.dimensionar(qDr);
+    const nomesAu = dAu.gruposDr.map(function (gr) { return gr.nome + ':' + gr.membros.join(','); }).join(' ');
+    ok('quadros: DR por grupo automático — circuitos com DR nas mesmas fases dividem um IDR (até 125 A); circuito sozinho fica com o próprio',
+      nomesAu === 'G1:1,2 G2:3,5 G3:4,6 G4:7,8' && dAu.linhas[8].drIndiv && dAu.linhas[8].idr === 25 && dAu.gruposDr.every(function (gr) { return gr.In <= 125; }), nomesAu);
+    ok('quadros: unifilar com os grupos de DR reunidos no fim (AltoQi)', dAu.ordemDesenho.map(function (i) { return i + 1; }).join() === '9,1,2,3,5,4,6,7,8', dAu.ordemDesenho);
+    const modCirc = (function () { qDr.drModo = 'circuito'; return QC.dimensionar(qDr); })();
+    ok('quadros: DR por circuito — um IDR por circuito (corrente comercial ≥ a do disjuntor)', modCirc.gruposDr.length === 0 && modCirc.linhas.every(function (l) { return l.drIndiv && l.idr >= l.dj; }) &&
+      modCirc.materiais.filter(function (m) { return /^Interruptor diferencial/.test(m.desc); }).reduce(function (a, m) { return a + Number(m.qtd); }, 0) === 9);
+    ok('quadros: módulos DIN contam os IDR dos grupos (2 ou 4 polos)', dAu.modulos - modCirc.modulos === dAu.gruposDr.reduce(function (a, gr) { return a + gr.polos; }, 0) -
+      dAu.gruposDr.reduce(function (a, gr) { return a + gr.linhas.reduce(function (b, l) { return b + (l.nf + (l.neutro ? 1 : 0) <= 2 ? 2 : 4); }, 0); }, 0));
+    // DR geral a montante
+    qDr.drModo = 'auto'; qDr.drGeral = { ativo: true, sens: '', tipo: '', corrente: '' };
+    const dGe = QC.dimensionar(qDr);
+    ok('quadros: DR geral automático com DR nos circuitos = 300 mA seletivo (tipo S), corrente ≥ a do quadro e a do disjuntor geral',
+      dGe.drGeral.sens === 300 && dGe.drGeral.seletivo && dGe.drGeral.In >= dGe.dg.corrente && dGe.drGeral.In >= dGe.iProj && dGe.drGeral.polos === 4 &&
+      dGe.materiais.some(function (m) { return /4P \d+ A - 300 mA tipo S \(DR geral\)$/.test(m.desc); }) && dGe.modulos === dAu.modulos + 4, dGe.drGeral);
+    qDr.drGeral.sens = '30'; qDr.drGeral.tipo = 'G';
+    ok('quadros: DR geral de 30 mA com DR nos circuitos — aviso de falta de seletividade', QC.dimensionar(qDr).avisos.some(function (a) { return a.nivel === 'aviso' && /sem seletividade/.test(a.txt); }));
+    const qSo = QC.novo(); qSo.circuitos.forEach(function (c) { c.dr = false; }); qSo.drGeral = { ativo: true, sens: '', tipo: '', corrente: '' };
+    const dSo = QC.dimensionar(qSo);
+    qSo.drGeral.sens = '300';
+    ok('quadros: DR geral sem DR nos circuitos = 30 mA instantâneo (protege todos); de 300 mA, aviso da NBR 5410 (5.1.3.2.2)', dSo.drGeral.sens === 30 && !dSo.drGeral.seletivo &&
+      QC.dimensionar(qSo).avisos.some(function (a) { return /não substitui o DR de 30 mA/.test(a.txt); }));
+    qSo.drGeral.sens = ''; qSo.dg.corrente = '160';
+    const dRe = QC.dimensionar(qSo);
+    ok('quadros: DR geral acima de 125 A = relé DR com transformador toroidal', dRe.drGeral.rele && /Relé DR com transformador toroidal/.test(dRe.drGeral.texto), dRe.drGeral);
+    // com o DR geral, o seccionamento automático fica com o DR (sem o erro da falta mínima no circuito longo)
+    const qLong = QC.novo(); qLong.circuitos = [mkDr(['Bomba', 'tue', 'F+N+T', 'R', '1200', 300, false])];
+    const errIk = function (dd) { return dd.avisos.some(function (a) { return a.nivel === 'erro' && /falta mínima/.test(a.txt); }); };
+    qLong.circuitos[0].secao = '2.5';
+    const semDrG = QC.dimensionar(qLong); qLong.drGeral = { ativo: true, sens: '', tipo: '', corrente: '' };
+    const comDrG = QC.dimensionar(qLong);
+    ok('quadros: DR geral faz o seccionamento automático dos circuitos (TN)', errIk(semDrG) && !errIk(comDrG) && comDrG.linhas[0].protDr && !comDrG.linhas[0].dr);
+    ok('quadros: registro sem os campos de DR ganha os padrões (por circuito, sem DR geral)', (function () {
+      const v = QC.novo(); delete v.drGeral; delete v.drModo; const n = QC.normalizar(JSON.parse(JSON.stringify(v)));
+      return n.quadros[0].drModo === 'circuito' && n.quadros[0].drGeral && n.quadros[0].drGeral.ativo === false;
+    })());
+    // desenho dos DR
+    const qDes = JSON.parse(JSON.stringify(qDr)); qDes.drGeral = { ativo: true, sens: '', tipo: '', corrente: '' }; qDes.drModo = 'auto';
+    const dDes = QC.dimensionar(qDes);
+    const uDr = QD.unifilar(qDes, dDes), tU = uDr.itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    const subBar = uDr.itens.filter(function (o) { return o.t === 'p' && o.p.length === 2 && Math.abs(o.p[0][0] - 124) < 1e-6 && Math.abs(o.p[1][0] - 124) < 1e-6 && o.w === 0.35; });
+    ok('quadros: unifilar com o DR geral entre o DPS e o barramento e cada grupo com o DR e o barramento secundário (AltoQi)',
+      tU.indexOf('300 mA - S') >= 0 && tU.indexOf(dDes.drGeral.In + ' A') >= 0 && ['G1', 'G2', 'G3', 'G4'].every(function (n) { return tU.indexOf(n) >= 0; }) && subBar.length === 4, subBar.length);
+    const fDr = QD.montar(qDes, { empresa: {}, cliente: {} }, { d: dDes });
+    const tF = fDr.itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return o.s; });
+    ok('quadros: multifilar com o DR de cada grupo e o DR geral; quadro de cargas com o grupo na coluna DR; nota dos grupos',
+      dDes.gruposDr.every(function (gr) { return tF.indexOf(gr.In + ' A - ' + gr.nome) >= 0 && tF.indexOf(gr.In + ' ' + gr.nome) >= 0; }) && tF.indexOf('300 mA - S') >= 0 &&
+      tF.some(function (t) { return /por grupo de circuitos: G1 \(circuitos 1, 2\)/.test(t); }));
+    const pDr = QC.novoProjeto(); pDr.quadros[0].circuitos = qDes.circuitos.slice(0, 6); pDr.quadros[0].drModo = 'manual'; pDr.quadros[0].drGeral = { ativo: true, sens: '', tipo: '', corrente: '' };
+    pDr.quadros[0].circuitos.forEach(function (c, i) { c.grupoDr = i < 3 ? 'G1' : 'G2'; });
+    const qf = QC.novoQuadro('QD-1', 'Área'); qf.origem = pDr.quadros[0].id; qf.drModo = 'auto';
+    qf.circuitos = [mkDr(['Tomadas A', 'tug', 'F+N+T', 'R', '600']), mkDr(['Tomadas B', 'tug', 'F+N+T', 'R', '800']), mkDr(['Ilum', 'ilum', 'F+N+T', 'S', '200', 10, false])];
+    pDr.quadros.push(qf); QC.sincronizar(pDr);
+    const ugDr = QD.unifilarGeral(QC.dimensionarProjeto(pDr)), cxDr = ugDr.itens.filter(function (o) { return o.t === 'x'; }).map(function (o) { return QD.caixa([o]); });
+    let sobreDr = 0;
+    cxDr.forEach(function (a, i) { cxDr.slice(i + 1).forEach(function (b) { if (a.x0 < b.x1 - 0.2 && b.x0 < a.x1 - 0.2 && a.y0 < b.y1 - 0.2 && b.y0 < a.y1 - 0.2) sobreDr++; }); });
+    ok('quadros: unifilar geral com DR geral e grupos de DR nos quadros — textos sem sobreposição', sobreDr === 0, sobreDr);
     // disjuntores: minidisjuntor com curva até 125 A; acima, caixa moldada com térmico (Ir) e magnético (Im)
     const dm = QC.escolherDisjuntor(18.2, { curva: 'C', min: 10 });
     ok('quadros: minidisjuntor até 125 A pela curva (C: disparo garantido em 10 In)', dm.tipo === 'mini' && dm.In === 20 && dm.ir === 20 && dm.ia === 200 &&

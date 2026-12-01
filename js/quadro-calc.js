@@ -12,7 +12,11 @@
  *  - seccionamento automático no esquema TN: a corrente de falta fase-PE mínima no fim do circuito (método convencional,
  *    Ik = 0,8 U0 S / (ρ (1 + m) L)) deve alcançar o disparo magnético (curva: limite superior; caixa moldada: Im + 20%); se não alcança,
  *    a seção cresce — salvo nos circuitos com DR, que fazem essa proteção;
- *  - DR (IDR 30 mA) com corrente comercial ≥ a do disjuntor;
+ *  - DR (IDR 30 mA) como no AltoQi: por circuito (corrente comercial ≥ a do disjuntor) ou por grupo de circuitos — automático
+ *    (circuitos com DR nas mesmas fases) ou manual (grupos escolhidos) —, com a corrente ≥ a maior soma das correntes de projeto
+ *    por fase dos circuitos do grupo e ≥ o maior disjuntor deles; e, a critério do projetista, o DR geral a montante, no barramento
+ *    principal, com a corrente ≥ a do quadro e a do disjuntor geral (acima de 125 A, relé DR com transformador toroidal), seletivo
+ *    (tipo S, NBR NM 61008) e de 300 mA quando há DR nos circuitos;
  *  - alimentador: corrente demandada da fase mais carregada (potência instalada × fator de demanda), seção, neutro, PE (tab. 58),
  *    disjuntor geral e eletroduto (taxa de ocupação de 40%);
  *  - DPS de cada fase e do neutro (TN-S), módulos DIN ocupados, tamanho do quadro e lista de materiais;
@@ -64,6 +68,13 @@ window.App = window.App || {};
   // resistividade na temperatura máxima de serviço (1,25 e 1,28 × ρ a 20 °C), para a corrente de falta (método convencional)
   const RHO_FALTA = { PVC: 0.0225, EPR: 0.023 };
   const IDR = [25, 40, 63, 80, 100, 125];
+  const SENS_DR = [30, 100, 300, 500];   // sensibilidade IΔn (mA): 30 mA protege pessoas; 100–500 mA, patrimônio e seletividade
+  // esquema dos DR dos circuitos (AltoQi: Proteção IDR do quadro)
+  const MODOS_DR = [
+    { id: 'circuito', t: 'Por circuito (um IDR por circuito)' },
+    { id: 'auto', t: 'Por grupo de circuitos — automático (mesmas fases)' },
+    { id: 'manual', t: 'Por grupo de circuitos — manual (G1, G2…)' }
+  ];
   const RHO = 0.0206; // resistividade do cobre a 70 °C (Ω·mm²/m), a mesma das pranchas fotovoltaicas
   // diâmetro externo aproximado dos cabos unipolares (mm): 450/750 V PVC e 0,6/1 kV EPR — conferir no catálogo do fabricante
   const DIAM_CABO = {
@@ -285,6 +296,8 @@ window.App = window.App || {};
     const fd = Math.min(1, Math.max(0.1, num(q.fd, 0.7)));
     const djMin = num(q.disjuntorMin, 10), condMin = q.condutoMin || '3/4"';
     const tn = !/^TT/i.test(q.aterramento || 'TN-S');
+    const drG = q.drGeral || {}, drGeralAtivo = !!drG.ativo;
+    const drModo = MODOS_DR.some(function (m) { return m.id === q.drModo; }) ? q.drModo : 'circuito';
     const avisos = [];
     const tot = { R: 0, S: 0, T: 0 }, va = { R: 0, S: 0, T: 0 }, vaRes = { R: 0, S: 0, T: 0 };
 
@@ -374,7 +387,8 @@ window.App = window.App || {};
       const sMan = num(c.secao, 0);
       const djMan = num(c.disjuntor, 0);
       const curvaC = c.curva || (tp.id === 'motor' ? 'D' : 'C');
-      const comDr = !res && !!c.dr;
+      const drProprio = !res && !!c.dr;
+      const comDr = drProprio || (!res && drGeralAtivo);   // seccionamento automático pelo DR do circuito, do grupo ou geral
       let s = null, iz = 0, dj = null, dv = 0, icv = 0, ik = Infinity;
       for (let kk = 0; kk < SECOES.length; kk++) {
         const ss = SECOES[kk];
@@ -412,7 +426,8 @@ window.App = window.App || {};
         n: n, desc: String(c.desc || '').trim() || (res ? 'Reserva' : 'Circuito ' + n), tipo: tp.id, esquema: e.id, nf: nf, neutro: e.n,
         fases: b.fs, fp: b.fp, p: b.p, va: b.p > 0 ? b.p / b.fp : 0, v: tri ? V.ff : v, ip: ip, fct: ft, fca: fa, inl: inl,
         s: s, sec: fmtSec(s), pe: pe, ic: icv, iz: iz, dj: dj.In, disj: dj, curva: dj.curva, ikMin: ik, okIk: okIk, lmax: res ? 0 : lmax(V.fn, s, pe, dj.ia, isoC),
-        polos: nf, icc: num(q.iccCircuitos, 3), dr: comDr, idr: comDr ? idr(dj.In) : 0, dv: dv, dvt: dv + dvA + dvAcima, L: L, iso: isoC,
+        polos: nf, icc: num(q.iccCircuitos, 3), dr: drProprio, drIndiv: drProprio, drGrupo: null, grupoDr: drProprio ? String(c.grupoDr || '').trim() : '',
+        idr: drProprio ? idr(dj.In) : 0, protDr: comDr, dv: dv, dvt: dv + dvA + dvAcima, L: L, iso: isoC,
         reserva: res, prev: b.prev || 0, metodo: metC, conduto: String(c.conduto || '').trim() || eletroduto(cabos, condMin), ilum: ilum, tom: tom, tue: tue,
         fw: (function () { const o = { R: 0, S: 0, T: 0 }; b.fs.split('').forEach(function (f) { o[f] += b.p / nf; }); return o; })()
       };
@@ -427,7 +442,7 @@ window.App = window.App || {};
         fases: b.fs, fp: b.fp, p: b.p, va: fr.vaInst, v: nf === 1 ? V.fn : V.ff, ip: A2.i, fct: A2.ft, fca: A2.fa, inl: A2.inl,
         s: A2.s, sec: fmtSec(A2.s), pe: A2.pe, ic: A2.ic, iz: A2.iz, dj: fr.dg.corrente, disj: fr.dg, curva: fr.dg.curva, polos: nf, icc: fr.dg.icc,
         ikMin: A2.ikMin, okIk: fr.dg.okIk, lmax: fr.dg.lmax,
-        dr: false, idr: 0, dv: A2.dv, dvt: A2.dv + dvA + dvAcima, L: A2.L, iso: A2.iso, reserva: false, metodo: A2.metodo, conduto: A2.conduto,
+        dr: false, drIndiv: false, drGrupo: null, grupoDr: '', idr: 0, protDr: false, dv: A2.dv, dvt: A2.dv + dvA + dvAcima, L: A2.L, iso: A2.iso, reserva: false, metodo: A2.metodo, conduto: A2.conduto,
         ilum: {}, tom: {}, tue: 0, fw: fw, alimTexto: A2.texto, isolacaoTxt: A2.isolacaoTxt
       };
     }
@@ -471,25 +486,117 @@ window.App = window.App || {};
     const reservas = { efetivos: nEfetivos, previstas: nReservas, exigidas: reservasExigidas(nEfetivos), potencia: linhas.reduce(function (a, l) { return a + (l.prev || 0); }, 0) };
     if (nReservas < reservas.exigidas) avisos.push({ nivel: 'aviso', txt: 'Reservas: ' + nEfetivos + ' circuitos efetivos exigem ' + reservas.exigidas + ' reservas (NBR 5410, tab. 59); há ' + nReservas + ' — use "Completar reservas".' });
 
+    // ---- DR por grupo de circuitos e DR geral (AltoQi: Proteção IDR do quadro)
+    const gruposDr = gruposDeDr(linhas, drModo, avisos);
+    const drGeral = drGeralAtivo ? dimensionarDrGeral(drG, iA, dg, nfA, linhas, avisos) : null;
+    // ordem do unifilar (AltoQi): os circuitos sem grupo e, no fim, cada grupo protegido reunido
+    const ordemDesenho = linhas.map(function (l, i) { return l.drGrupo ? -1 : i; }).filter(function (i) { return i >= 0; });
+    gruposDr.forEach(function (gr) { gr.linhas.forEach(function (l) { ordemDesenho.push(linhas.indexOf(l)); }); });
+
     // ---- DPS, DR, módulos e quadro
     const dpsAtivo = !q.dps || q.dps.ativo !== false;
     const nDps = dpsAtivo ? nfA + 1 : 0;
     const dps = { ativo: dpsAtivo, qtd: nDps, classe: (q.dps && q.dps.classe) || 'II', uc: num(q.dps && q.dps.uc, 275), imax: num(q.dps && q.dps.imax, 20) };
-    const nIdr = linhas.filter(function (l) { return l.dr; });
+    const nIdr = linhas.filter(function (l) { return l.drIndiv; });
     const extras = num(q.modulosExtras, 0);
     const modulos = (dg.tipo === 'mini' ? nfA : 0) + nDps + extras + linhas.reduce(function (a, l) { return a + (l.disj && l.disj.tipo === 'cm' ? 0 : l.polos); }, 0) +
-      nIdr.reduce(function (a, l) { return a + (l.nf + (l.neutro ? 1 : 0) <= 2 ? 2 : 4); }, 0);
+      nIdr.reduce(function (a, l) { return a + (l.nf + (l.neutro ? 1 : 0) <= 2 ? 2 : 4); }, 0) +
+      gruposDr.reduce(function (a, gr) { return a + (gr.rele ? 0 : gr.polos); }, 0) + (drGeral && !drGeral.rele ? drGeral.polos : 0);
     const reserva = Math.max(0, num(q.reservaModulos, 20));
     const caixa = QUADROS_DIN.find(function (m) { return m >= modulos * (1 + reserva / 100); }) || QUADROS_DIN[QUADROS_DIN.length - 1];
 
     return {
       linhas: linhas, tot: tot, va: va, inst: inst, vaInst: vaInst, dem: dem, demVA: demVA, fd: fd, deseq: deseq,
       iProj: iA, alim: alim, dg: dg, dps: dps, modulos: modulos, caixa: caixa, tensao: V, fases: disp, avisos: avisos, dvAcima: dvAcima, tn: tn, reservas: reservas,
-      materiais: materiais(q, linhas, dg, dps, caixa)
+      drModo: drModo, gruposDr: gruposDr, drGeral: drGeral, ordemDesenho: ordemDesenho,
+      materiais: materiais(q, linhas, dg, dps, caixa, gruposDr, drGeral)
     };
   }
 
-  function materiais(q, linhas, dg, dps, caixa) {
+  /** Polos do IDR: bipolar (fase + neutro ou duas fases) ou tetrapolar (3 fases + neutro). */
+  function polosDr(nFases, neutro) { return nFases + (neutro ? 1 : 0) <= 2 ? 2 : 4; }
+
+  /**
+   * Grupos de DR (AltoQi "Por grupo de circuitos"): no automático, os circuitos com DR nas mesmas fases (e com ou sem neutro) dividem um
+   * IDR, abrindo outro grupo quando o IDR passaria de 125 A (circuito sozinho fica com o seu próprio IDR); no manual, os grupos
+   * escolhidos (G1, G2…; sem grupo = IDR do próprio circuito). A corrente do IDR é ≥ a maior soma das correntes de projeto por fase dos
+   * circuitos do grupo e ≥ o maior disjuntor deles.
+   */
+  function gruposDeDr(linhas, modo, avisos) {
+    const cand = linhas.filter(function (l) { return l.dr && !l.reserva && l.tipo !== 'quadro'; });
+    const brutos = [];
+    if (modo === 'auto') {
+      const porChave = {};
+      cand.forEach(function (l) {
+        const k = l.fases + (l.neutro ? '+N' : '');
+        let gs = porChave[k];
+        if (!gs) { gs = porChave[k] = [[]]; brutos.push(gs); }
+        let atual = gs[gs.length - 1];
+        if (atual.length && correnteGrupo(atual.concat([l])).req > IDR[IDR.length - 1]) { atual = []; gs.push(atual); }
+        atual.push(l);
+      });
+      const lista = [];
+      brutos.forEach(function (gs) { gs.forEach(function (m) { if (m.length > 1) lista.push(m); }); });
+      lista.sort(function (a, b) { return a[0].n - b[0].n; });
+      return lista.map(function (m, i) { return montarGrupo('G' + (i + 1), m, avisos); });
+    }
+    if (modo === 'manual') {
+      const porNome = {}, ordem = [];
+      cand.forEach(function (l) {
+        const k = l.grupoDr.toUpperCase().replace(/^G?/, 'G');
+        if (!l.grupoDr) return;
+        if (!porNome[k]) { porNome[k] = []; ordem.push(k); }
+        porNome[k].push(l);
+      });
+      ordem.sort(function (a, b) { return a.localeCompare(b, 'pt', { numeric: true }); });
+      return ordem.map(function (k) { return montarGrupo(k, porNome[k], avisos); });
+    }
+    return [];
+  }
+  function correnteGrupo(membros) {
+    const fase = { R: 0, S: 0, T: 0 };
+    membros.forEach(function (l) { l.fases.split('').forEach(function (f) { fase[f] += l.ip; }); });
+    const maxFase = Math.max(fase.R, fase.S, fase.T), maxDj = Math.max.apply(null, membros.map(function (l) { return l.dj; }));
+    return { fase: fase, maxFase: maxFase, maxDj: maxDj, req: Math.max(maxFase, maxDj) };
+  }
+  function montarGrupo(nome, membros, avisos) {
+    const c = correnteGrupo(membros);
+    const fases = ['R', 'S', 'T'].filter(function (f) { return membros.some(function (l) { return l.fases.indexOf(f) >= 0; }); }).join('');
+    const neutro = membros.some(function (l) { return l.neutro; });
+    const In = IDR.find(function (v) { return v >= c.req - 1e-9; });
+    const gr = { id: nome, nome: nome, linhas: membros, membros: membros.map(function (l) { return l.n; }), fases: fases, neutro: neutro, polos: polosDr(fases.length, neutro),
+      iFase: c.fase, maxFase: c.maxFase, maxDj: c.maxDj, req: c.req, In: In || Math.ceil(c.req), rele: !In, sens: 30 };
+    if (!In) avisos.push({ nivel: 'erro', txt: 'DR do grupo ' + nome + ': ' + c.req.toFixed(1) + ' A passa do maior IDR (' + IDR[IDR.length - 1] + ' A) — divida o grupo.' });
+    membros.forEach(function (l) { l.drGrupo = nome; l.drIndiv = false; l.idr = gr.In; });
+    return gr;
+  }
+
+  /**
+   * DR geral (a montante, no barramento principal): corrente ≥ a do quadro (fase mais carregada) e ≥ a do disjuntor geral (AltoQi);
+   * sensibilidade e tipo automáticos — com DR nos circuitos, 300 mA seletivo (tipo S, retardo da NBR NM 61008) para a seletividade;
+   * sem eles, 30 mA instantâneo, protegendo todos os circuitos. Acima de 125 A: relé DR com transformador toroidal.
+   */
+  function dimensionarDrGeral(o, iA, dg, nfA, linhas, avisos) {
+    const jus = linhas.some(function (l) { return l.dr; });
+    const sens = num(o.sens, 0) || (jus ? 300 : 30);
+    const seletivo = o.tipo === 'S' ? true : o.tipo === 'G' ? false : jus;
+    const req = Math.max(iA, dg.corrente || 0);
+    const man = num(o.corrente, 0);
+    const auto = IDR.find(function (v) { return v >= req - 1e-9; });
+    const In = man || auto || 0;
+    const rele = !In;
+    const polos = polosDr(nfA, true);
+    const r = { ativo: true, sens: sens, seletivo: seletivo, req: req, In: In, polos: polos, rele: rele, jusante: jus,
+      texto: rele ? 'Relé DR com transformador toroidal - ' + sens + ' mA' + (seletivo ? ' (retardo, seletivo)' : '')
+        : 'IDR ' + polos + 'P ' + In + ' A - ' + sens + ' mA' + (seletivo ? ' tipo S (seletivo)' : '') };
+    if (man && man < req - 1e-9) avisos.push({ nivel: 'erro', txt: 'DR geral de ' + man + ' A abaixo da corrente do quadro / disjuntor geral (' + req.toFixed(1) + ' A).' });
+    if (rele) avisos.push({ nivel: 'info', txt: 'DR geral: acima de ' + IDR[IDR.length - 1] + ' A não há IDR DIN — relé diferencial residual com transformador toroidal atuando no disjuntor geral (bobina de abertura) ou bloco DR acoplado.' });
+    if (jus && (!seletivo || sens < 90)) avisos.push({ nivel: 'aviso', txt: 'DR geral e DRs dos circuitos sem seletividade: use no geral DR seletivo (tipo S) com sensibilidade de pelo menos 3 × 30 mA (ex.: 300 mA S).' });
+    if (!jus && sens > 30) avisos.push({ nivel: 'aviso', txt: 'DR geral de ' + sens + ' mA não substitui o DR de 30 mA exigido pela NBR 5410 (5.1.3.2.2) nos circuitos de banheiros, cozinhas, lavanderias, áreas de serviço, garagens e áreas externas.' });
+    return r;
+  }
+
+  function materiais(q, linhas, dg, dps, caixa, grupos, drGeral) {
     const lista = [];
     const montagem = q.montagem === 'embutir' ? 'de embutir' : 'de sobrepor';
     const barr = dg.polos === 3 ? 'trifásico' : dg.polos === 2 ? 'bifásico' : 'monofásico';
@@ -503,11 +610,13 @@ window.App = window.App || {};
     });
     Object.keys(djs).sort(function (a, b) { const x = ordem[a], y = ordem[b]; return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || a.localeCompare(b); })
       .forEach(function (k) { lista.push({ desc: k, qtd: String(djs[k]) }); });
+    if (drGeral) lista.push({ desc: drGeral.rele ? drGeral.texto + ' (DR geral)' : 'Interruptor diferencial residual (IDR) ' + drGeral.polos + 'P ' + drGeral.In + ' A - ' + drGeral.sens + ' mA' + (drGeral.seletivo ? ' tipo S' : '') + ' (DR geral)', qtd: '1' });
     const drs = {};
-    linhas.filter(function (l) { return l.dr; }).forEach(function (l) {
-      const k = (l.nf + (l.neutro ? 1 : 0) <= 2 ? '2P' : '4P') + ' ' + l.idr + ' A - 30 mA'; drs[k] = (drs[k] || 0) + 1;
-    });
-    Object.keys(drs).sort().forEach(function (k) { lista.push({ desc: 'Interruptor diferencial residual (IDR) ' + k, qtd: String(drs[k]) }); });
+    const soma = function (k) { drs[k] = (drs[k] || 0) + 1; };
+    linhas.filter(function (l) { return l.drIndiv; }).forEach(function (l) { soma(polosDr(l.nf, l.neutro) + 'P ' + l.idr + ' A - 30 mA'); });
+    (grupos || []).forEach(function (gr) { soma(gr.polos + 'P ' + gr.In + ' A - 30 mA'); });
+    Object.keys(drs).sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10) || parseInt(a.split(' ')[1], 10) - parseInt(b.split(' ')[1], 10); })
+      .forEach(function (k) { lista.push({ desc: 'Interruptor diferencial residual (IDR) ' + k, qtd: String(drs[k]) }); });
     if (dps.ativo) lista.push({ desc: 'DPS classe ' + dps.classe + ' ' + dps.uc + ' V - ' + dps.imax + ' kA (' + (dps.qtd - 1 === 3 ? 'R, S, T' : dps.qtd - 1 === 2 ? 'R, S' : 'R') + ' e N)', qtd: String(dps.qtd) });
     String(q.itensExtras || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (s) {
       const m = s.match(/^(\d+)\s*[x×-]\s*(.+)$/);
@@ -526,6 +635,7 @@ window.App = window.App || {};
       alimentador: { comprimento: 15, secao: '', isolacao: 'EPR', metodo: 'B1', conduto: '', agrupamento: 1 },
       dg: { corrente: '', icc: 10, curva: 'C', tipo: 'auto', disparador: 'TMD', ir: '', im: '' },
       dps: { ativo: true, classe: 'II', uc: 275, imax: 20 },
+      drGeral: { ativo: false, sens: '', tipo: '', corrente: '' }, drModo: 'circuito',
       circuitos: [
         { desc: 'Iluminação', tipo: 'ilum', esquema: 'F+N+T', fases: '', cargas: '8x18', fp: 0.95, comprimento: 15, agrupamento: 1, dr: false },
         { desc: 'Tomadas de uso geral', tipo: 'tug', esquema: 'F+N+T', fases: '', cargas: '6x100', fp: 1, comprimento: 15, agrupamento: 1, dr: true },
@@ -540,7 +650,7 @@ window.App = window.App || {};
   // dados da obra (comuns a todos os quadros) e dados de cada quadro
   const GLOBAIS = ['clienteId', 'obra', 'endereco', 'data', 'tensao', 'aterramento', 'cores', 'temperatura', 'metodo', 'isolacaoCircuitos',
     'dvCircuito', 'dvTotal', 'iccCircuitos', 'disjuntorMin', 'condutoMin', 'desenhista'];
-  const DO_QUADRO = ['nome', 'descricao', 'origem', 'ligacao', 'fd', 'montagem', 'reservaModulos', 'modulosExtras', 'itensExtras', 'alimentador', 'dg', 'dps', 'circuitos'];
+  const DO_QUADRO = ['nome', 'descricao', 'origem', 'ligacao', 'fd', 'montagem', 'reservaModulos', 'modulosExtras', 'itensExtras', 'alimentador', 'dg', 'dps', 'drGeral', 'drModo', 'circuitos'];
 
   function uid() { return 'q' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4); }
   function copia(o) { return JSON.parse(JSON.stringify(o)); }
@@ -664,6 +774,7 @@ window.App = window.App || {};
 
   App.QuadroCalc = {
     SECOES: SECOES, DISJUNTORES: DISJUNTORES, MINI: MINI, CAIXA: CAIXA, CURVAS: CURVAS, DISPARADORES: DISPARADORES, ESQUEMAS: ESQUEMAS, TIPOS: TIPOS, TENSOES: TENSOES, ELETRODUTOS: ELETRODUTOS,
+    IDR: IDR, SENS_DR: SENS_DR, MODOS_DR: MODOS_DR,
     num: num, lerCargas: lerCargas, esquema: esquema, tipo: tipo, fasesDisponiveis: fasesDisponiveis, fasesCircuito: fasesCircuito,
     condutores: condutores, balancear: balancear, dimensionar: dimensionar, eletroduto: eletroduto, secaoPE: secaoPE, idr: idr,
     disjuntor: disjuntor, reservasExigidas: reservasExigidas, completarReservas: completarReservas, escolherDisjuntor: escolherDisjuntor, ikMinimo: ikMinimo, lmax: lmax, textoDisj: textoDisj, fca: fca, fct: fct, ic: ic, fmtSec: fmtSec, novo: novo,
