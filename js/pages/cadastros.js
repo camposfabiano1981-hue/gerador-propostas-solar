@@ -213,6 +213,39 @@
     }
   };
 
+  /** Materiais e insumos de refrigeração (climatização): grupo, regra do kit de instalação e a qual split o item serve. */
+  CAMPOS_EQUIP.refrigeracao = function (e) {
+    const RF = App.Refrigeracao;
+    const unidades = !e.unidade || UNIDADES_MATERIAL.indexOf(e.unidade) >= 0 ? UNIDADES_MATERIAL : UNIDADES_MATERIAL.concat([e.unidade]);
+    if (e.capacidadesTxt == null) e.capacidadesTxt = (e.capacidades || []).join(', ');
+    return [
+      { k: 'descricao', label: 'Descrição', required: true, cls: 'span2' },
+      { k: 'grupo', label: 'Grupo', type: 'select', options: RF.GRUPOS },
+      { k: 'unidade', label: 'Unidade', type: 'select', options: unidades },
+      { k: 'preco', label: 'Preço unitário', type: 'money' },
+      { k: 'garantia', label: 'Garantia', placeholder: 'Ex.: 1 ano' },
+      { secao: 'Kit de instalação de split (propostas avulsas)' },
+      { k: 'regra', label: 'Regra de quantidade', type: 'select', cls: 'span2', options: RF.REGRAS.map(function (r) { return { v: r.id, t: r.label }; }) },
+      { k: 'fator', label: 'Fator / quantidade', type: 'number', help: 'Fixa: quantidade por instalação. Por metro: multiplicador do comprimento (ex.: 3 condutores no circuito).' },
+      { k: 'capacidadesTxt', label: 'Capacidades (BTU/h)', placeholder: 'Em branco = todas', help: 'Ex.: 9000, 12000. Classes: ' + RF.CLASSES.map(function (c) { return c.btu; }).join(', ') + '.' },
+      { k: 'diametro', label: 'Diâmetro do tubo / isolante', type: 'select', options: [{ v: '', t: '— não se aplica —' }].concat(RF.DIAMETROS.map(function (d) { return { v: d, t: d + '" (' + String(RF.MM[d]).replace('.', ',') + ' mm)' }; })),
+        help: 'Entra no kit quando for o diâmetro da linha de líquido ou de sucção da capacidade.' },
+      { k: 'corrente', label: 'Disjuntor (A)', type: 'number', help: 'Entra no kit quando for o disjuntor calculado (1,25 × corrente máxima).' },
+      { k: 'secao', label: 'Seção do cabo do circuito (mm²)', type: 'number', help: 'Entra no kit quando for a seção calculada (corrente e queda de tensão).' },
+      { k: 'fluido', label: 'Fluido refrigerante', type: 'select', options: [{ v: '', t: '— não se aplica —' }].concat(RF.FLUIDOS) },
+      { k: 'kit', label: 'Entra no kit de instalação (desmarcado = item opcional, só pelo cadastro)', type: 'checkbox', cls: 'span2' },
+      { k: 'ativo', label: 'Ativo', type: 'checkbox' },
+      { secao: 'Compras' },
+      { k: 'custo', label: 'Custo de aquisição (última compra)', type: 'money' },
+      { k: 'custoEm', label: 'Data da última compra', type: 'date' },
+      { k: 'fabricante', label: 'Marca' },
+      { k: 'fornecedor', label: 'Fornecedor' },
+      { k: 'codigoFornecedor', label: 'Código no fornecedor' },
+      { k: 'obs', label: 'Observações internas', cls: 'span2' },
+      (e.compras || []).length ? { el: historicoCompras(e) } : null
+    ];
+  };
+
   /** Últimas compras do material (lançadas pelos pedidos de compra). */
   function historicoCompras(e) {
     return h('div.span2.historico-compras', h('p.rotulo-campo', 'Últimas compras'), h('div.tabela-rolagem', h('table.tabela.compacta',
@@ -289,6 +322,26 @@
       { t: 'Regra', v: function (e) { return regraTxt(e); } },
       { t: 'Preço', cls: 'num', v: function (e) { return U.brl(U.numOr(e.preco, 0)); } },
       { t: 'Auto', v: function (e) { return e.autoIncluir ? UI.badge('Sim', 'ok') : UI.badge('Não', 'cinza'); } },
+      { t: 'Situação', v: function (e) { return SIM_NAO(e.ativo); } }
+    ],
+    refrigeracao: [
+      { t: 'Descrição', v: function (e) { return h('span', e.descricao, e.kit === false ? h('div.mini', 'opcional (fora do kit)') : null); } },
+      { t: 'Grupo', v: function (e) { return e.grupo || '—'; } },
+      { t: 'Aplica-se a', v: function (e) {
+        const p = [];
+        if ((e.capacidades || []).length) p.push(e.capacidades.map(function (b) { return U.fmt(b / 1000, 0) + 'k'; }).join(' · ') + ' BTU/h');
+        if (e.diametro) p.push('tubo ' + e.diametro + '"');
+        if (U.num(e.corrente) > 0) p.push('disjuntor ' + e.corrente + ' A');
+        if (U.num(e.secao) > 0) p.push('cabo ' + U.fmtSmart(e.secao, 1) + ' mm²');
+        if (e.fluido) p.push(e.fluido);
+        return p.length ? p.join(' · ') : 'todas as capacidades';
+      } },
+      { t: 'Regra', v: function (e) {
+        const f = U.fmtSmart(e.fator, 4);
+        return { linha: f + ' × linha', circuito: f + ' × circuito', dreno: f + ' × dreno', carga: 'g/m acima de 7,5 m' }[e.regra] || f + ' ' + (e.unidade || 'un') + ' por instalação';
+      } },
+      { t: 'Preço', cls: 'num', v: function (e) { return U.brl(U.numOr(e.preco, 0)) + ' / ' + (e.unidade || 'un'); } },
+      { t: 'Últ. custo', cls: 'num', v: function (e) { return U.num(e.custo) > 0 ? h('span', U.brl(U.num(e.custo)), e.custoEm ? h('div.mini', U.dataBR(e.custoEm)) : null) : '—'; } },
       { t: 'Situação', v: function (e) { return SIM_NAO(e.ativo); } }
     ],
     material: [
@@ -565,15 +618,21 @@
     ctrl = UI.crud(cont, {
       colecao: 'equipamentos',
       titulo: 'Equipamentos — ' + def.label,
-      subtitulo: 'Catálogo usado no dimensionamento e na lista de materiais. Informe os preços para o kit ser somado automaticamente.',
+      subtitulo: def.id === 'refrigeracao' ? 'Materiais e insumos dos serviços de climatização (instalação de splits de 9.000 a 60.000 BTU/h): aparecem nas propostas avulsas e montam o kit de instalação. Informe os preços; diâmetros, carga por metro e circuito conferem com o manual do modelo.'
+        : 'Catálogo usado no dimensionamento e na lista de materiais. Informe os preços para o kit ser somado automaticamente.',
       rotuloNovo: '+ Novo item',
       largo: true,
       antesTabela: abas,
       filtro: function (e) { return e.tipo === def.id; },
-      busca: function (e) { return [e.fabricante, e.modelo, e.descricao, e.fornecedor, e.codigoFornecedor].join(' '); },
+      busca: function (e) { return [e.fabricante, e.modelo, e.descricao, e.fornecedor, e.codigoFornecedor, e.grupo].join(' '); },
       ordenar: function (a, b) {
         // catálogo grande: agrupa por fabricante (ou por telhado, nas estruturas) e ordena por potência/capacidade
         if (def.id === 'estrutura') return String(a.telhado).localeCompare(String(b.telhado), 'pt-BR') || String(a.descricao).localeCompare(String(b.descricao), 'pt-BR');
+        if (def.id === 'refrigeracao') {
+          const g = App.Refrigeracao.GRUPOS, ga = g.indexOf(a.grupo), gb = g.indexOf(b.grupo);
+          return ((ga < 0 ? 99 : ga) - (gb < 0 ? 99 : gb)) || (U.num(a.corrente) - U.num(b.corrente)) || (U.num(a.secao) - U.num(b.secao)) ||
+            ((App.Refrigeracao.MM[a.diametro] || 0) - (App.Refrigeracao.MM[b.diametro] || 0)) || String(a.descricao).localeCompare(String(b.descricao), 'pt-BR');
+        }
         return String(a.fabricante || a.descricao || '').localeCompare(String(b.fabricante || b.descricao || ''), 'pt-BR') ||
           (U.numOr(a.potencia || a.energia, 0) - U.numOr(b.potencia || b.energia, 0)) || String(a.modelo || '').localeCompare(String(b.modelo || ''));
       },
@@ -584,6 +643,13 @@
         if (e.ativo !== false) delete e.arquivado;
         if (e.tipo === 'micro' && U.num(e.modulosPorUnidade) > 0) e.mppts = Math.round(U.num(e.modulosPorUnidade));
         if (e.tipo === 'material' && e.uso === 'avulsa') e.autoIncluir = false;
+        if (e.tipo === 'refrigeracao') {
+          if (e.capacidadesTxt != null) e.capacidades = String(e.capacidadesTxt).split(/[^0-9]+/).map(Number).filter(function (n) { return n >= 1000; });
+          delete e.capacidadesTxt;
+          ['corrente', 'secao'].forEach(function (k) { if (!(U.num(e[k]) > 0)) delete e[k]; else e[k] = U.num(e[k]); });
+          if (!e.diametro) delete e.diametro;
+          if (!e.fluido) delete e.fluido;
+        }
       },
       novo: function () {
         const base = { tipo: def.id, ativo: true, preco: 0 };
@@ -594,11 +660,12 @@
         if (def.id === 'bess') Object.assign(base, { quimica: 'LiFePO4', fases: 'Trifásico', dod: 90, eficiencia: 90, ciclos: 6000, garantia: 10 });
         if (def.id === 'estrutura') Object.assign(base, { regra: 'kitModulos', fator: 4, unidade: 'un', telhado: 'Fibrocimento', garantia: 'Vitalícia', autoIncluir: true });
         if (def.id === 'material') Object.assign(base, { uso: usoNovo, regra: 'fixa', fator: 1, unidade: 'un', aplicaEm: 'ambos', autoIncluir: usoNovo !== 'avulsa' });
+        if (def.id === 'refrigeracao') Object.assign(base, { grupo: App.Refrigeracao.GRUPOS[0], regra: 'fixa', fator: 1, unidade: 'un', capacidades: [], kit: true });
         return base;
       },
       validar: function (e) {
         if (def.id === 'material' && !e.uso) return 'Escolha onde o material é usado (proposta solar, propostas avulsas ou as duas).';
-        if (def.id === 'estrutura' || def.id === 'material') return String(e.descricao || '').trim() ? null : 'Informe a descrição.';
+        if (def.id === 'estrutura' || def.id === 'material' || def.id === 'refrigeracao') return String(e.descricao || '').trim() ? null : 'Informe a descrição.';
         if (!String(e.fabricante || '').trim() || !String(e.modelo || '').trim()) return 'Informe fabricante e modelo.';
         if (def.id === 'bateria') return U.num(e.energia) > 0 ? null : 'Informe a energia nominal (kWh).';
         if (def.id === 'bess') return U.num(e.energia) > 0 && U.num(e.potencia) > 0 ? null : 'Informe energia (kWh) e potência (kW) do BESS.';

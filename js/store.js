@@ -7,7 +7,7 @@ window.App = window.App || {};
   const U = App.U;
   const D = App.DEFAULTS;
   const PREFIX = 'gsp.';
-  const VERSAO = 15;
+  const VERSAO = 16;
   // equipamentos cadastrados a partir do datasheet (sem catálogo de fábrica desde a versão 7)
   const TIPOS_DATASHEET = ['modulo', 'inversor', 'micro', 'hibrido', 'bateria'];
   const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'leads', 'campanhas', 'quadros', 'comandos'];
@@ -151,6 +151,16 @@ window.App = window.App || {};
     }
     // kits fotovoltaicos salvos (cotações dos distribuidores puxadas pelas propostas)
     if (v < 15 && ler('col.kits', null) == null) gravar('col.kits', []);
+    // materiais e insumos de refrigeração (splits de 9.000 a 60.000 BTU/h): acrescenta os itens do catálogo (por id) sem alterar os já cadastrados
+    if (v < 16) {
+      const eqs = ler('col.equipamentos', null);
+      if (Array.isArray(eqs)) {
+        const ids = {};
+        eqs.forEach(function (e) { ids[e.id] = true; });
+        const novos = (D.materiaisRefrigeracao || []).filter(function (e) { return !ids[e.id]; });
+        if (novos.length) { novos.forEach(function (e) { eqs.push(U.clone(e)); }); gravar('col.equipamentos', eqs); }
+      }
+    }
     gravar('v', VERSAO);
   };
 

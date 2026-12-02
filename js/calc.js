@@ -478,6 +478,7 @@ window.App = window.App || {};
    * em propostas avulsas ficam só nas avulsas (entravam sozinhos nas propostas solares).
    */
   C.usoMaterial = function (e, ctx) {
+    if (e && e.tipo === 'refrigeracao') return 'avulsa';   // materiais e insumos de refrigeração: só nas propostas de serviços
     if (!e || e.tipo !== 'material') return 'solar';
     if (e.uso === 'solar' || e.uso === 'avulsa' || e.uso === 'ambas') return e.uso;
     const naAvulsa = !!idsMateriaisAvulsas(ctx && ctx.avulsas)[e.id];

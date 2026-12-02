@@ -147,6 +147,49 @@
   UI.rota('/avulsa/nova', function (cont, params, qs) { formulario(cont, null, qs); });
   UI.rota('/avulsa/:id', function (cont, params) { formulario(cont, params.id); });
 
+  /**
+   * Kit de instalação de split (materiais e insumos de refrigeração): capacidade, linha frigorífica, curvas, distância até o
+   * quadro, dreno, fluido e corrente máxima da placa → materiais do cadastro com as quantidades (App.Refrigeracao.kit).
+   */
+  function kitSplit(equipamentos, aoIncluir) {
+    const RF = App.Refrigeracao;
+    const o = { btu: 12000, linha: 5, curvas: 4, quadro: 10, dreno: 2, fluido: 'R-410A', imax: RF.classe(12000).imax, tensao: 220 };
+    const resumo = h('div.kit-split-resumo');
+    const desenharResumo = function () {
+      const k = RF.kit(o, equipamentos);
+      resumo.innerHTML = '';
+      resumo.appendChild(h('div.nota',
+        h('strong', k.classe.rot + ': '), 'linhas ' + k.linhas.liquido + '" (líquido) e ' + k.linhas.succao + '" (sucção) · C.M.E. ' + U.fmt(k.cme, 1) + ' m · ',
+        'disjuntor ' + k.circuito.disjuntor + ' A curva C e cabo ' + U.fmtSmart(k.circuito.secao, 1) + ' mm² (Ib = 1,25 × ' + U.fmt(k.imax, 1) + ' A = ' + U.fmt(k.circuito.ib, 1) + ' A; queda ' + U.fmt(k.circuito.quedaPct, 1) + ' %) · ',
+        'carga adicional ' + (k.cargaKg > 0 ? U.fmt(k.cargaKg, 2) + ' kg de ' + k.fluido + ' (' + k.classe.gpm + ' g/m acima de 7,5 m)' : 'nenhuma (linha até 7,5 m)') + '.'));
+      if (k.avisos.length) resumo.appendChild(h('ul.kit-split-avisos', k.avisos.map(function (t) { return h('li', t); })));
+      resumo.appendChild(k.itens.length
+        ? h('div.tabela-rolagem', h('table.tabela.compacta', h('thead', h('tr', h('th', 'Material'), h('th.num', 'Qtd.'), h('th', 'Un.'))),
+          h('tbody', k.itens.map(function (x) { return h('tr', h('td', x.e.descricao), h('td.num', U.fmtSmart(x.qtd, 2)), h('td', x.e.unidade || 'un')); }))))
+        : h('div.nota.aviso', 'Nenhum material ativo do cadastro serve para esta instalação (Equipamentos › Materiais e insumos de refrigeração).'));
+      return k;
+    };
+    const corpo = h('div', novaGrade(), resumo);
+    function desenharTudo() { corpo.replaceChild(novaGrade(), corpo.firstChild); desenharResumo(); }
+    function novaGrade() {
+      return UI.grade([
+        { k: 'btu', label: 'Capacidade do split', type: 'select', options: RF.CLASSES.map(function (c) { return { v: c.btu, t: c.rot }; }),
+          onChange: function () { o.btu = Number(o.btu); o.imax = RF.classe(o.btu).imax; desenharTudo(); } },
+        { k: 'linha', label: 'Linha frigorífica (comprimento linear)', type: 'number', suffix: 'm' },
+        { k: 'curvas', label: 'Curvas / conexões', type: 'number', help: 'C.M.E. = linha + 0,3 m por curva (manual do fabricante).' },
+        { k: 'quadro', label: 'Distância até o quadro', type: 'number', suffix: 'm' },
+        { k: 'dreno', label: 'Dreno', type: 'number', suffix: 'm' },
+        { k: 'fluido', label: 'Fluido refrigerante', type: 'select', options: ['R-410A', 'R-32'] },
+        { k: 'imax', label: 'Corrente máxima da placa', type: 'number', suffix: 'A', help: 'Do manual / etiqueta do modelo (padrão: referência da classe).' }
+      ], o, function () { desenharResumo(); }, 4);
+    }
+    desenharResumo();
+    UI.modal({ titulo: '❄️ Kit de instalação de split', largo: true, corpo: corpo, acoes: [
+      { label: 'Cancelar' },
+      { label: 'Incluir os materiais', primario: true, onClick: function () { const k = RF.kit(o, equipamentos); if (!k.itens.length) { UI.toast('Nenhum material para incluir.', 'erro'); return false; } aoIncluir(k.itens); UI.toast(k.itens.length + ' materiais do kit ' + k.classe.rot + ' incluídos.', 'ok'); return true; } }
+    ] });
+  }
+
   function formulario(cont, id, qs) {
     const ctx = C.contexto();
     let a;
@@ -308,7 +351,8 @@
         c.appendChild(h('div.nota', 'Nenhum material. Adicione do cadastro de equipamentos e materiais ou um item avulso.'));
       }
       const selMat = h('select', h('option', { value: '' }, '+ Adicionar do cadastro de materiais…'));
-      const tiposMat = D.TIPOS_EQUIP.slice().sort(function (x, y) { return (x.id === 'material' ? -1 : 0) - (y.id === 'material' ? -1 : 0); });
+      const ordemMat = { material: 0, refrigeracao: 1 };
+      const tiposMat = D.TIPOS_EQUIP.slice().sort(function (x, y) { return (x.id in ordemMat ? ordemMat[x.id] : 9) - (y.id in ordemMat ? ordemMat[y.id] : 9); });
       tiposMat.forEach(function (tp) {
         const og = h('optgroup', { label: tp.label });
         // materiais só da proposta solar (cabos CC, conectores…) não aparecem aqui
@@ -327,6 +371,12 @@
       subMateriais = h('span.total-itens');
       c.appendChild(h('div.barra-itens', selMat,
         h('button.btn.pequeno', { type: 'button', onclick: function () { a.materiais.push({ id: U.uid(), equipamentoId: null, descricao: 'Novo material', qtd: 1, unidade: 'un', precoUnit: 0 }); mudou(); desenhar('materiais'); } }, '+ Material avulso'),
+        h('button.btn.pequeno', { type: 'button', title: 'Materiais da instalação de um split pela capacidade e pelas distâncias', onclick: function () {
+          kitSplit(ctx.equipamentos, function (itens) {
+            itens.forEach(function (x) { const it = A.itemDeMaterial(x.e); it.qtd = x.qtd; a.materiais.push(it); });
+            mudou(); desenhar('materiais');
+          });
+        } }, '❄️ Kit de instalação de split'),
         h('a.btn.pequeno', { href: '#/equipamentos?tipo=material&uso=avulsa' }, 'Cadastro de materiais'),
         subMateriais));
       atualizarTotais();

@@ -681,7 +681,7 @@
       const depois = S.list('equipamentos');
       const pa = S.get('propostas', 'pa');
       const rAuto = C.calcular(U.clone(pa), C.contexto());
-      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '15');
+      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '16');
       ok('migração v7: inversor usado fica inativo e arquivado', depois.some(function (e) { return e.id === 'inv-sofar-4' && e.ativo === false && e.arquivado; }));
       igual('migração v7: proposta automática fixa o inversor que já usava', pa.inversorId, invAuto.inversor.id);
       ok('migração v7: resultado da proposta automática inalterado', rAuto.nInversores === invAuto.nInversores && Math.abs(rAuto.total - invAuto.total) < 1e-6);
@@ -691,6 +691,56 @@
       igual('migração v7: cópia de segurança dos removidos', S.removidosV7().length, window.EQUIP_TESTE.length - nUso);
       igual('migração v7: restauração devolve os removidos', S.restaurarRemovidosV7(), window.EQUIP_TESTE.length - nUso);
       ok('migração v7: cópia descartada após restaurar', !S.removidosV7().length);
+    } finally {
+      chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
+    }
+  })();
+
+  // ---------------------------------------------------------------- materiais e insumos de refrigeração (climatização: splits de 9.000 a 60.000 BTU/h)
+  (function () {
+    const RF = App.Refrigeracao, S = App.Store;
+    const refs = D.equipamentos.filter(function (e) { return e.tipo === 'refrigeracao'; });
+    const tem = function (fn) { return refs.some(fn); };
+    ok('refrigeração: aba "Materiais e insumos de refrigeração" com o catálogo dos splits — tubos e isolantes de 1/4" a 1.1/8", R-410A e R-32, disjuntores de 10 a 50 A, cabos de 2,5 a 16 mm², interligação, dreno, suportes, acabamento e nitrogênio',
+      D.TIPOS_EQUIP.some(function (t) { return t.id === 'refrigeracao'; }) && refs.length >= 50 &&
+      RF.DIAMETROS.every(function (d) { return tem(function (e) { return e.grupo === 'Tubulação de cobre' && e.diametro === d; }) && tem(function (e) { return e.grupo === 'Isolamento térmico' && e.diametro === d; }); }) &&
+      ['R-410A', 'R-32'].every(function (f) { return tem(function (e) { return e.fluido === f && e.regra === 'carga'; }); }) &&
+      [10, 16, 20, 25, 32, 40, 50].every(function (a) { return tem(function (e) { return e.corrente === a; }); }) && [2.5, 4, 6, 10, 16].every(function (c) { return tem(function (e) { return e.secao === c; }); }) &&
+      RF.GRUPOS.every(function (g) { return tem(function (e) { return e.grupo === g; }); }), refs.length);
+    igual('refrigeração: os materiais aparecem só nas propostas avulsas (não entram na lista da proposta solar)', C.usoMaterial(refs[0], {}), 'avulsa');
+    ok('refrigeração: diâmetros pelos manuais — 9.000 1/4" + 3/8"; 12.000 e 18.000 1/4" + 1/2"; 22–24.000 3/8" + 5/8"; 30–36.000 3/8" + 3/4" (7/8" acima de 10 m); 48–60.000 3/8" + 7/8" (1.1/8" acima de 10 m)',
+      [[9000, '1/4', '3/8'], [12000, '1/4', '1/2'], [18000, '1/4', '1/2'], [24000, '3/8', '5/8'], [30000, '3/8', '3/4'], [36000, '3/8', '3/4'], [48000, '3/8', '7/8'], [60000, '3/8', '7/8']].every(function (x) {
+        const l = RF.linhas(RF.classe(x[0]), 5); return l.liquido === x[1] && l.succao === x[2];
+      }) && RF.linhas(RF.classe(36000), 15).succao === '7/8' && RF.linhas(RF.classe(60000), 15).succao === '1.1/8' && RF.classe(22000).btu === 24000 && RF.classe(57000).btu === 60000);
+    const cir = function (btu, d) { const k = RF.circuito(RF.classe(btu).imax, d == null ? 10 : d, 220); return k.disjuntor + '/' + k.secao; };
+    ok('refrigeração: circuito pela NBR 5410 (Ib = 1,25 × corrente máxima do manual) — 9.000 10 A / 2,5 mm²; 12–24.000 16 A / 2,5; 30.000 25 A / 4; 36.000 32 A / 4; 48–60.000 40 A / 6; queda acima de 4 % aumenta o cabo',
+      cir(9000) === '10/2.5' && cir(12000) === '16/2.5' && cir(24000) === '16/2.5' && cir(30000) === '25/4' && cir(36000) === '32/4' && cir(48000) === '40/6' && cir(60000) === '40/6' &&
+      cir(60000, 40) === '40/10' && RF.circuito(RF.classe(60000).imax, 40, 220).porQueda, [cir(9000), cir(30000), cir(60000), cir(60000, 40)]);
+    const qtdDe = function (k, fn) { const x = k.itens.find(function (i) { return fn(i.e); }); return x ? x.qtd : 0; };
+    const k12 = RF.kit({ btu: 12000, linha: 5, curvas: 4, quadro: 10, dreno: 2, fluido: 'R-410A' }, D.equipamentos);
+    ok('refrigeração: kit de 12.000 BTU/h com 5 m de linha — 6 m de tubo 1/4" e 1/2" (folga de 1 m) com os isolantes, sem carga adicional (até 7,5 m), disjuntor 16 A, 30 m de cabo 2,5 mm² (3 × 10 m), PP 4 × 1,5, suporte 400 mm e 2 m de dreno',
+      qtdDe(k12, function (e) { return e.grupo === 'Tubulação de cobre' && e.diametro === '1/4'; }) === 6 && qtdDe(k12, function (e) { return e.grupo === 'Tubulação de cobre' && e.diametro === '1/2'; }) === 6 &&
+      qtdDe(k12, function (e) { return e.grupo === 'Isolamento térmico' && e.diametro === '1/2'; }) === 6 && !k12.itens.some(function (i) { return i.e.regra === 'carga'; }) &&
+      qtdDe(k12, function (e) { return e.corrente === 16; }) === 1 && qtdDe(k12, function (e) { return e.secao === 2.5; }) === 30 && qtdDe(k12, function (e) { return e.id === 'ref-pp-4x15'; }) === 6 &&
+      qtdDe(k12, function (e) { return e.id === 'ref-sup-400'; }) === 1 && qtdDe(k12, function (e) { return e.id === 'ref-dreno-12'; }) === 2 && !k12.itens.some(function (i) { return i.e.kit === false; }) && !k12.avisos.length, k12.avisos);
+    const k36 = RF.kit({ btu: 36000, linha: 20, curvas: 4, quadro: 15, dreno: 3, fluido: 'R-32' }, D.equipamentos);
+    ok('refrigeração: kit de 36.000 BTU/h com 20 m — C.M.E. 21,2 m passa a sucção a 7/8", carga adicional de R-32 = (20 − 7,5) × 30 g/m = 0,375 → 0,4 kg, suporte 600 mm, PP 4 × 2,5 e o aviso da carga de fábrica do piso-teto',
+      Math.abs(k36.cme - 21.2) < 1e-9 && qtdDe(k36, function (e) { return e.grupo === 'Tubulação de cobre' && e.diametro === '7/8'; }) === 21 && !k36.itens.some(function (i) { return i.e.diametro === '3/4'; }) &&
+      qtdDe(k36, function (e) { return e.fluido === 'R-32'; }) === 0.4 && !k36.itens.some(function (i) { return i.e.fluido === 'R-410A'; }) && qtdDe(k36, function (e) { return e.id === 'ref-sup-600'; }) === 1 &&
+      qtdDe(k36, function (e) { return e.id === 'ref-pp-4x25'; }) === 21 && k36.avisos.some(function (t) { return /carga parcial/.test(t); }) && k36.avisos.some(function (t) { return /A2L/.test(t); }), k36.itens.map(function (i) { return i.e.id + ':' + i.qtd; }));
+    const kLonga = RF.kit({ btu: 9000, linha: 30, curvas: 6, quadro: 10 }, D.equipamentos);
+    ok('refrigeração: linha acima do comprimento equivalente máximo da referência (25 m no 9.000) gera aviso', kLonga.avisos.some(function (t) { return /acima do máximo de 25 m/.test(t); }));
+    // migração v16: bases antigas recebem o catálogo de refrigeração sem perder os itens já editados
+    const chaves = ['col.equipamentos', 'v'];
+    const guardado = {};
+    chaves.forEach(function (k) { guardado[k] = localStorage.getItem('gsp.' + k); });
+    try {
+      const antigos = D.equipamentos.filter(function (e) { return e.tipo !== 'refrigeracao'; }).concat([Object.assign(U.clone(D.materiaisRefrigeracao.find(function (e) { return e.id === 'ref-dj-16'; })), { preco: 87.5 })]);
+      localStorage.setItem('gsp.col.equipamentos', JSON.stringify(antigos));
+      S.migrar(15);
+      const eqs = S.list('equipamentos');
+      ok('migração v16: acrescenta os materiais de refrigeração que faltam e mantém o preço já editado', D.materiaisRefrigeracao.every(function (e) { return eqs.some(function (x) { return x.id === e.id; }); }) &&
+        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '16');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -731,8 +781,8 @@
       const uso = function (id) { return S.get('equipamentos', id).uso; };
       ok('migração v8: uso gravado (avulsa, ambas, solar)', uso('u-tomada') === 'avulsa' && uso('u-disjuntor') === 'ambas' && uso('mat-mc4') === 'solar');
       ok('migração v8: material das avulsas deixa de entrar automaticamente na solar', S.get('equipamentos', 'u-tomada').autoIncluir === false);
-      igual('migração v8 → v15: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
-        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '15 ok');
+      igual('migração v8 → v16: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
+        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '16 ok');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -2226,7 +2276,7 @@
       const g1 = S.get('instalacoes', 'mi1'), g2 = S.get('instalacoes', 'mi2'), g3 = S.get('instalacoes', 'mi3');
       ok('migração v14: obra antiga com todas as etapas concluídas continua concluída (data da última etapa)', I.status(g1) === 'concluida' && g1.conclusao.data === '2026-09-15' && g1.conclusao.legado && I.dataConclusao(g1) === '2026-09-15', g1.conclusao);
       ok('migração v14: obra em andamento e conclusão pelo botão ficam como estavam', !g2.conclusao && I.status(g2) === 'andamento' && g3.conclusao.data === '2026-10-01' && !g3.conclusao.legado);
-      igual('migração v14 → v15: versão da base', localStorage.getItem('gsp.v'), '15');
+      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '16');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }

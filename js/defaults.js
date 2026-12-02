@@ -41,7 +41,8 @@ window.App = window.App || {};
     { id: 'bateria', label: 'Baterias' },
     { id: 'bess', label: 'BESS (armazenamento)' },
     { id: 'estrutura', label: 'Estruturas' },
-    { id: 'material', label: 'Materiais e acessórios' }
+    { id: 'material', label: 'Materiais e acessórios' },
+    { id: 'refrigeracao', label: 'Materiais e insumos de refrigeração' }
   ];
 
   D.SUBGRUPOS_A = ['A4', 'A3a', 'A3', 'A2', 'A1', 'AS'];
@@ -780,6 +781,72 @@ window.App = window.App || {};
       regra: 'porInversor', fator: 1, unidade: 'un', aplicaEm: 'string', garantia: 'Conforme fabricante', preco: 0, autoIncluir: false
     }
   ];
+
+  /*
+   * Materiais e insumos de refrigeração (instalação de splits de 9.000 a 60.000 BTU/h), usados nas propostas avulsas e no
+   * kit de instalação (App.Refrigeracao.kit). regra: fixa | linha (por metro de linha frigorífica) | circuito (por metro até o
+   * quadro) | dreno | carga (g/m de fluido acima do comprimento padrão). diametro / corrente / secao / fluido / capacidades
+   * dizem a qual instalação o item serve; kit: false = item opcional (não entra sozinho no kit). Diâmetros, carga por metro e
+   * corrente pelos manuais Springer Midea (hi-wall AirVolution) e Springer Carrier (piso-teto XPower); confira o do modelo.
+   */
+  const HIWALL = [9000, 12000, 18000, 24000], GRANDES = [30000, 36000, 48000, 60000];
+  function refrig(id, grupo, descricao, unidade, regra, fator, extra) {
+    return Object.assign({ id: 'ref-' + id, tipo: 'refrigeracao', ativo: true, grupo: grupo, descricao: descricao, unidade: unidade, regra: regra, fator: fator,
+      capacidades: [], kit: true, preco: 0, garantia: '' }, extra || {});
+  }
+  const TUBOS = [['14', '1/4', '6,35'], ['38', '3/8', '9,52'], ['12', '1/2', '12,70'], ['58', '5/8', '15,87'], ['34', '3/4', '19,05'], ['78', '7/8', '22,23'], ['118', '1.1/8', '28,58']];
+  D.materiaisRefrigeracao = [].concat(
+    TUBOS.map(function (t) {
+      const rigido = t[1] === '7/8' || t[1] === '1.1/8';
+      return refrig('tubo-' + t[0], 'Tubulação de cobre', (rigido ? 'Tubo de cobre rígido ' : 'Tubo de cobre flexível ') + t[1] + '" (' + t[2] + ' mm), ' +
+        (t[1] === '7/8' ? 'parede 1,32 mm' : t[1] === '1.1/8' ? 'parede conforme o fabricante (550 psig p/ R-410A)' : 'parede 0,80 mm') + ' — linha frigorífica R-410A / R-32', 'm', 'linha', 1, { diametro: t[1] });
+    }),
+    TUBOS.map(function (t) {
+      const grosso = ['5/8', '3/4', '7/8', '1.1/8'].indexOf(t[1]) >= 0;
+      return refrig('iso-' + t[0], 'Isolamento térmico', 'Isolante térmico elastomérico (tubo esponjoso) p/ tubo ' + t[1] + '" — parede ' + (grosso ? '13' : '10') + ' mm', 'm', 'linha', 1, { diametro: t[1] });
+    }),
+    [
+      refrig('r410a', 'Fluido refrigerante', 'Fluido refrigerante R-410A — carga adicional acima de 7,5 m de linha', 'kg', 'carga', 1, { fluido: 'R-410A' }),
+      refrig('r32', 'Fluido refrigerante', 'Fluido refrigerante R-32 — carga adicional acima de 7,5 m de linha', 'kg', 'carga', 1, { fluido: 'R-32' }),
+      refrig('r22', 'Fluido refrigerante', 'Fluido refrigerante R-22 — equipamentos antigos (manutenção)', 'kg', 'carga', 1, { fluido: 'R-22', kit: false })
+    ],
+    [10, 16, 20, 25, 32, 40, 50].map(function (a) {
+      return refrig('dj-' + a, 'Elétrica — circuito e proteção', 'Disjuntor bipolar ' + a + ' A curva C (NBR NM 60898) — circuito exclusivo do ar-condicionado', 'un', 'fixa', 1, { corrente: a });
+    }),
+    [[2.5, '25'], [4, '4'], [6, '6'], [10, '10'], [16, '16']].map(function (c) {
+      return refrig('cabo-' + c[1], 'Elétrica — circuito e proteção', 'Cabo flexível ' + String(c[0]).replace('.', ',') + ' mm² 450/750 V — circuito do quadro (2 condutores + terra)', 'm', 'circuito', 3, { secao: c[0] });
+    }),
+    [
+      refrig('dr', 'Elétrica — circuito e proteção', 'Interruptor diferencial (DR) bipolar 40 A 30 mA — proteção complementar (NBR 5410)', 'un', 'fixa', 1, { kit: false }),
+      refrig('eletroduto', 'Elétrica — circuito e proteção', 'Eletroduto corrugado 3/4" — circuito até o quadro', 'm', 'circuito', 1, { kit: false }),
+      refrig('pp-4x15', 'Elétrica — interligação', 'Cabo PP 4 × 1,5 mm² — interligação evaporadora / condensadora', 'm', 'linha', 1, { capacidades: HIWALL }),
+      refrig('pp-4x25', 'Elétrica — interligação', 'Cabo PP 4 × 2,5 mm² — interligação evaporadora / condensadora', 'm', 'linha', 1, { capacidades: GRANDES }),
+      refrig('pp-blindado', 'Elétrica — interligação', 'Cabo PP 2 × 0,75 mm² par trançado blindado — comunicação (piso-teto / cassete inverter)', 'm', 'linha', 1, { capacidades: GRANDES, kit: false }),
+      refrig('dreno-12', 'Dreno', 'Mangueira para dreno 1/2" (cristal ou corrugada) — saída da evaporadora hi-wall', 'm', 'dreno', 1, { capacidades: HIWALL }),
+      refrig('dreno-34', 'Dreno', 'Mangueira para dreno 3/4" — piso-teto / cassete', 'm', 'dreno', 1, { capacidades: GRANDES }),
+      refrig('dreno-pvc', 'Dreno', 'Tubo PVC soldável 25 mm para dreno embutido (barra 6 m)', 'br', 'dreno', 0.1667, { kit: false }),
+      refrig('bomba-dreno', 'Dreno', 'Bomba de dreno (mini bomba de condensado) — quando não houver caimento', 'un', 'fixa', 1, { kit: false }),
+      refrig('sup-400', 'Suportes e fixação', 'Suporte para condensadora 400 mm (par) com parafusos — até 12.000 BTU/h', 'cj', 'fixa', 1, { capacidades: [9000, 12000] }),
+      refrig('sup-500', 'Suportes e fixação', 'Suporte reforçado para condensadora 500 mm (par) — 18.000 a 30.000 BTU/h', 'cj', 'fixa', 1, { capacidades: [18000, 24000, 30000] }),
+      refrig('sup-600', 'Suportes e fixação', 'Suporte reforçado para condensadora 600 mm (par) — 36.000 a 60.000 BTU/h', 'cj', 'fixa', 1, { capacidades: [36000, 48000, 60000] }),
+      refrig('base-piso', 'Suportes e fixação', 'Base de apoio no piso para condensadora (cantoneiras ou calços de concreto)', 'cj', 'fixa', 1, { capacidades: GRANDES, kit: false }),
+      refrig('coxim', 'Suportes e fixação', 'Coxins de borracha antivibração para a condensadora (jogo com 4)', 'cj', 'fixa', 1),
+      refrig('fixacao', 'Suportes e fixação', 'Parafusos, buchas S10 e arruelas para fixação dos suportes (jogo)', 'cj', 'fixa', 1),
+      refrig('tirante', 'Suportes e fixação', 'Tirantes roscados 3/8" com chumbadores e porcas — evaporadora piso-teto no teto (jogo de 4)', 'cj', 'fixa', 1, { capacidades: GRANDES, kit: false }),
+      refrig('abracadeira', 'Suportes e fixação', 'Abraçadeiras de nylon (pacote com 100)', 'pct', 'fixa', 1),
+      refrig('fita-pvc', 'Acabamento e vedação', 'Fita PVC branca para acabamento da linha (rolo)', 'rl', 'linha', 0.4),
+      refrig('fita-isolante', 'Acabamento e vedação', 'Fita isolante (rolo 10 m)', 'rl', 'fixa', 1),
+      refrig('passagem', 'Acabamento e vedação', 'Tubo PVC 75 mm para passagem da linha na parede (luva de 0,30 m)', 'pç', 'fixa', 1),
+      refrig('massa', 'Acabamento e vedação', 'Massa de calafetar para vedação do furo da parede', 'un', 'fixa', 1),
+      refrig('calha', 'Acabamento e vedação', 'Calha / canaleta de acabamento para a linha (65 mm, barra 2 m)', 'br', 'linha', 0.5, { kit: false }),
+      refrig('nitrogenio', 'Brasagem, vácuo e testes', 'Nitrogênio para purga na brasagem e teste de estanqueidade (consumo por instalação)', 'vb', 'fixa', 1),
+      refrig('vareta-foscoper', 'Brasagem, vácuo e testes', 'Vareta de solda foscoper (cobre-fósforo) — emendas cobre / cobre', 'un', 'fixa', 2, { kit: false }),
+      refrig('vareta-prata', 'Brasagem, vácuo e testes', 'Vareta de solda prata 15 % — juntas cobre / latão', 'un', 'fixa', 1, { kit: false }),
+      refrig('detector', 'Brasagem, vácuo e testes', 'Espuma / spray detector de vazamento', 'un', 'fixa', 1, { kit: false }),
+      refrig('oleo-flange', 'Brasagem, vácuo e testes', 'Óleo para flange (POE, compatível com R-410A / R-32)', 'un', 'fixa', 1, { kit: false })
+    ]
+  );
+  D.equipamentos = D.equipamentos.concat(D.materiaisRefrigeracao);
 
   /*
    * Dados das baterias do catálogo anterior (removido), usados só pelas migrações de bases antigas (versões 4 e 5),
