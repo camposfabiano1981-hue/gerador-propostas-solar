@@ -405,6 +405,8 @@
     cont.appendChild(h('div.card', h('h3', 'Propostas avulsas (serviços complementares)'), UI.grade([
       { k: 'avulsaApresentacao', label: 'Apresentação', type: 'textarea', rows: 3, cls: 'span2' },
       { k: 'avulsaGarantia', label: 'Garantia padrão dos serviços', type: 'textarea', rows: 2, cls: 'span2' },
+      { k: 'avulsaMargemMateriais', label: 'Margem sobre o custo dos materiais', type: 'number', suffix: '%',
+        help: 'Ao aplicar a cotação do fornecedor (pedido de compra) na proposta: preço = custo cotado + esta margem. Ajustável em cada proposta.' },
       { k: 'avulsaInclusos', label: '✅ Inclusos', type: 'linhas', rows: 4 },
       { k: 'avulsaNaoInclusos', label: '❌ Não inclusos', type: 'linhas', rows: 4 }
     ], tx, marcar)));

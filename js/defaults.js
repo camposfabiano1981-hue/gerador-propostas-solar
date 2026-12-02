@@ -418,6 +418,7 @@ window.App = window.App || {};
     notaPagamento: '* Condições sujeitas à análise de crédito e taxas vigentes na data da contratação.',
     infraDescricao: 'Materiais CA: DPS, disjuntores, quadro de proteção e sistema de aterramento',
     avulsaApresentacao: 'A {empresa} apresenta a seguir a proposta para os serviços solicitados, executados por equipe técnica registrada no {registroTipo}, com segurança, qualidade e atendimento pós-venda.',
+    avulsaMargemMateriais: 30, // % sobre o custo cotado dos materiais (pedido de compra → proposta avulsa)
     avulsaGarantia: '90 (noventa) dias para os serviços executados, contados da conclusão, sem prejuízo da garantia dos fabricantes para materiais e equipamentos.',
     avulsaInclusos: [
       'Mão de obra especializada e deslocamento da equipe na sede do município',

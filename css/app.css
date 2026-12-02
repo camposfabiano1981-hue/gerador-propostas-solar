@@ -1128,3 +1128,24 @@ td.num.saida { color: var(--vermelho); }
 .cmd-barra { position: relative; height: 8px; border-radius: 4px; background: var(--borda); }
 .cmd-barra > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--azul-2); }
 .cmd-barra > em { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--vermelho); }
+
+/* cotação dos materiais da proposta avulsa (pedido de compra) e a volta dos preços */
+.custo-cotado { margin-top: 3px; font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+.cotacoes-avulsa { margin-top: 14px; display: grid; gap: 6px; }
+.cotacoes-avulsa .secao-form { margin: 0 0 2px; }
+.cotacao-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 8px; background: #FAFBFD; }
+.cotacao-info { min-width: 0; flex: 1 1 260px; }
+.cotacao-info .mini { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.cotacao-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+.tabela-cotacao-avulsa select { width: 100%; min-width: 220px; max-width: 360px; }
+.tabela-cotacao-avulsa td { vertical-align: top; }
+.tabela-cotacao-avulsa tr.sem-cotacao td { color: var(--muted); }
+.tabela-cotacao-avulsa .mini.aviso { color: #92400E; }
+.conv-un { min-width: 150px; }
+.conv-un input { width: 64px; }
+.conv-un .prefixo, .conv-un .sufixo { white-space: nowrap; font-size: 12px; }
+.cotacao-avulsa .kpis { margin-top: 10px; }
+.avulsa-ligada a { font-weight: 600; }
+@media (max-width: 700px) {
+  .tabela-cotacao-avulsa select { min-width: 0; max-width: none; }
+}

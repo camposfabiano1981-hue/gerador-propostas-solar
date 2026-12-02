@@ -332,14 +332,23 @@
       const tb = h('tbody');
       a.materiais.forEach(function (m, i) {
         const sub = h('td.num');
-        const atual = function () { sub.textContent = U.numOr(m.precoUnit, 0) > 0 ? U.brl(U.numOr(m.qtd, 0) * U.numOr(m.precoUnit, 0)) : 'Incluso'; mudou(); };
+        // custo da cotação do fornecedor (aplicada pelo pedido de compra) e a margem do preço atual sobre ele
+        const custoEl = h('div.mini.custo-cotado');
+        const pintarCusto = function () {
+          const cu = U.numOr(m.custo, 0), pr = U.numOr(m.precoUnit, 0);
+          custoEl.textContent = cu > 0 ? 'custo ' + U.brl(cu) + (pr > 0 ? ' (' + (pr >= cu ? '+' : '−') + U.fmtSmart(Math.abs(pr / cu - 1) * 100, 1) + '%)' : '') : '';
+          custoEl.hidden = !(cu > 0);
+          custoEl.title = m.cotacao ? ['Cotação ' + (m.cotacao.numero || ''), m.cotacao.fornecedor, m.cotacao.data ? U.dataBR(m.cotacao.data) : ''].filter(Boolean).join(' · ') : 'Custo do cadastro de materiais';
+        };
+        pintarCusto();
+        const atual = function () { sub.textContent = U.numOr(m.precoUnit, 0) > 0 ? U.brl(U.numOr(m.qtd, 0) * U.numOr(m.precoUnit, 0)) : 'Incluso'; pintarCusto(); mudou(); };
         const unidades = A.UNIDADES_MATERIAL.indexOf(m.unidade) >= 0 || !m.unidade ? A.UNIDADES_MATERIAL : A.UNIDADES_MATERIAL.concat([m.unidade]);
         tb.appendChild(h('tr',
           h('td.num', String(i + 1)),
           h('td', { style: { minWidth: '260px' } }, UI.campo({ k: 'descricao' }, m, atual)),
           h('td', { style: { width: '80px' } }, UI.campo({ k: 'qtd', type: 'number' }, m, atual)),
           h('td', { style: { width: '84px' } }, UI.campo({ k: 'unidade', type: 'select', options: unidades }, m, atual)),
-          h('td', { style: { width: '130px' } }, UI.campo({ k: 'precoUnit', type: 'money' }, m, atual)),
+          h('td', { style: { width: '130px' } }, UI.campo({ k: 'precoUnit', type: 'money' }, m, atual), custoEl),
           sub,
           h('td.acoes-col', h('button.btn-icone.perigo', { type: 'button', title: 'Remover', 'aria-label': 'Remover material', onclick: function () { a.materiais.splice(i, 1); mudou(); desenhar('materiais'); } }, '×'))));
         sub.textContent = U.numOr(m.precoUnit, 0) > 0 ? U.brl(U.numOr(m.qtd, 0) * U.numOr(m.precoUnit, 0)) : 'Incluso';
@@ -364,7 +373,7 @@
       selMat.addEventListener('change', function () {
         const e = ctx.equipamentos.find(function (x) { return x.id === selMat.value; });
         if (!e) return;
-        a.materiais.push(A.itemDeMaterial(e));
+        a.materiais.push(A.itemDeMaterial(e, A.margemMateriais(a, ctx)));
         mudou();
         desenhar('materiais');
       });
@@ -373,14 +382,66 @@
         h('button.btn.pequeno', { type: 'button', onclick: function () { a.materiais.push({ id: U.uid(), equipamentoId: null, descricao: 'Novo material', qtd: 1, unidade: 'un', precoUnit: 0 }); mudou(); desenhar('materiais'); } }, '+ Material avulso'),
         h('button.btn.pequeno', { type: 'button', title: 'Materiais da instalação de um split pela capacidade e pelas distâncias', onclick: function () {
           kitSplit(ctx.equipamentos, function (itens) {
-            itens.forEach(function (x) { const it = A.itemDeMaterial(x.e); it.qtd = x.qtd; a.materiais.push(it); });
+            itens.forEach(function (x) { const it = A.itemDeMaterial(x.e, A.margemMateriais(a, ctx)); it.qtd = x.qtd; a.materiais.push(it); });
             mudou(); desenhar('materiais');
           });
         } }, '❄️ Kit de instalação de split'),
+        App.Acesso.podeGravar('compras') ? h('button.btn.pequeno.btn-pedir-cotacao', { type: 'button', title: 'Pedido de compra na situação Cotação com os materiais, para o fornecedor informar os preços', onclick: pedirCotacao }, '🛒 Pedir cotação') : null,
         h('a.btn.pequeno', { href: '#/equipamentos?tipo=material&uso=avulsa' }, 'Cadastro de materiais'),
         subMateriais));
+      const cots = cotacoes();
+      if (cots.length) c.appendChild(listaCotacoes(cots));
       atualizarTotais();
     });
+
+    /* ---------- cotação dos materiais (pedido de compra) e volta dos preços */
+    function cotacoes() {
+      if (!a.id || !App.Acesso.podeLer('compras')) return [];
+      return S.list('compras').filter(function (x) { return x.avulsaId === a.id; }).sort(function (x, y) { return String(y.data).localeCompare(String(x.data)) || String(y.numero).localeCompare(String(x.numero)); });
+    }
+
+    function pedirCotacao() {
+      const mats = (a.materiais || []).filter(function (m) { return String(m.descricao || '').trim() && U.numOr(m.qtd, 0) > 0; });
+      if (!mats.length) { UI.toast('Inclua os materiais (com quantidade) antes de pedir a cotação.', 'erro'); return; }
+      if ((sujo || !a.id) && !salvar(false)) return;
+      UI.ir('#/compra/nova?avulsa=' + a.id);
+    }
+
+    function listaCotacoes(cots) {
+      const Cp = App.Compra;
+      const info = cots.map(function (x) {
+        const itens = (x.itens || []).filter(function (it) { return String(it.descricao || '').trim(); });
+        const comPreco = itens.filter(function (it) { return Cp.totalItem(it) > 0; }).length;
+        return { c: x, itens: itens.length, comPreco: comPreco, total: Cp.totais(x).total };
+      });
+      // menor total entre as cotações completas (todos os itens com preço), quando há mais de uma para comparar
+      const completas = info.filter(function (x) { return x.itens && x.comPreco === x.itens && x.c.situacao !== 'cancelado'; });
+      const menor = completas.length > 1 ? completas.reduce(function (m, x) { return x.total < m.total ? x : m; }) : null;
+      const box = h('div.cotacoes-avulsa', h('h4.secao-form', 'Cotações dos materiais'));
+      info.forEach(function (x) {
+        const st = Cp.SITUACOES.find(function (s) { return s.id === x.c.situacao; }) || Cp.SITUACOES[0];
+        box.appendChild(h('div.cotacao-linha',
+          h('div.cotacao-info',
+            h('strong', x.c.numero || '—'), ' ', UI.badge(st.label, st.cor), x === menor ? UI.badge('Menor total', 'ok') : null,
+            h('div.mini', [(x.c.fornecedor && x.c.fornecedor.nome) || 'Fornecedor a definir',
+              x.comPreco ? x.comPreco + ' de ' + x.itens + ' itens com preço · ' + U.brl(x.total) : 'aguardando os preços',
+              x.c.avulsaAtualizadaEm ? 'aplicada em ' + U.dataBR(x.c.avulsaAtualizadaEm) : ''].filter(Boolean).join(' · '))),
+          h('div.cotacao-acoes',
+            h('a.btn.pequeno', { href: '#/compra/' + x.c.id }, 'Abrir'),
+            x.comPreco && App.Acesso.podeGravar('compras') ? h('button.btn.pequeno.primario', { type: 'button', onclick: function () { aplicarCotacao(x.c); } }, 'Aplicar preços') : null)));
+      });
+      return box;
+    }
+
+    function aplicarCotacao(comp) {
+      const cp = U.clone(comp);
+      App.cotacaoNaAvulsa(cp, a, function () {
+        try { S.save('compras', cp); } catch (e) { UI.toast(e.message, 'erro'); return false; }
+        if (!salvar(false)) return false;
+        desenhar('materiais');
+        return true;
+      });
+    }
 
     secao('condicoes', 'Prazo, garantia e pagamento', function (c) {
       c.appendChild(UI.grade([
@@ -422,7 +483,14 @@
       resumo.appendChild(h('div.kpis',
         h('div.kpi.grande', h('span', 'Valor total'), h('strong', U.brl(r.total))),
         h('div.kpi', h('span', 'Serviços'), h('strong', String(a.itens.length))),
-        (a.materiais || []).length ? h('div.kpi', h('span', 'Materiais'), h('strong', U.brl(r.materiais))) : null,
+        (a.materiais || []).length ? h('div.kpi', h('span', 'Materiais'), h('strong', U.brl(r.materiais)), (function () {
+          // margem sobre os materiais com custo de cotação
+          const comCusto = (a.materiais || []).filter(function (m) { return U.numOr(m.custo, 0) > 0 && U.numOr(m.precoUnit, 0) > 0; });
+          if (!comCusto.length) return null;
+          const custo = comCusto.reduce(function (s, m) { return s + U.numOr(m.qtd, 0) * U.num(m.custo); }, 0);
+          const venda = comCusto.reduce(function (s, m) { return s + U.numOr(m.qtd, 0) * U.num(m.precoUnit); }, 0);
+          return h('small', 'custo cotado ' + U.brl(custo) + ' · margem ' + U.brl(venda - custo));
+        })()) : null,
         h('div.kpi', h('span', 'Validade'), h('strong', (a.validadeDias || 0) + ' dias'))));
       resumo.appendChild(h('p.mini', cli ? cli.nome : 'Sem cliente'));
       resumo.appendChild(pend.length ? h('div.nota.aviso', h('ul', pend.map(function (x) { return h('li', x); }))) : h('div.nota.ok', 'Pronta para gerar.'));

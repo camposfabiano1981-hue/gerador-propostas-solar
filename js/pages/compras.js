@@ -132,6 +132,12 @@
           : (prop ? S.list('instalacoes').find(function (i) { return i.propostaId === prop.id && i.situacao !== 'cancelada'; }) : null);
         c = App.Kit.paraCompra(kit, S.list('equipamentos'), { propostaId: prop ? prop.id : '', instalacaoId: inst ? inst.id : '', numeroProposta: prop ? prop.numero : '' });
       }
+      // cotação dos materiais da proposta avulsa: os materiais sem preço, para o fornecedor cotar
+      const av = qs && qs.get('avulsa') ? S.get('avulsas', qs.get('avulsa')) : null;
+      if (av) {
+        c = Cp.deAvulsa(av, S.list('equipamentos'));
+        if (!c.itens.length) UI.toast('A proposta ' + (av.numero || '') + ' não tem materiais com descrição e quantidade.', 'aviso');
+      }
       c.numero = S.proximoNumero(c.data, 'compra').numero;
       if (qs && qs.get('instalacao')) c.instalacaoId = qs.get('instalacao');
     }
@@ -144,10 +150,12 @@
 
     const titulo = h('h1');
     const subt = h('p.sub');
+    let btnPdfTopo = null; // criado abaixo; o rótulo acompanha a situação (cotação × pedido)
     const atualizarTopo = function () {
-      titulo.textContent = (c.id ? 'Pedido de compra ' : 'Novo pedido de compra ') + (c.numero || '');
+      titulo.textContent = (c.situacao === 'cotacao' ? (c.id ? 'Cotação ' : 'Nova cotação ') : (c.id ? 'Pedido de compra ' : 'Novo pedido de compra ')) + (c.numero || '');
       subt.textContent = [c.fornecedor.nome, c.docFornecedor ? 'doc. ' + c.docFornecedor : '', c.itens.length ? c.itens.length + (c.itens.length === 1 ? ' item' : ' itens') + ' · ' + U.brl(Cp.totais(c).total) : ''].filter(Boolean).join(' · ') ||
         'Carregue o PDF ou a foto do orçamento do fornecedor, ou digite os itens.';
+      if (btnPdfTopo) btnPdfTopo.textContent = c.situacao === 'cotacao' ? '⬇ Cotação em PDF' : '⬇ Pedido em PDF';
     };
     atualizarTopo();
     // o PDF sai do pedido gravado (com o número definitivo)
@@ -155,10 +163,10 @@
       if ((sujo || !c.id) && !salvar(false)) return;
       baixarPdf(c, botao);
     };
-    const btnPdfTopo = h('button.btn', { type: 'button', onclick: function () { gerarPdf(btnPdfTopo); } }, '⬇ Pedido em PDF');
+    btnPdfTopo = h('button.btn', { type: 'button', onclick: function () { gerarPdf(btnPdfTopo); } }, c.situacao === 'cotacao' ? '⬇ Cotação em PDF' : '⬇ Pedido em PDF');
     const visualizar = function () {
       if (!String(c.fornecedor.nome || '').trim()) { UI.toast('Informe o fornecedor.', 'erro'); return; }
-      App.Visualizar.abrir(function () { return App.Relatorios.pdfCompra(c, App.Calc.contexto()); }, { titulo: 'Pedido de compra ' + (c.numero || '') });
+      App.Visualizar.abrir(function () { return App.Relatorios.pdfCompra(c, App.Calc.contexto()); }, { titulo: (c.situacao === 'cotacao' ? 'Cotação ' : 'Pedido de compra ') + (c.numero || '') });
     };
     cont.appendChild(h('div.pagina-topo', h('div', titulo, subt), h('div.acoes',
       h('a.btn', { href: '#/compras' }, '← Pedidos de compra'),
@@ -332,6 +340,7 @@
       ], c, function (k) {
         if (k === 'data' && !c.id) { c.numero = S.proximoNumero(c.data, 'compra').numero; desenhar('pedido'); }
         mudou();
+        if (k === 'situacao') { desenharResumo(); atualizarTopo(); }
       }, 2));
     });
 
@@ -390,7 +399,8 @@
       } else box.appendChild(h('p.ajuda-sec', 'Nenhum item ainda: carregue o documento do fornecedor acima ou adicione os itens.'));
       box.appendChild(h('div.barra-itens',
         h('button.btn.pequeno', { type: 'button', onclick: function () { c.itens.push(Cp.novoItem()); mudou(); desenhar('itens'); const ult = box.querySelector('tbody tr:last-child .compra-desc input'); if (ult) ult.focus(); } }, '+ Adicionar item'),
-        c.itens.length ? h('button.btn.primario.pequeno', { type: 'button', onclick: cadastrar }, '📦 Lançar em Materiais e acessórios') : null));
+        c.avulsaId && c.itens.length ? h('button.btn.primario.pequeno.btn-cotacao-avulsa', { type: 'button', onclick: atualizarAvulsa }, '↩ Atualizar a proposta avulsa') : null,
+        c.itens.length ? h('button.btn' + (c.avulsaId ? '' : '.primario') + '.pequeno', { type: 'button', onclick: cadastrar }, '📦 Lançar em Materiais e acessórios') : null));
 
       function desenharTotais() {
         const t = Cp.totais(c);
@@ -579,7 +589,7 @@
       if (!itens.length) { UI.toast('Inclua os itens com descrição e quantidade.', 'erro'); return; }
       if (!c.id && !salvar(false)) return;
       const eqs = S.list('equipamentos');
-      const mats = eqs.filter(function (e) { return e.tipo === 'material'; }).sort(function (a, b) { return String(a.descricao).localeCompare(String(b.descricao), 'pt-BR'); });
+      const mats = Cp.materiais(eqs).sort(function (a, b) { return String(a.descricao).localeCompare(String(b.descricao), 'pt-BR'); });
       const op = { ratear: true, atualizarPreco: true, infraCA: true };
       const escolhas = itens.map(function (it) {
         const sug = Cp.sugerir(it, c, eqs);
@@ -645,7 +655,7 @@
       resumo.appendChild(h('div.kpis',
         kpi('Fornecedor', c.fornecedor.nome || '—', c.docFornecedor ? 'Doc. ' + c.docFornecedor : null),
         kpi('Itens', String(c.itens.length), 'soma ' + U.brl(t.itens)),
-        kpi('Total do pedido', U.brl(t.total), t.desconto || t.frete || t.outras ? [t.desconto ? '− ' + U.brl(t.desconto) + ' desconto' : '', t.frete ? '+ ' + U.brl(t.frete) + ' frete' : '', t.outras ? '+ ' + U.brl(t.outras) + ' despesas' : ''].filter(Boolean).join(' · ') : null),
+        kpi(c.situacao === 'cotacao' ? 'Total da cotação' : 'Total do pedido', U.brl(t.total), t.desconto || t.frete || t.outras ? [t.desconto ? '− ' + U.brl(t.desconto) + ' desconto' : '', t.frete ? '+ ' + U.brl(t.frete) + ' frete' : '', t.outras ? '+ ' + U.brl(t.outras) + ' despesas' : ''].filter(Boolean).join(' · ') : null),
         c.kitFechado ? kpi('Kit fechado', 'Custo do kit da obra', 'fora do cadastro de materiais')
           : kpi('Materiais e acessórios', v.total ? v.n + ' de ' + v.total + ' no cadastro' : '—', c.cadastradoEm ? 'Lançado em ' + U.dataBR(c.cadastradoEm) : null),
         (function () {
@@ -655,7 +665,7 @@
             [k.faltando ? k.faltando + ' faltando' : '', k.trocas ? k.trocas + ' trocado(s)' : '', k.extrasPendentes ? k.extrasPendentes + ' não pedido(s)' : ''].filter(Boolean).join(' · '));
         })()));
       const links = [];
-      const btnPdf = h('button.btn', { type: 'button', onclick: function () { gerarPdf(btnPdf); } }, '⬇ Pedido em PDF');
+      const btnPdf = h('button.btn', { type: 'button', onclick: function () { gerarPdf(btnPdf); } }, c.situacao === 'cotacao' ? '⬇ Cotação em PDF' : '⬇ Pedido em PDF');
       links.push(h('button.btn', { type: 'button', onclick: visualizar }, '👁 Visualizar'));
       links.push(btnPdf);
       if (c.itens.length && !c.kitFechado) links.push(h('button.btn', { type: 'button', onclick: cadastrar }, '📦 Lançar em Materiais'));
@@ -664,8 +674,38 @@
       if (kitLigado) resumo.appendChild(h('p.nota.kit-ligado', '📦 ', h('a', { href: '#/kits' }, App.Kit.titulo(kitLigado.nome)),
         c.propostaId && S.get('propostas', c.propostaId) ? ' · proposta ' + S.get('propostas', c.propostaId).numero : ''));
       if (c.instalacaoId && S.get('instalacoes', c.instalacaoId)) links.push(h('a.btn', { href: '#/instalacao/' + c.instalacaoId }, '🏗 Abrir a obra'));
+      // cotação dos materiais de uma proposta avulsa: o caminho de volta e a atualização dos preços
+      const av = c.avulsaId ? S.get('avulsas', c.avulsaId) : null;
+      if (c.avulsaId) {
+        resumo.appendChild(h('p.nota.avulsa-ligada', '❄️ Materiais da ', av ? h('a', { href: '#/avulsa/' + av.id }, 'proposta ' + (av.numero || '')) : 'proposta ' + (c.numeroAvulsa || '') + ' (excluída)',
+          av && av.clienteNome ? ' · ' + av.clienteNome : '', c.avulsaAtualizadaEm ? ' · preços aplicados em ' + U.dataBR(c.avulsaAtualizadaEm) : ''));
+        if (av && c.itens.length) links.unshift(h('button.btn.primario', { type: 'button', onclick: atualizarAvulsa }, '↩ Atualizar a proposta avulsa'));
+      }
+      const txCot = c.situacao === 'cotacao' ? Cp.textoCotacao(c, App.Calc.contexto().empresa) : '';
+      if (txCot) {
+        const fone = String(c.fornecedor.telefone || '').replace(/\D/g, '');
+        links.push(h('a.btn', { href: 'https://wa.me/' + (fone ? (fone.length <= 11 ? '55' + fone : fone) : '') + '?text=' + encodeURIComponent(txCot), target: '_blank', rel: 'noopener',
+          title: 'Mensagem com os itens para o fornecedor cotar' }, '💬 Pedir cotação no WhatsApp'));
+      }
       if (links.length) resumo.appendChild(h('div.resumo-links', links));
       resumo.appendChild(h('button.btn.primario', { type: 'button', onclick: function () { salvar(true); } }, 'Salvar'));
+    }
+
+    /** Cotação recebida → preços dos materiais da proposta avulsa (custo da cotação + margem). */
+    function atualizarAvulsa() {
+      const av = c.avulsaId ? S.get('avulsas', c.avulsaId) : null;
+      if (!av) { UI.toast('A proposta avulsa desta cotação não foi encontrada.', 'erro'); return; }
+      if (!App.Acesso.podeGravar('avulsas')) { UI.toast('Seu perfil não altera propostas avulsas.', 'erro'); return; }
+      if (!Cp.totais(c).itens) { UI.toast('Informe os preços cotados pelo fornecedor (ou carregue o documento dele) antes de atualizar a proposta.', 'erro'); return; }
+      if ((sujo || !c.id) && !salvar(false)) return;
+      App.cotacaoNaAvulsa(c, av, function (n) {
+        const ctx = App.Calc.contexto();
+        av.total = App.Avulsa.calcular(av, ctx).total;
+        try { S.save('avulsas', av); } catch (e) { UI.toast(e.message, 'erro'); return false; }
+        salvar(false);
+        desenhar('itens');
+        return n;
+      });
     }
 
     /** Orçamento do distribuidor → kit salvo (Cadastros › Kits), com os itens, o valor fechado, o frete e a validade. */
@@ -708,4 +748,88 @@
       setTimeout(function () { anexar(f); }, 0);
     }
   }
+
+  /**
+   * Volta da cotação para a proposta avulsa (usada no pedido de compra e na proposta): por material da proposta, o item cotado
+   * (sugerido e ajustável), a conversão de unidade (rolo × metro), o custo de aquisição e o novo preço pela margem sobre o custo.
+   * Ao confirmar, grava custo e preço nos materiais de `a` (e, se marcado, o custo no cadastro de materiais) e chama
+   * gravar(n) — quem chamou grava a proposta e a cotação; gravar devolvendo false mantém o modal aberto.
+   */
+  App.cotacaoNaAvulsa = function (c, a, gravar) {
+    const ctx = App.Calc.contexto();
+    const eqs = S.list('equipamentos');
+    const op = { margem: App.Avulsa.margemMateriais(a, ctx), ratear: true, cadastro: true, escolhas: {}, fatores: {} };
+    const itens = (c.itens || []).filter(function (it) { return String(it.descricao || '').trim(); });
+    const st = (App.DEFAULTS.STATUS || []).find(function (x) { return x.id === a.status; });
+    const tabela = h('div.cotacao-avulsa-tabela');
+    let r = null;
+    const desenharTabela = function () {
+      r = Cp.cotacaoAvulsa(c, a, op);
+      tabela.innerHTML = '';
+      const tb = h('tbody');
+      r.linhas.forEach(function (l) {
+        const m = l.m;
+        const sel = h('select', { 'aria-label': 'Item da cotação para ' + m.descricao, onchange: function () { op.escolhas[m.id] = sel.value; desenharTabela(); } },
+          h('option', { value: '' }, '— não atualizar —'),
+          itens.map(function (it) {
+            const p = Cp.totalItem(it) > 0 ? U.brl(Cp.custoUnitario(c, it, false)) + '/' + (it.unidade || 'un') : 'sem preço';
+            return h('option', { value: it.id }, String(it.descricao).trim().slice(0, 70) + ' — ' + p);
+          }));
+        sel.value = l.it ? l.it.id : '';
+        const difUn = l.it && !Cp.mesmaUnidade(l.it.unidade, m.unidade);
+        let conv = h('span.mini', '—');
+        if (difUn) {
+          const inp = h('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Conversão de unidade', placeholder: '?', value: op.fatores[m.id] || (l.fator ? String(l.fator).replace('.', ',') : ''),
+            onchange: function () { op.fatores[m.id] = inp.value; desenharTabela(); } });
+          conv = h('div.grupo-input.conv-un', h('span.prefixo', '1 ' + (l.it.unidade || 'un') + ' ='), inp, h('span.sufixo', m.unidade || 'un'));
+        }
+        const nota = l.como === 'parecido' ? 'Pela descrição parecida — confira.' : (l.como === 'cadastro' ? 'Mesmo material do cadastro.' : '');
+        tb.appendChild(h('tr' + (l.aplicar ? '' : '.sem-cotacao'),
+          h('td', { 'data-rotulo': 'Material da proposta' }, h('strong', m.descricao), h('div.mini', U.fmtSmart(U.numOr(m.qtd, 0), 3) + ' ' + (m.unidade || 'un'))),
+          h('td', { 'data-rotulo': 'Item da cotação' }, sel, nota || l.aviso ? h('div.mini' + (l.aviso && !l.aplicar ? '.aviso' : ''), l.aplicar ? nota : l.aviso) : null),
+          h('td', { 'data-rotulo': 'Conversão' }, conv),
+          h('td.num', { 'data-rotulo': 'Custo' }, l.aplicar ? U.brl(l.custo) + '/' + (m.unidade || 'un') : '—'),
+          h('td.num', { 'data-rotulo': 'Preço atual' }, l.precoAtual > 0 ? U.brl(l.precoAtual) : 'Incluso'),
+          h('td.num', { 'data-rotulo': 'Novo preço' }, l.aplicar ? h('strong', U.brl(l.preco)) : '—')));
+      });
+      tabela.appendChild(h('div.tabela-rolagem', h('table.tabela.compacta.tabela-cotacao-avulsa',
+        h('thead', h('tr', ['Material da proposta', 'Item da cotação', 'Conversão', 'Custo', 'Preço atual', 'Novo preço'].map(function (t, i) { return h('th' + (i >= 3 ? '.num' : ''), t); }))), tb)));
+      tabela.appendChild(h('div.kpis',
+        h('div.kpi', h('span', 'Materiais atualizados'), h('strong', r.n + ' de ' + r.linhas.length), r.semPreco ? h('small', r.semPreco + ' ficam como estão') : null),
+        h('div.kpi', h('span', 'Materiais na proposta'), h('strong', U.brl(r.totalNovo)), h('small', 'antes ' + U.brl(r.totalAtual))),
+        h('div.kpi', h('span', 'Custo cotado'), h('strong', U.brl(r.custoTotal)), r.lucro ? h('small', 'margem bruta ' + U.brl(r.lucro)) : null)));
+    };
+    const corpo = h('div.cotacao-avulsa',
+      h('p.ajuda-sec', 'Os preços da cotação ' + (c.numero || '') + (c.fornecedor && c.fornecedor.nome ? ' (' + c.fornecedor.nome + ')' : '') + ' entram nos materiais da proposta ' + (a.numero || '') +
+        ': custo de aquisição na unidade da proposta + a margem sobre o custo. Confira o item cotado de cada material; quando o fornecedor cota em outra unidade (rolo, caixa), informe a conversão.'),
+      a.status && a.status !== 'rascunho' ? h('p.nota.aviso', 'A proposta está como "' + (st ? st.label : a.status) + '": os novos preços mudam o valor já apresentado ao cliente.') : null,
+      UI.grade([
+        { k: 'margem', label: 'Margem sobre o custo', type: 'number', suffix: '%', onChange: function () { desenharTabela(); } },
+        { k: 'ratear', label: 'Ratear desconto, frete e outras despesas da cotação no custo', type: 'checkbox', onChange: function () { desenharTabela(); } },
+        { k: 'cadastro', label: 'Atualizar também o custo no cadastro de materiais (fornecedor e histórico de compras)', type: 'checkbox', cls: 'span2' }
+      ], op, null, 2),
+      tabela);
+    desenharTabela();
+    UI.modal({
+      titulo: 'Atualizar a proposta ' + (a.numero || '') + ' com a cotação', largo: true, corpo: corpo,
+      acoes: [{ label: 'Cancelar' }, {
+        label: 'Atualizar a proposta', primario: true, onClick: function () {
+          r = Cp.cotacaoAvulsa(c, a, op);
+          if (!r.n) { UI.toast('Nenhum material com preço cotado para atualizar.', 'erro'); return false; }
+          const n = Cp.aplicarCotacao(c, a, r);
+          let cad = null;
+          if (op.cadastro) {
+            const es = Cp.escolhasCadastro(r, eqs);
+            if (es.length) {
+              cad = Cp.paraCadastro(c, es, eqs, { ratear: op.ratear });
+              try { cad.registros.forEach(function (x) { S.save('equipamentos', x); }); } catch (e) { UI.toast(e.message, 'erro'); cad = null; }
+            }
+          }
+          if (gravar && gravar(n) === false) return false;
+          UI.toast(n + (n === 1 ? ' material da proposta ' : ' materiais da proposta ') + (a.numero || '') + ' com o preço da cotação ' + (c.numero || '') +
+            (cad && cad.registros.length ? '; custo de ' + cad.registros.length + ' no cadastro' : '') + '.', 'ok');
+        }
+      }]
+    });
+  };
 })(window.App);

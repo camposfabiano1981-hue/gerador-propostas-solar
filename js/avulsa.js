@@ -49,12 +49,28 @@ window.App = window.App || {};
     };
   }
 
-  /** Material a partir de um item do cadastro de equipamentos e materiais. */
-  function itemDeMaterial(e) {
-    return {
+  /**
+   * Material a partir de um item do cadastro de equipamentos e materiais. Com o custo da última compra/cotação no cadastro, o item
+   * leva o custo; sem preço no cadastro e com a margem informada, o preço sai do custo + margem (%).
+   */
+  function itemDeMaterial(e, margem) {
+    const it = {
       id: U.uid(), equipamentoId: e.id, descricao: App.Calc.descEquip ? App.Calc.descEquip(e) : [e.fabricante, e.modelo].filter(Boolean).join(' '),
       qtd: 1, unidade: e.unidade || 'un', precoUnit: U.numOr(e.preco, 0)
     };
+    const custo = U.numOr(e.custo, 0);
+    if (custo > 0) {
+      it.custo = custo;
+      if (!(it.precoUnit > 0) && margem != null && margem !== '') it.precoUnit = U.round(custo * (1 + U.numOr(margem, 0) / 100), 2);
+    }
+    return it;
+  }
+
+  /** Margem sobre o custo dos materiais da proposta: a da própria proposta (última cotação aplicada) ou a padrão das configurações. */
+  function margemMateriais(a, ctx) {
+    const m = a && a.margemMateriais;
+    if (m !== '' && m != null && isFinite(U.num(m))) return U.num(m);
+    return U.numOr(ctx && ctx.textos && ctx.textos.avulsaMargemMateriais, 30);
   }
 
   const somar = function (l) { return (l || []).reduce(function (s, i) { return s + U.numOr(i.qtd, 0) * U.numOr(i.precoUnit, 0); }, 0); };
@@ -279,5 +295,5 @@ window.App = window.App || {};
     return { blob: out.blob, nome: d.nomeBase + '.pdf', fonteOk: out.fonteOk };
   }
 
-  App.Avulsa = { novo: novo, itemDeServico: itemDeServico, itemDeMaterial: itemDeMaterial, UNIDADES_MATERIAL: ['un', 'pç', 'm', 'm²', 'cj', 'pt', 'kg', 'rl', 'cx', 'L', 'vb', 'br', 'pct'], calcular: calcular, montar: montar, preparar: preparar, gerarDocx: gerarDocx, gerarPdf: gerarPdf };
+  App.Avulsa = { novo: novo, itemDeServico: itemDeServico, itemDeMaterial: itemDeMaterial, margemMateriais: margemMateriais, UNIDADES_MATERIAL: ['un', 'pç', 'm', 'm²', 'cj', 'pt', 'kg', 'rl', 'cx', 'L', 'vb', 'br', 'pct'], calcular: calcular, montar: montar, preparar: preparar, gerarDocx: gerarDocx, gerarPdf: gerarPdf };
 })(window.App);

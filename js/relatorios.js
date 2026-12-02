@@ -363,32 +363,35 @@ window.App = window.App || {};
     const st = Cp.SITUACOES.find(function (s) { return s.id === c.situacao; }) || Cp.SITUACOES[0];
     const corSt = { ok: '15803D', azul: AZUL, cinza: '475569', erro: 'DC2626', ambar: 'B45309' };
     const obra = c.instalacaoId ? (ctx.instalacoes || []).find(function (x) { return x.id === c.instalacaoId; }) : null;
+    // cotação: sem preço ainda, sai como solicitação de cotação (preços em branco para o fornecedor); com preço, cotação de preços
+    const cot = c.situacao === 'cotacao', semPreco = cot && !(t.itens > 0);
     const b = [];
-    b.push(faixa('PEDIDO DE COMPRA', c.numero + '  ·  emitido em ' + U.dataBR(c.data), [
-      ['Situação:', st.label, corSt[st.cor]], ['Itens:', String(itens.length), AZUL], ['Total:', U.brl(t.total), AZUL]
-    ]));
+    b.push(faixa(cot ? (semPreco ? 'SOLICITAÇÃO DE COTAÇÃO' : 'COTAÇÃO DE PREÇOS') : 'PEDIDO DE COMPRA', c.numero + '  ·  emitido em ' + U.dataBR(c.data), [
+      ['Situação:', st.label, corSt[st.cor]], ['Itens:', String(itens.length), AZUL], semPreco ? null : ['Total:', U.brl(t.total), AZUL]
+    ].filter(Boolean)));
     b.push(secao('Fornecedor'));
     b.push(pares([
       ['Fornecedor', f.nome], ['CNPJ', f.cnpj], ['Telefone', f.telefone], ['Cidade', f.cidade],
       ['Vendedor / contato', c.vendedor], ['Orçamento / pedido do fornecedor', c.docFornecedor]
     ]));
-    b.push(secao('Comprador'));
+    b.push(secao(cot ? 'Solicitante' : 'Comprador'));
     b.push(pares([
       ['Empresa', emp.razaoSocial || emp.razao], ['CNPJ', emp.cnpj],
       ['Endereço', [emp.endereco, emp.bairro].filter(Boolean).join(', ')], ['Cidade / UF', [emp.cidade, emp.uf].filter(Boolean).join(' / ')],
       ['Telefone / WhatsApp', emp.telefone], ['E-mail', emp.email],
       ['Responsável pela compra', emp.responsavel], obra ? ['Obra de destino', obra.titulo || obra.clienteNome] : null
     ]));
-    if (c.condicao || c.prazoEntrega) {
+    if (c.condicao || c.prazoEntrega || (cot && c.validade)) {
       b.push(secao('Condições'));
-      b.push(pares([['Condição de pagamento', c.condicao], ['Prazo de entrega', c.prazoEntrega]]));
+      b.push(pares([['Condição de pagamento', c.condicao], ['Prazo de entrega', c.prazoEntrega], cot && c.validade ? ['Validade da cotação', U.dataBR(c.validade)] : null]));
     }
-    b.push(secao('Itens do pedido'));
+    b.push(secao(cot ? 'Itens para cotação' : 'Itens do pedido'));
     b.push(tabela([{ t: '#', w: 480, jc: 'center' }, { t: 'Código', w: 1000 }, { t: 'Descrição', w: 3980 }, { t: 'Un.', w: 560, jc: 'center' },
       { t: 'Qtd.', w: 760, jc: 'right' }, { t: 'Preço unit.', w: 1240, jc: 'right' }, { t: 'Total', w: 1340, jc: 'right' }],
       itens.map(function (it, i) {
+        const vazio = cot && !(Cp.totalItem(it) > 0);
         return [String(i + 1), it.codigo || '—', (it.descricao || '') + (it.marca ? ' — ' + it.marca : ''), it.unidade || 'un',
-          U.fmtSmart(U.numOr(it.qtd, 0), 3), U.brl(U.numOr(it.preco, 0)), { t: U.brl(Cp.totalItem(it)), b: true }];
+          U.fmtSmart(U.numOr(it.qtd, 0), 3), vazio ? '' : U.brl(U.numOr(it.preco, 0)), vazio ? '' : { t: U.brl(Cp.totalItem(it)), b: true }];
       }), 16));
     // totais à direita
     const linhaTot = function (rot, val, forte) {
@@ -402,9 +405,11 @@ window.App = window.App || {};
     if (t.desconto) tot.push(linhaTot('Desconto', '− ' + U.brl(t.desconto)));
     if (t.frete) tot.push(linhaTot('Frete', U.brl(t.frete)));
     if (t.outras) tot.push(linhaTot('Outras despesas', U.brl(t.outras)));
-    tot.push(linhaTot('Total do pedido', U.brl(t.total), true));
-    b.push(P([], { after: 80 }));
-    b.push(TBL([5600, 2260, 1500], tot, { manterJunto: true }));
+    tot.push(linhaTot(cot ? 'Total da cotação' : 'Total do pedido', U.brl(t.total), true));
+    if (!semPreco) {
+      b.push(P([], { after: 80 }));
+      b.push(TBL([5600, 2260, 1500], tot, { manterJunto: true }));
+    }
     // conferência do recebimento: o que chegou de cada item, as faltas, as trocas e os itens não pedidos
     const kf = Cp.conferencia(c);
     if (kf.entregas) {
@@ -429,14 +434,16 @@ window.App = window.App || {};
       b.push(secao('Observações'));
       b.push(quadro(c.observacoes));
     }
-    const termo = 'Favor confirmar o recebimento deste pedido, o prazo de entrega e emitir a nota fiscal em nome de ' + (emp.razaoSocial || emp.razao) +
+    const termo = cot ? 'Favor informar o preço unitário de cada item, o frete, a condição de pagamento, o prazo de entrega e a validade da cotação, citando o número ' +
+      c.numero + '. Esta solicitação não é pedido de compra.'
+      : 'Favor confirmar o recebimento deste pedido, o prazo de entrega e emitir a nota fiscal em nome de ' + (emp.razaoSocial || emp.razao) +
       (emp.cnpj ? ' (CNPJ ' + emp.cnpj + ')' : '') + ', com o número ' + c.numero + ' na observação.';
     b.push(P([], { after: 160 }));
-    b.push(blocoAceite('Autorização', termo, [
-      { nome: emp.responsavel || emp.razao, papel: 'Comprador — ' + (emp.nomeCurto || emp.razao) },
-      { nome: f.nome || ' ', papel: 'Fornecedor — de acordo' }
+    b.push(blocoAceite(cot ? 'Solicitação' : 'Autorização', termo, [
+      { nome: emp.responsavel || emp.razao, papel: (cot ? 'Solicitante — ' : 'Comprador — ') + (emp.nomeCurto || emp.razao) },
+      { nome: f.nome || ' ', papel: cot ? 'Fornecedor — cotação' : 'Fornecedor — de acordo' }
     ], rec.imagens));
-    const cr = cabecalhoRodape(emp, rec.logo, 'Pedido de compra ' + c.numero);
+    const cr = cabecalhoRodape(emp, rec.logo, (cot ? 'Cotação ' : 'Pedido de compra ') + c.numero);
     return { papel: papel, k: k, corpo: b, cabecalho: cr.cabecalho, rodape: cr.rodape, imagens: rec.imagens };
   }
 
@@ -445,8 +452,9 @@ window.App = window.App || {};
     const rec = await carregar(ctx, {});
     const modelo = montarCompra(c, ctx, rec);
     const forn = (c.fornecedor && c.fornecedor.nome) || '';
-    const out = await App.Pdf.pacote(modelo, { logo: rec.logo }, { titulo: 'Pedido de compra ' + c.numero + (forn ? ' — ' + forn : ''), assunto: 'Pedido de compra', autor: ctx.empresa.razao });
-    return { blob: out.blob, nome: 'Pedido_' + c.numero + (forn ? '_' + U.slug(forn) : '') + '.pdf', modelo: modelo };
+    const cot = c.situacao === 'cotacao';
+    const out = await App.Pdf.pacote(modelo, { logo: rec.logo }, { titulo: (cot ? 'Cotação ' : 'Pedido de compra ') + c.numero + (forn ? ' — ' + forn : ''), assunto: cot ? 'Solicitação de cotação' : 'Pedido de compra', autor: ctx.empresa.razao });
+    return { blob: out.blob, nome: (cot ? 'Cotacao_' : 'Pedido_') + c.numero + (forn ? '_' + U.slug(forn) : '') + '.pdf', modelo: modelo };
   }
 
   /* ------------------------------------------------------------ recibo (financeiro) */

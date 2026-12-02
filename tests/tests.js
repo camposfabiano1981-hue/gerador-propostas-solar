@@ -746,6 +746,83 @@
     }
   })();
 
+  // ---------------------------------------------------------------- cotação dos materiais da proposta avulsa (pedido de compra) e volta dos preços
+  (function () {
+    const Cp = App.Compra, A = App.Avulsa;
+    const eqs = D.materiaisRefrigeracao.filter(function (e) { return ['ref-tubo-14', 'ref-tubo-12', 'ref-r410a', 'ref-r32', 'ref-dj-16', 'ref-dj-20'].indexOf(e.id) >= 0; });
+    const eq = function (id) { return eqs.find(function (e) { return e.id === id; }); };
+    const mat = function (id, e, qtd, preco) { return { id: id, equipamentoId: e ? e.id : null, descricao: e ? e.descricao : 'Fita PVC branca para acabamento', qtd: qtd, unidade: e ? e.unidade : 'un', precoUnit: preco || 0 }; };
+    const nova = function () {
+      return { id: 'av-teste', numero: 'AV-TESTE', status: 'rascunho', materiais: [mat('m1', eq('ref-tubo-14'), 6), mat('m2', eq('ref-tubo-14'), 4), mat('m3', eq('ref-r410a'), 0.5), mat('m4', eq('ref-dj-16'), 1), mat('m5', null, 2, 5)] };
+    };
+    const av = nova();
+    const c = Cp.deAvulsa(av, eqs);
+    c.id = 'pc-teste'; c.numero = 'PC-TESTE'; c.fornecedor.nome = 'Distribuidora Exemplo';
+    ok('cotação da avulsa: pedido na situação Cotação ligado à proposta, sem preços, o mesmo material de dois splits numa linha só (6 + 4 m) e cada linha ligada aos materiais que atende',
+      c.situacao === 'cotacao' && c.avulsaId === 'av-teste' && c.numeroAvulsa === 'AV-TESTE' && c.itens.length === 4 && c.itens[0].qtd === 10 && c.itens[0].unidade === 'm' &&
+      c.itens[0].avulsaItens.join() === 'm1,m2' && c.itens[0].equipamentoId === 'ref-tubo-14' && c.itens[3].avulsaItens.join() === 'm5' && !c.itens[3].equipamentoId &&
+      c.itens.every(function (it) { return !(Cp.totalItem(it) > 0); }), c.itens.map(function (it) { return it.qtd + ' ' + it.unidade; }));
+    const tx = Cp.textoCotacao(c, { nomeCurto: 'Empresa Exemplo' });
+    ok('cotação da avulsa: mensagem de WhatsApp com os itens e as quantidades e o que o fornecedor deve informar',
+      /cotação PC-TESTE — Empresa Exemplo/.test(tx) && /1\. 10 m — Tubo de cobre flexível 1\/4"/.test(tx) && /2\. 0,5 kg — Fluido refrigerante R-410A/.test(tx) && /preço unitário/.test(tx) && /validade/.test(tx), tx);
+    ok('cotação da avulsa: descrição curta do fornecedor × a do cadastro — 1/4" ≠ 1/2", R-410A ≠ R-32 e 16 A ≠ 20 A',
+      Cp.parecenca(eq('ref-tubo-14').descricao, 'TUBO COBRE FLEXIVEL 1/4 ROLO 15 M') >= 0.35 && Cp.parecenca(eq('ref-tubo-12').descricao, 'TUBO COBRE FLEXIVEL 1/4 ROLO 15 M') < 0.35 &&
+      Cp.parecenca(eq('ref-r410a').descricao, 'FLUIDO REFRIGERANTE R-410A') === 1 && Cp.parecenca(eq('ref-r32').descricao, 'FLUIDO REFRIGERANTE R-410A') === 0 &&
+      Cp.parecenca(eq('ref-dj-16').descricao, 'DISJUNTOR BIPOLAR 16A CURVA C') === 1 && Cp.parecenca(eq('ref-dj-20').descricao, 'DISJUNTOR BIPOLAR 16A CURVA C') === 0 &&
+      Cp.parecenca(eq('ref-tubo-14').descricao, 'FLUIDO REFRIGERANTE R-410A') === 0);
+    ok('cotação da avulsa: conversão de unidade pela descrição — rolo 15 m, barra 2 m (não lê os 10 mm), cilindro 11,34 kg, caixa c/ 100 un; peça = unidade; sem indicação, 0',
+      Cp.conversao({ unidade: 'rl', descricao: 'TUBO COBRE 1/4 ROLO 15 M' }, 'm') === 15 && Cp.conversao({ unidade: 'br', descricao: 'ISOLANTE 1/4 X 10MM BARRA 2M' }, 'm') === 2 &&
+      Cp.conversao({ unidade: 'un', descricao: 'R-410A CILINDRO 11,34 KG' }, 'kg') === 11.34 && Cp.conversao({ unidade: 'cx', descricao: 'BUCHA S6 CX C/100UN' }, 'un') === 100 &&
+      Cp.conversao({ unidade: 'PC', descricao: 'DISJUNTOR' }, 'un') === 1 && Cp.conversao({ unidade: 'rl', descricao: 'FITA ISOLANTE' }, 'm') === 0);
+    // o fornecedor devolve a cotação (PDF lido): os itens novos herdam as ligações com a proposta
+    Cp.aplicarLeitura(c, { itens: [
+      { descricao: 'TUBO COBRE FLEXIVEL 1/4 ROLO 15 M', unidade: 'RL', qtd: 1, preco: 270, total: 270 },
+      { descricao: 'FLUIDO REFRIGERANTE R-410A', unidade: 'KG', qtd: 1, preco: 90, total: 90 },
+      { descricao: 'DISJUNTOR BIPOLAR 16A CURVA C', unidade: 'PC', qtd: 1, preco: 40, total: 40 },
+      { descricao: 'FITA PVC BRANCA ACABAMENTO', unidade: 'UN', qtd: 2, preco: 10, total: 20 }], frete: 42, totalGeral: 462 }, false);
+    ok('cotação da avulsa: a leitura do documento do fornecedor substitui os itens e cada item lido herda os materiais da proposta (e o do cadastro, na mesma unidade)',
+      c.itens.length === 4 && c.itens[0].avulsaItens.join() === 'm1,m2' && !c.itens[0].equipamentoId && c.itens[1].equipamentoId === 'ref-r410a' && c.itens[2].equipamentoId === 'ref-dj-16' &&
+      c.itens[3].avulsaItens.join() === 'm5' && U.num(c.frete) === 42, c.itens.map(function (it) { return (it.avulsaItens || []).join('+') + ':' + it.equipamentoId; }));
+    const r = Cp.cotacaoAvulsa(c, av, { margem: 30 });
+    const lin = function (id) { return r.linhas.find(function (l) { return l.m.id === id; }); };
+    ok('cotação da avulsa: custo na unidade da proposta com o frete rateado (R$ 270 + 10 % ÷ 15 m = R$ 19,80/m) e preço = custo + 30 % (R$ 25,74); R-410A R$ 99 → R$ 128,70; disjuntor em PÇ R$ 44 → R$ 57,20',
+      lin('m1').fator === 15 && lin('m1').custo === 19.8 && lin('m1').preco === 25.74 && lin('m2').preco === 25.74 && lin('m3').custo === 99 && lin('m3').preco === 128.7 &&
+      lin('m4').fator === 1 && lin('m4').preco === 57.2 && lin('m5').preco === 14.3 && r.n === 5 && r.totalAtual === 10 && r.totalNovo === 407.55 && r.custoTotal === 313.5 && r.lucro === 94.05,
+      r.linhas.map(function (l) { return l.m.id + ':' + l.custo + '→' + l.preco; }));
+    const semRateio = Cp.cotacaoAvulsa(c, av, { margem: 0, ratear: false });
+    ok('cotação da avulsa: sem rateio e sem margem, o preço é o do fornecedor na unidade da proposta (R$ 270 ÷ 15 = R$ 18,00/m)', semRateio.linhas[0].preco === 18 && semRateio.linhas[2].preco === 90);
+    const escolha = Cp.cotacaoAvulsa(c, av, { margem: 30, escolhas: { m5: '' }, fatores: { m1: '12' } });
+    ok('cotação da avulsa: a escolha "não atualizar" e a conversão informada valem no lugar das sugeridas',
+      !escolha.linhas[4].aplicar && escolha.linhas[4].aviso === 'Não atualizar.' && escolha.linhas[0].fator === 12 && escolha.linhas[0].custo === 24.75 && escolha.n === 4);
+    // sem ligação (cotação digitada à parte): pela descrição parecida; sem preço ou em outra unidade sem conversão, fica como está
+    const solta = Object.assign(Cp.nova(), { itens: [Cp.novoItem({ descricao: 'FLUIDO REFRIGERANTE R-410A', unidade: 'kg', qtd: 1, preco: 100 }), Cp.novoItem({ descricao: 'TUBO COBRE FLEXIVEL 1/4 ROLO', unidade: 'rl', qtd: 1, preco: 250 }),
+      Cp.novoItem({ descricao: 'DISJUNTOR BIPOLAR 16A CURVA C', unidade: 'un', qtd: 1 })] });
+    const rs = Cp.cotacaoAvulsa(solta, nova(), { margem: 10 });
+    ok('cotação da avulsa: sem ligação, acha pela descrição; item sem preço e rolo sem metragem ficam como estão, com o aviso',
+      rs.linhas[2].como === 'parecido' && rs.linhas[2].preco === 110 && !rs.linhas[0].aplicar && /informe a conversão/.test(rs.linhas[0].aviso) &&
+      !rs.linhas[3].aplicar && rs.linhas[3].aviso === 'Item sem preço na cotação.' && !rs.linhas[4].aplicar && rs.n === 1, rs.linhas.map(function (l) { return l.m.id + ':' + l.como + ':' + l.aviso; }));
+    // grava na proposta
+    const n = Cp.aplicarCotacao(c, av, r);
+    ok('cotação da avulsa: grava custo, preço e a cotação de origem nos materiais, guarda a margem na proposta e o total dos materiais muda',
+      n === 5 && av.materiais[0].custo === 19.8 && av.materiais[0].precoUnit === 25.74 && av.materiais[0].cotacao.numero === 'PC-TESTE' && av.materiais[0].cotacao.fornecedor === 'Distribuidora Exemplo' &&
+      av.margemMateriais === 30 && Math.abs(A.calcular(av, { pagamentos: [] }).materiais - 407.55) < 0.005 && c.avulsaAtualizadaEm === U.todayISO());
+    // custo no cadastro: na unidade do cadastro (metro), não na do fornecedor (rolo)
+    const es = Cp.escolhasCadastro(r, eqs);
+    const cad = Cp.paraCadastro(c, es, eqs, {});
+    const tubo = cad.registros.find(function (x) { return x.id === 'ref-tubo-14'; });
+    ok('cotação da avulsa: o cadastro de refrigeração recebe o custo por metro (R$ 19,80, 15 m comprados), o fornecedor e o histórico — sem mudar o preço de venda',
+      es.length === 3 && tubo && tubo.custo === 19.8 && tubo.compras[0].qtd === 15 && tubo.compras[0].unidade === 'm' && tubo.fornecedor === 'Distribuidora Exemplo' && tubo.preco === 0 &&
+      !c.itens[0].equipamentoId && c.itens[2].equipamentoId === 'ref-dj-16', es.map(function (x) { return x.destino + ':' + x.custo; }));
+    ok('cotação da avulsa: Materiais e insumos de refrigeração também recebem os itens dos pedidos de compra ("Lançar em Materiais")',
+      Cp.materiais(D.equipamentos).some(function (e) { return e.tipo === 'refrigeracao'; }) && Cp.sugerir(Cp.novoItem({ descricao: 'Disjuntor bipolar 16 A curva C (NBR NM 60898) — circuito exclusivo do ar-condicionado' }), c, D.equipamentos).eq.id === 'ref-dj-16');
+    // material incluído depois, do cadastro com custo de cotação e sem preço de venda: custo + margem da proposta
+    const comCusto = Object.assign(U.clone(eq('ref-tubo-14')), { custo: 20 });
+    const it1 = A.itemDeMaterial(comCusto, 30), it2 = A.itemDeMaterial(Object.assign(U.clone(comCusto), { preco: 31 }), 30);
+    ok('cotação da avulsa: material incluído do cadastro com custo cotado — sem preço de venda, sai custo + margem (R$ 26,00); com preço, mantém o preço',
+      it1.precoUnit === 26 && it1.custo === 20 && it2.precoUnit === 31 && A.margemMateriais({ margemMateriais: 25 }, {}) === 25 && A.margemMateriais({}, { textos: { avulsaMargemMateriais: 35 } }) === 35 &&
+      A.margemMateriais({}, { textos: {} }) === 30 && D.textos.avulsaMargemMateriais === 30);
+  })();
+
   // ---------------------------------------------------------------- materiais: proposta solar × propostas avulsas
   (function () {
     const tomada = { id: 'u-tomada', tipo: 'material', ativo: true, descricao: 'Tomada industrial 32A', regra: 'fixa', fator: 1, unidade: 'un', aplicaEm: 'ambos', autoIncluir: true, preco: 150 };
@@ -1431,6 +1508,17 @@
       ok('pedido de compra em PDF: fornecedor, comprador, itens, desconto, frete, total e autorização', new TextDecoder().decode(await gPc.blob.slice(0, 5).arrayBuffer()) === '%PDF-' &&
         gPc.nome === 'Pedido_PC-20261030-001_DistribuidoraExemplo.pdf' && /Distribuidora Exemplo/.test(txPc) && /Comprador/.test(txPc) && /Disjuntor bipolar 40A — Soprano/.test(txPc) &&
         /R\$ 450,00/.test(txPc) && /− R\$ 10,00/.test(txPc) && /R\$ 525,00/.test(txPc) && /Total do pedido/.test(txPc) && /Fornecedor — de acordo/.test(txPc) && /28 dias/.test(txPc), gPc.nome);
+      // solicitação de cotação (materiais da proposta avulsa): sem preço, as colunas em branco para o fornecedor preencher
+      const cotPdf = Object.assign(App.Compra.nova(), { numero: 'PC-20261202-001', data: '2026-12-02', situacao: 'cotacao', fornecedor: { nome: 'Refrigeração Exemplo', cnpj: '', telefone: '', cidade: '' },
+        itens: [App.Compra.novoItem({ descricao: 'Tubo de cobre flexível 1/4"', unidade: 'm', qtd: 10 }), App.Compra.novoItem({ descricao: 'Fluido refrigerante R-410A', unidade: 'kg', qtd: 0.5 })] });
+      const gCot = await App.Relatorios.pdfCompra(cotPdf, ctxA);
+      const txCot = JSON.stringify(gCot.modelo.corpo);
+      ok('cotação em PDF: "Solicitação de cotação", preços em branco, sem totais, pedido de preço, frete, prazo e validade, e não é pedido de compra',
+        gCot.nome === 'Cotacao_PC-20261202-001_RefrigeracaoExemplo.pdf' && /SOLICITAÇÃO DE COTAÇÃO/.test(txCot) && /Itens para cotação/.test(txCot) && !/R\$ 0,00/.test(txCot) &&
+        !/Total da cotação/.test(txCot) && /validade da cotação/.test(txCot) && /não é pedido de compra/.test(txCot) && /Fornecedor — cotação/.test(txCot) && /Solicitante/.test(txCot) && !/PEDIDO DE COMPRA/.test(txCot), gCot.nome);
+      cotPdf.itens[0].preco = 18; cotPdf.itens[0].total = 180;
+      const txCot2 = JSON.stringify((await App.Relatorios.pdfCompra(cotPdf, ctxA)).modelo.corpo);
+      ok('cotação em PDF: com os preços do fornecedor, vira "Cotação de preços" com o total', /COTAÇÃO DE PREÇOS/.test(txCot2) && /Total da cotação/.test(txCot2) && /R\$ 180,00/.test(txCot2));
     } catch (e) {
       ok('fotos: IndexedDB', false, e && e.stack || String(e));
     }
