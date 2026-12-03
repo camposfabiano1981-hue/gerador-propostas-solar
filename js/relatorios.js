@@ -249,8 +249,8 @@ window.App = window.App || {};
     ]));
     b.push(secao('Cliente e obra'));
     b.push(pares([
-      ['Cliente', inst.clienteNome], ['Telefone / WhatsApp', inst.telefone],
-      ['Endereço da instalação', inst.endereco], ['Cidade / UF', [inst.cidade, inst.uf].filter(Boolean).join(' / ')],
+      ['Cliente', inst.clienteNome], ['CPF / CNPJ', inst.documento], ['Telefone / WhatsApp', inst.telefone],
+      ['Endereço da instalação', inst.endereco], ['Cidade / UF', [inst.cidade, inst.uf].filter(Boolean).join(' / ') + (inst.cep ? ' — CEP ' + inst.cep : '')],
       ['Proposta', inst.propostaNumero], ['Responsável técnico', inst.responsavel],
       ['Equipe', inst.equipe], ['Conclusão', st.id === 'concluida' ? U.dataBR(I.dataConclusao(inst)) : U.dataBR(I.previsaoConclusao(inst)) + ' (prevista)']
     ]));
@@ -264,10 +264,19 @@ window.App = window.App || {};
     const eqLin = I.listaPlacas(inst).map(function (x) { return linhaEq(x.rotulo, x.placa, x.un); }).filter(Boolean);
     const eq = inst.equipamentos || {};
     if (eq.armazenamento) eqLin.push([{ t: 'Baterias', b: true }, eq.armazenamento, '—', '—', '—']);
+    // unidade consumidora (dados da proposta de origem)
+    const lig = (App.DEFAULTS.LIGACOES.find(function (x) { return x.id === inst.ligacaoUC; }) || {}).label || '';
+    const uc = [
+      ['Concessionária', I.concessionariaDe(inst, ctx)], ['Unidade consumidora (UC)', inst.uc],
+      ['Classe / grupo tarifário', inst.classe], ['Ligação / tensão', [lig, inst.tensao].filter(Boolean).join(' — ')],
+      ['Consumo médio', U.num(inst.consumoMes) > 0 ? U.fmtSmart(U.num(inst.consumoMes), 0) + ' kWh/mês' : '']
+    ];
+    if (uc.some(function (x) { return x[1] != null && String(x[1]).trim() !== ''; })) { b.push(secao('Unidade consumidora')); b.push(pares(uc)); }
     b.push(secao('Sistema instalado'));
     b.push(pares([
       ['Potência', [inst.kwp > 0 ? U.kwp(inst.kwp) + ' kWp' : '', inst.kwh > 0 ? U.fmtSmart(inst.kwh, 2) + ' kWh de armazenamento' : ''].filter(Boolean).join(' + ')],
-      ['Estrutura / telhado', eq.estrutura]
+      ['Geração média prevista', U.num(inst.geracaoMes) > 0 ? U.fmtSmart(U.num(inst.geracaoMes), 0) + ' kWh/mês' : ''],
+      ['Estrutura / telhado', eq.estrutura], ['Monitoramento', inst.monitoramento]
     ]));
     if (eqLin.length) {
       b.push(P([], { after: 80 }));

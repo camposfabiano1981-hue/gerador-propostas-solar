@@ -186,9 +186,10 @@ window.App = window.App || {};
   function nova(ctx) {
     const emp = ctx.empresa || {};
     const inst = {
-      titulo: '', propostaId: '', propostaNumero: '', clienteId: '', clienteNome: '', telefone: '', endereco: '', cidade: '', uf: emp.uf || '',
+      titulo: '', propostaId: '', propostaNumero: '', clienteId: '', clienteNome: '', telefone: '', email: '', documento: '', endereco: '', cep: '', cidade: '', uf: emp.uf || '',
       tipoSistema: 'ongrid', kwp: 0, kwh: 0, valor: 0, equipamentos: { modulos: '', inversor: '', armazenamento: '', estrutura: '' },
-      geracaoMes: 0, economiaMes: 0, reducaoPct: 0, segmento: 'residencial',
+      geracaoMes: 0, economiaMes: 0, reducaoPct: 0, segmento: 'residencial', classe: '', ligacaoUC: '', tensao: '', consumoMes: 0, monitoramento: '', vendedor: '',
+      origemProposta: null, // valores que vieram da proposta (campos travados; só o administrador edita)
       situacao: 'ativa', responsavel: emp.responsavel || '', equipe: '', inicioPrevisto: U.todayISO(),
       uc: '', art: '', protocolo: '', medidor: '', ligacao: '', fotosLink: '', observacoes: '', projetoId: '', concessionaria: '',
       placas: placasVazias(), checklistInstalacao: checklistPadrao(ctx.textos, false), materiais: [], comprasLancadas: [],
@@ -196,6 +197,14 @@ window.App = window.App || {};
       etapas: etapasPadrao(ctx.textos, varsTexto(ctx, '', '')), historico: []
     };
     return preverDatas(inst);
+  }
+
+  /** Classe da unidade consumidora para a ficha: "Residencial B1", "Comercial B3 — tarifa branca", "Grupo A — A4 — modalidade verde". */
+  function classeUC(p, r) {
+    if (p.tipoSistema === 'offgrid') return '';
+    if (!r) return p.classe || '';
+    if (r.grupo === 'A') return ['Grupo A', r.subgrupo, 'modalidade ' + String(r.modalidade.curto || '').toLowerCase()].join(' — ');
+    return r.classe + (r.modalidade && r.modalidade.id === 'branca' ? ' — tarifa branca' : '');
   }
 
   /** Instalação a partir de uma proposta: cliente, endereço, sistema, equipamentos e as etapas com o nome da concessionária. */
@@ -213,6 +222,9 @@ window.App = window.App || {};
     const tipo = { hibrido: 'Híbrido', offgrid: 'Off-Grid', bess: 'BESS' }[p.tipoSistema] || 'On-Grid';
     Object.assign(inst, {
       propostaId: p.id || '', propostaNumero: p.numero || '', clienteId: p.clienteId || '', clienteNome: nomeCli, telefone: (cli && cli.telefone) || '', concessionaria: conc,
+      email: (cli && cli.email) || '', documento: (cli && cli.documento) || '', cep: (!p.enderecoInstalacao && cli && cli.cep) || '',
+      classe: classeUC(p, r), ligacaoUC: p.tipoSistema === 'offgrid' ? '' : ((r && r.ligacao) || p.ligacao || ''), tensao: p.tensao || '',
+      vendedor: (p.vendedor && (p.vendedor.nome || p.vendedor.email)) || '',
       endereco: p.enderecoInstalacao || (cli ? [cli.endereco, cli.numero, cli.bairro].filter(Boolean).join(', ') : ''),
       cidade: (r && r.cidade) || rs.cidade || (cli && cli.cidade) || '', uf: (r && r.uf) || (cli && cli.uf) || inst.uf,
       tipoSistema: p.tipoSistema || 'ongrid', kwp: kwp, kwh: kwh, valor: r ? r.total : U.numOr(rs.total, 0),
@@ -237,12 +249,115 @@ window.App = window.App || {};
       inst.geracaoMes = r.incluiFV ? U.round(r.geracaoMensal, 0) : 0;
       inst.economiaMes = r.fin ? U.round(r.fin.economiaMes1, 2) : 0;
       inst.reducaoPct = a1 && a1.contaSem > 0 ? U.round((1 - a1.contaCom / a1.contaSem) * 100, 0) : 0;
+      inst.consumoMes = U.round(U.numOr(r.consumoMedio, 0), 0);
+      inst.monitoramento = r.incluiFV ? (r.monitoramento || '') : '';
       inst.segmento = r.grupo === 'A' ? 'industrial' : (String(r.classe || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(' ')[0].replace('poder', 'publico') || 'residencial');
       if (!App.DEFAULTS.SEGMENTOS.some(function (s) { return s.id === inst.segmento; })) inst.segmento = 'residencial';
     }
     preverDatas(inst);
+    marcarOrigem(inst, p);
     registrar(inst, 'Instalação criada' + (p.numero ? ' a partir da proposta ' + p.numero : '') + '.', 'sistema');
     return inst;
+  }
+
+  /* ------------------------------------------------------------ dados vindos da proposta (travados; o administrador edita) */
+
+  /**
+   * Campos da instalação preenchidos pela proposta de origem (cliente, endereço, unidade consumidora, sistema e o módulo e o
+   * inversor da proposta). Na tela ficam travados com o selo "da proposta"; só o administrador destrava e edita, e a edição
+   * fica no histórico. k é o caminho no registro; valores: só para quem vê valores (o técnico não vê).
+   */
+  const CAMPOS_PROPOSTA = [
+    { k: 'titulo', label: 'Nome da obra' }, { k: 'clienteId', label: 'Cliente' }, { k: 'telefone', label: 'Telefone' }, { k: 'email', label: 'E-mail' },
+    { k: 'documento', label: 'CPF / CNPJ' }, { k: 'endereco', label: 'Endereço da instalação' }, { k: 'cep', label: 'CEP' }, { k: 'cidade', label: 'Cidade' },
+    { k: 'uf', label: 'UF' }, { k: 'vendedor', label: 'Vendedor' }, { k: 'concessionaria', label: 'Concessionária' }, { k: 'classe', label: 'Classe / grupo tarifário' },
+    { k: 'ligacaoUC', label: 'Ligação da UC' }, { k: 'tensao', label: 'Tensão' }, { k: 'tipoSistema', label: 'Tipo de sistema' }, { k: 'segmento', label: 'Segmento' },
+    { k: 'kwp', label: 'Potência FV' }, { k: 'kwh', label: 'Armazenamento' }, { k: 'valor', label: 'Valor da obra', valores: true },
+    { k: 'consumoMes', label: 'Consumo médio' }, { k: 'geracaoMes', label: 'Geração média' }, { k: 'economiaMes', label: 'Economia no mês', valores: true },
+    { k: 'reducaoPct', label: 'Redução da conta' }, { k: 'monitoramento', label: 'Monitoramento' },
+    { k: 'equipamentos.armazenamento', label: 'Baterias / BESS' }, { k: 'equipamentos.estrutura', label: 'Estrutura / telhado' },
+    { k: 'placas.modulo.equipamentoId', label: 'Módulo (cadastro)' }, { k: 'placas.modulo.marca', label: 'Marca do módulo' }, { k: 'placas.modulo.modelo', label: 'Modelo do módulo' },
+    { k: 'placas.modulo.potencia', label: 'Potência do módulo' }, { k: 'placas.modulo.quantidade', label: 'Quantidade de módulos' },
+    { k: 'placas.inversor.equipamentoId', label: 'Inversor (cadastro)' }, { k: 'placas.inversor.marca', label: 'Marca do inversor' }, { k: 'placas.inversor.modelo', label: 'Modelo do inversor' },
+    { k: 'placas.inversor.potencia', label: 'Potência do inversor' }, { k: 'placas.inversor.quantidade', label: 'Quantidade de inversores' }
+  ];
+  const CHAVES_PROPOSTA = CAMPOS_PROPOSTA.map(function (c) { return c.k; });
+
+  function ehCampoProposta(k) { return CHAVES_PROPOSTA.indexOf(k) >= 0; }
+
+  const vazioProposta = function (v) { return v == null || String(v).trim() === '' || (typeof v === 'number' && v === 0); };
+
+  /** O campo veio preenchido da proposta de origem (fica travado; sem valor na proposta, qualquer perfil preenche). */
+  function vindoDaProposta(inst, k) {
+    const o = inst && inst.origemProposta;
+    return !!(o && o.valores && k in o.valores && ehCampoProposta(k) && !vazioProposta(o.valores[k]));
+  }
+
+  // mesmo valor para a comparação: números pelo valor (6 = "6,0"), textos sem espaços nas pontas; vazio, nulo e 0 numérico não
+  // se distinguem nos campos numéricos
+  function mesmoValor(a, b) {
+    const sa = String(a == null ? '' : a).trim(), sb = String(b == null ? '' : b).trim();
+    if (sa === sb) return true;
+    const na = sa === '' ? 0 : U.num(sa), nb = sb === '' ? 0 : U.num(sb);
+    if (isFinite(na) && isFinite(nb) && (sa !== '' || nb === 0) && (sb !== '' || na === 0)) return Math.abs(na - nb) < 1e-9;
+    return false;
+  }
+
+  /** Guarda os valores da proposta de origem (base do "da proposta", das edições do administrador e do ↺ restaurar). */
+  function marcarOrigem(inst, p, valores) {
+    const v = {};
+    CHAVES_PROPOSTA.forEach(function (k) { const x = U.get(valores || inst, k); v[k] = x == null ? '' : U.clone(x); });
+    inst.origemProposta = { propostaId: (p && p.id) || inst.propostaId || '', numero: (p && p.numero) || inst.propostaNumero || '', em: agora(), valores: v };
+    return inst;
+  }
+
+  /** Campos da proposta com valor diferente do que veio dela (editados pelo administrador): [{k, label, proposta, atual}]. */
+  function camposEditados(inst) {
+    const o = inst && inst.origemProposta;
+    if (!o || !o.valores) return [];
+    return CAMPOS_PROPOSTA.filter(function (c) { return vindoDaProposta(inst, c.k) && !mesmoValor(U.get(inst, c.k), o.valores[c.k]); })
+      .map(function (c) { return { k: c.k, label: c.label, valores: !!c.valores, proposta: o.valores[c.k], atual: U.get(inst, c.k) }; });
+  }
+
+  /** Volta o campo ao valor da proposta. */
+  function restaurarCampo(inst, k) {
+    const o = inst && inst.origemProposta;
+    if (!o || !o.valores || !(k in o.valores)) return false;
+    U.set(inst, k, U.clone(o.valores[k]));
+    return true;
+  }
+
+  /** Campos vindos da proposta que mudaram entre duas versões do registro (para o histórico): rótulos, sem os valores. */
+  function mudancasProposta(antes, depois) {
+    return CAMPOS_PROPOSTA.filter(function (c) {
+      return (vindoDaProposta(depois, c.k) || vindoDaProposta(antes, c.k)) && !mesmoValor(U.get(antes, c.k), U.get(depois, c.k));
+    }).map(function (c) { return c.label; });
+  }
+
+  /**
+   * Instalação gravada antes destes campos (ou aberta sem a marcação da origem): completa os campos vazios pela proposta de
+   * origem, sem trocar o que já foi preenchido, e guarda os valores da proposta. Devolve os rótulos dos campos completados.
+   */
+  function completarDaProposta(inst, p, ctx) {
+    if (!p) return [];
+    const ref = deProposta(p, ctx);
+    const vazio = vazioProposta;
+    const feitos = [];
+    // placa escolhida à mão com outro equipamento: não recebe a marca, a potência nem a quantidade do equipamento da proposta
+    const livre = {};
+    ['modulo', 'inversor'].forEach(function (q) {
+      const pl = inst.placas && inst.placas[q], rp = (ref.placas && ref.placas[q]) || {};
+      livre[q] = !pl || (!pl.modelo && !pl.equipamentoId) || (!!pl.equipamentoId && pl.equipamentoId === rp.equipamentoId) || (!!pl.modelo && mesmoValor(pl.modelo, rp.modelo));
+    });
+    CAMPOS_PROPOSTA.forEach(function (c) {
+      const atual = U.get(inst, c.k), novo = U.get(ref, c.k);
+      const m = /^placas\.(modulo|inversor)\./.exec(c.k);
+      if (m && !livre[m[1]]) return;
+      if (vazio(atual) && !vazio(novo)) { U.set(inst, c.k, U.clone(novo)); feitos.push(c.label); }
+    });
+    if (vazio(inst.clienteNome) && ref.clienteNome) inst.clienteNome = ref.clienteNome;
+    marcarOrigem(inst, p, ref);
+    return feitos;
   }
 
   /** Registra um evento no histórico (mais recente primeiro). tipo: 'etapa', 'nota' ou 'sistema'. */
@@ -413,6 +528,8 @@ window.App = window.App || {};
     nova: nova, deProposta: deProposta, registrar: registrar, mudarEtapa: mudarEtapa,
     progresso: progresso, etapaAtual: etapaAtual, status: status, atrasadas: atrasadas, previsaoConclusao: previsaoConclusao, paraProjeto: paraProjeto,
     concluir: concluir, desfazerConclusao: desfazerConclusao, dataConclusao: dataConclusao, prontaParaConcluir: prontaParaConcluir,
-    ehEtapaProjeto: ehEtapaProjeto, concessionariaDe: concessionariaDe, incluirRecomendados: incluirRecomendados
+    ehEtapaProjeto: ehEtapaProjeto, concessionariaDe: concessionariaDe, incluirRecomendados: incluirRecomendados,
+    CAMPOS_PROPOSTA: CAMPOS_PROPOSTA, ehCampoProposta: ehCampoProposta, vindoDaProposta: vindoDaProposta, mesmoValor: mesmoValor, marcarOrigem: marcarOrigem, camposEditados: camposEditados,
+    restaurarCampo: restaurarCampo, mudancasProposta: mudancasProposta, completarDaProposta: completarDaProposta
   };
 })(window.App);

@@ -206,7 +206,11 @@ window.App = window.App || {};
       input.value = valorExibicao(def, v);
     }
     input.setAttribute('data-k', def.k);
-    if (def.readonly) input.setAttribute('readonly', '');
+    if (def.readonly) {
+      input.setAttribute('readonly', '');
+      // select e checkbox ignoram "readonly": trava de verdade
+      if (tipo === 'select' || tipo === 'checkbox') input.disabled = true;
+    }
     if (def.required) input.setAttribute('required', '');
     const evento = tipo === 'select' || tipo === 'checkbox' ? 'change' : 'input';
     input.addEventListener(evento, function () {

@@ -1678,6 +1678,55 @@
       inst3.placas.inversor.modelo === r.inversor.modelo && inst3.placas.modulo.serie === 'LOTE-1' && inst3.placas.modulo.fotos[0] === 'foto-x' && inst3.placas.inversor.serie === 'SN9');
     inst2.placas.modulo.marca = 'Marca X'; inst2.placas.modulo.modelo = 'MX-610'; inst2.placas.modulo.potencia = 610; inst2.placas.modulo.quantidade = 10;
     igual('equipamentos instalados: portfólio usa o que foi instalado', I.paraProjeto(inst2).modulos, '10 × Marca X MX-610 (610 Wp)');
+    // dados da proposta na instalação: preenchidos e travados; o administrador edita (↺ restaurar e histórico)
+    (function () {
+      const ctxP = U.clone(ctxI);
+      Object.assign(ctxP.clientes[0], { email: 'cliente@exemplo.com', documento: '000.000.000-00', cep: '79000-000' });
+      const pP = Object.assign(U.clone(pI), { id: 'prop-orig', vendedor: { email: 'v@exemplo.com', nome: 'Vendedor Teste' }, ligacao: 'tri', tensao: '220/380 V' });
+      const rP = App.Calc.calcular(U.clone(pP), ctxP);
+      const iP = I.deProposta(pP, ctxP);
+      ok('instalação ← proposta: e-mail, CPF/CNPJ, CEP, vendedor, classe, ligação, tensão, consumo e monitoramento', iP.email === 'cliente@exemplo.com' && iP.documento === '000.000.000-00' &&
+        iP.cep === (pP.enderecoInstalacao ? '' : '79000-000') && iP.vendedor === 'Vendedor Teste' && iP.classe.indexOf(rP.classe) === 0 && iP.ligacaoUC === 'tri' && iP.tensao === '220/380 V' &&
+        iP.consumoMes === U.round(rP.consumoMedio, 0) && iP.consumoMes > 0 && iP.monitoramento === rP.monitoramento,
+        JSON.stringify([iP.cep, iP.classe, iP.ligacaoUC, iP.tensao, iP.consumoMes, iP.monitoramento]));
+      const iA = I.deProposta(Object.assign(U.clone(pP), { modalidade: 'verde', subgrupo: 'A4', consumoPonta: 1500, consumoForaPonta: 13500, demandaContratada: 60 }), ctxP);
+      igual('instalação ← proposta: grupo A com subgrupo e modalidade', iA.classe, 'Grupo A — A4 — modalidade verde');
+      ok('instalação ← proposta: off-grid sem classe nem ligação da UC', (function () { const o = I.deProposta(Object.assign(U.clone(pP), { tipoSistema: 'offgrid' }), ctxP); return o.classe === '' && o.ligacaoUC === ''; })());
+      const o = iP.origemProposta;
+      ok('origem: guarda os valores da proposta; os preenchidos ficam "da proposta", os vazios ficam livres', !!o && o.propostaId === 'prop-orig' && o.numero === pP.numero &&
+        o.valores.telefone === '(67) 99999-0000' && I.vindoDaProposta(iP, 'telefone') && I.vindoDaProposta(iP, 'placas.modulo.modelo') && I.vindoDaProposta(iP, 'valor') &&
+        !I.vindoDaProposta(iP, 'uc') && !I.vindoDaProposta(iP, 'kwh') && !I.vindoDaProposta(iP, 'responsavel') && I.camposEditados(iP).length === 0);
+      ok('origem: comparação (número com vírgula, espaços nas pontas, vazio = 0 só entre números)', I.mesmoValor(6, '6,0') && I.mesmoValor(' abc ', 'abc') && I.mesmoValor('', 0) && I.mesmoValor(0, '') &&
+        !I.mesmoValor('', 'x') && !I.mesmoValor(5, '') && !I.mesmoValor('a', 'b') && I.mesmoValor(null, ''));
+      const antes = U.clone(iP);
+      iP.telefone = '(67) 98888-1111'; iP.valor = iP.valor + 500; iP.uc = '123456'; iP.responsavel = 'Outro';
+      const ed = I.camposEditados(iP);
+      ok('origem: campos alterados com o valor da proposta e o atual (valor marcado como restrito)', ed.length === 2 && ed[0].k === 'telefone' && ed[0].proposta === '(67) 99999-0000' &&
+        ed[0].atual === '(67) 98888-1111' && ed[1].k === 'valor' && ed[1].valores === true && ed[0].valores === false, JSON.stringify(ed));
+      igual('origem: histórico lista só os campos da proposta alterados, sem os valores', I.mudancasProposta(antes, iP).join(', '), 'Telefone, Valor da obra');
+      ok('origem: ↺ volta o campo ao valor da proposta', I.restaurarCampo(iP, 'telefone') && iP.telefone === '(67) 99999-0000' && I.camposEditados(iP).length === 1 && !I.restaurarCampo(iP, 'uc'));
+      // obra gravada antes destes campos: completa só os vazios
+      const velho = I.nova(ctxP);
+      Object.assign(velho, { propostaId: 'prop-orig', propostaNumero: pP.numero, titulo: 'Obra antiga', telefone: '(67) 97777-2222' });
+      velho.origemProposta = null;
+      const feitos = I.completarDaProposta(velho, pP, ctxP);
+      const kEd = I.camposEditados(velho).map(function (x) { return x.k; });
+      ok('obra antiga: completa os campos vazios pela proposta e mantém o que já estava preenchido', velho.titulo === 'Obra antiga' && velho.telefone === '(67) 97777-2222' &&
+        velho.email === 'cliente@exemplo.com' && velho.clienteId === pP.clienteId && velho.clienteNome === ctxP.clientes[0].nome && Math.abs(velho.kwp - rP.kwp) < 1e-9 &&
+        velho.placas.modulo.modelo === rP.modulo.modelo && Number(velho.placas.inversor.quantidade) === rP.nInversores && feitos.indexOf('E-mail') >= 0 && feitos.indexOf('Telefone') < 0, JSON.stringify(feitos));
+      ok('obra antiga: o que difere da proposta aparece como alterado', kEd.indexOf('titulo') >= 0 && kEd.indexOf('telefone') >= 0 && kEd.indexOf('email') < 0 && !!velho.origemProposta, kEd.join(','));
+      const velho2 = I.nova(ctxP);
+      Object.assign(velho2, { propostaId: 'prop-orig' });
+      Object.assign(velho2.placas.modulo, { marca: 'Outra', modelo: 'OUT-500' });
+      I.completarDaProposta(velho2, pP, ctxP);
+      ok('obra antiga: módulo trocado à mão não recebe potência nem quantidade do módulo da proposta', velho2.placas.modulo.modelo === 'OUT-500' && !velho2.placas.modulo.potencia &&
+        !velho2.placas.modulo.quantidade && velho2.placas.inversor.modelo === rP.inversor.modelo, JSON.stringify(velho2.placas.modulo));
+      ok('origem: sem proposta, nada a completar', I.completarDaProposta(I.nova(ctxP), null, ctxP).length === 0);
+      const txUC = textoModelo(App.Relatorios.montarInstalacao(iP, Object.assign({}, ctxP, { instalacoes: [], ordens: [] }), { logo: { w: 1400, h: 752 }, imagens: {}, dims: {}, legendas: {} })).join('\n');
+      ok('PDF da instalação: CPF/CNPJ, CEP, unidade consumidora, classe, ligação/tensão, consumo, geração e monitoramento', ['CPF / CNPJ', '000.000.000-00', 'Unidade consumidora',
+        'Classe / grupo tarifário', 'Trifásica — 220/380 V', 'kWh/mês', 'Geração média prevista', 'Monitoramento'].every(function (x) { return txUC.indexOf(x) >= 0; }),
+        ['CPF / CNPJ', '000.000.000-00', 'Unidade consumidora', 'Classe / grupo tarifário', 'Trifásica — 220/380 V', 'kWh/mês', 'Geração média prevista', 'Monitoramento'].filter(function (x) { return txUC.indexOf(x) < 0; }));
+    })();
     // ordens de serviço
     const Ord = App.Ordem;
     inst2.id = 'inst-teste';

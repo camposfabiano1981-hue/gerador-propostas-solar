@@ -1149,3 +1149,24 @@ td.num.saida { color: var(--vermelho); }
 @media (max-width: 700px) {
   .tabela-cotacao-avulsa select { min-width: 0; max-width: none; }
 }
+
+/* instalação: dados vindos da proposta (travados; o administrador destrava e edita) */
+.origem-proposta:empty { display: none; }
+.origem-proposta { border: 1px solid var(--azul-borda); background: var(--azul-claro); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+.origem-proposta.destravada { border-color: #FCD34D; background: var(--ambar-bg); }
+.origem-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.origem-topo p { margin: 0; font-size: 14px; color: var(--texto-2); flex: 1; min-width: 220px; }
+.origem-editados { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--azul-borda); }
+.origem-editados small { color: var(--muted); }
+.origem-editados ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
+.origem-editados li { margin: 2px 0; }
+.origem-editados s { color: var(--muted); }
+.origem-editados .btn-restaurar { font-size: 12px; padding: 0 0 0 8px; min-height: 0; }
+.campo.da-proposta > label::after, .campo.editado-proposta > label::after {
+  display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 16px; vertical-align: 1px;
+}
+.campo.da-proposta > label::after { content: "🔗 proposta"; background: var(--azul-claro); color: var(--azul); border: 1px solid var(--azul-borda); }
+.campo.editado-proposta > label::after { content: "✏️ alterado"; background: var(--ambar-bg); color: var(--ambar); border: 1px solid #FCD34D; }
+.campo.da-proposta select:disabled, .campo.editado-proposta select:disabled { background: #F8FAFC; color: var(--texto-2); opacity: 1; }
+.campo select:disabled { cursor: not-allowed; }
+.campo.da-proposta input[readonly], .campo.da-proposta textarea[readonly] { cursor: not-allowed; }

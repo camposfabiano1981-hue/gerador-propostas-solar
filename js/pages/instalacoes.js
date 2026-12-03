@@ -228,6 +228,12 @@
       const prop = S.get('propostas', inst.propostaId);
       if (prop) I.placasDaProposta(inst, prop, ctx);
     }
+    // dados da proposta de origem (cliente, unidade consumidora, sistema): completa os campos vazios e guarda os valores da proposta
+    if (inst.propostaId && !inst.origemProposta) {
+      const prop = S.get('propostas', inst.propostaId);
+      const feitos = prop ? I.completarDaProposta(inst, prop, ctx) : [];
+      if (feitos.length) I.registrar(inst, 'Campos completados pela proposta ' + (prop.numero || '') + ': ' + feitos.join(', ') + '.', 'sistema');
+    }
     inst.checklistInstalacao.forEach(function (g) { if (!Array.isArray(g.itens)) g.itens = []; });
     const va = App.Assinatura.vazia;
     inst.assinaturas = Object.assign({ cliente: va(), tecnico: va() }, inst.assinaturas || {});
@@ -318,6 +324,30 @@
     }
     let sujo = !id;
     const inicial = id ? null : JSON.stringify(inst);
+    // dados vindos da proposta: travados com o selo "proposta"; só o administrador destrava e edita (a edição vai ao histórico)
+    const ehAdmin = App.Acesso.perfil() === 'admin';
+    const veValores = App.Acesso.veValores();
+    let destravado = false;
+    let salvoAntes = U.clone(inst);
+    const travado = function (k) { return !destravado && I.vindoDaProposta(inst, k); };
+    const editadoProposta = function (k) { return I.vindoDaProposta(inst, k) && !I.mesmoValor(U.get(inst, k), inst.origemProposta.valores[k]); };
+    /** def de campo com o selo e a trava da proposta; chave: o caminho no registro quando o estado do campo não é a instalação. */
+    const pp = function (def, chave) {
+      const k = chave || (def && def.k);
+      if (!def || !k || !I.vindoDaProposta(inst, k)) return def;
+      return Object.assign({}, def, { cls: [def.cls, editadoProposta(k) ? 'editado-proposta' : 'da-proposta'].filter(Boolean).join('.'), readonly: !!def.readonly || travado(k) });
+    };
+    /** Atualiza o selo (proposta / alterado) do campo enquanto o administrador edita, sem redesenhar a seção. */
+    const atualizarSelo = function (raiz, kLocal, chave) {
+      if (!raiz || !I.vindoDaProposta(inst, chave)) return;
+      const el = raiz.querySelector('[data-k="' + kLocal + '"]');
+      const campo = el && el.closest('.campo');
+      if (!campo) return;
+      const ed = editadoProposta(chave);
+      campo.classList.toggle('editado-proposta', ed);
+      campo.classList.toggle('da-proposta', !ed);
+    };
+    let desenharBarra = function () {};
     const alterado = function () { return sujo && (inst.id || JSON.stringify(inst) !== inicial); };
     UI.guarda = function () { return !alterado() || confirm('A instalação tem alterações não salvas. Deseja sair mesmo assim?'); };
     window.onbeforeunload = function (e) { if (alterado() && document.body.contains(cont.firstChild)) { e.preventDefault(); e.returnValue = ''; } };
@@ -346,13 +376,61 @@
       nav.appendChild(h('a', { href: 'javascript:void 0', onclick: function () { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, tituloSec));
     }
     function desenhar(chave) { const s = secoes[chave]; s.corpo.innerHTML = ''; s.construir(s.corpo); }
-    const mudou = function () { sujo = true; atualizarTopo(); desenharResumo(); };
+    const mudou = function () { sujo = true; atualizarTopo(); desenharResumo(); desenharBarra(); };
+    const redesenharProposta = function () { ['obra', 'equipamentos', 'dados'].forEach(desenhar); };
+
+    /** Texto do valor de um campo da proposta para a lista de alterados. */
+    function textoCampo(k, v) {
+      const D = App.DEFAULTS;
+      if (v == null || String(v).trim() === '') return '(vazio)';
+      const rot = function (lista) { const o = lista.find(function (x) { return x.id === v; }); return o ? o.label : String(v); };
+      if (k === 'clienteId') { const c = ctx.clientes.find(function (x) { return x.id === v; }); return c ? c.nome : '(cliente removido)'; }
+      if (k === 'ligacaoUC') return rot(D.LIGACOES);
+      if (k === 'tipoSistema') return rot(D.TIPOS_PROJETO);
+      if (k === 'segmento') return rot(D.SEGMENTOS);
+      if (/equipamentoId$/.test(k)) { const e = ctx.equipamentos.find(function (x) { return x.id === v; }); return e ? [e.fabricante, e.modelo].filter(Boolean).join(' ') : '(fora do cadastro)'; }
+      if (k === 'valor' || k === 'economiaMes') return U.brl(U.numOr(v, 0));
+      return String(v);
+    }
+
+    /** Barra da origem: proposta de onde vieram os dados, a trava e os campos que o administrador alterou (com ↺). */
+    function barraOrigem(box) {
+      box.innerHTML = '';
+      const o = inst.origemProposta;
+      if (!o || !o.valores) return;
+      const ed = I.camposEditados(inst).filter(function (x) { return veValores || !x.valores; });
+      box.className = 'origem-proposta' + (destravado ? ' destravada' : '');
+      box.appendChild(h('div.origem-topo',
+        h('p', destravado ? '🔓 ' : '🔗 ', h('strong', 'Dados da proposta ' + (o.numero || '')),
+          destravado ? ' — edição liberada. As alterações ficam no histórico da obra.'
+            : ' — preenchidos automaticamente e travados' + (ehAdmin ? '. Para corrigir, clique em Editar.' : '; só o administrador altera.')),
+        ehAdmin ? h('button.btn.pequeno.btn-destravar' + (destravado ? '' : '.primario'), {
+          type: 'button', onclick: function () { destravado = !destravado; redesenharProposta(); }
+        }, destravado ? '🔒 Travar de novo' : '✏️ Editar dados da proposta') : null));
+      if (!ed.length) return;
+      box.appendChild(h('div.origem-editados',
+        h('small', ed.length === 1 ? '1 campo diferente da proposta:' : ed.length + ' campos diferentes da proposta:'),
+        h('ul', ed.map(function (x) {
+          return h('li', h('span.rot', x.label + ': '), h('s', textoCampo(x.k, x.proposta)), ' → ', h('strong', textoCampo(x.k, x.atual)),
+            ehAdmin ? h('button.btn.link.btn-restaurar', {
+              type: 'button', title: 'Voltar ao valor da proposta',
+              onclick: function () { I.restaurarCampo(inst, x.k); mudou(); redesenharProposta(); }
+            }, '↺ proposta') : null);
+        }))));
+    }
 
     /* ---------- obra */
     secao('obra', 'Obra', function (c) {
-      const props = S.list('propostas').slice().sort(function (a, b) { return String(b.numero).localeCompare(String(a.numero)); });
+      const barra = h('div.origem-proposta');
+      desenharBarra = function () { barraOrigem(barra); };
+      desenharBarra();
+      c.appendChild(barra);
+      // vincular a proposta: quem consulta propostas; trocar a de origem (sobrescreve os dados travados): só o administrador
+      const podeVincular = App.Acesso.podeLer('propostas') && (ehAdmin || !inst.origemProposta);
+      if (!podeVincular && inst.propostaNumero && !inst.origemProposta) c.appendChild(h('p.ajuda-sec', 'Proposta de origem: ' + inst.propostaNumero + '.'));
+      const props = podeVincular ? S.list('propostas').slice().sort(function (a, b) { return String(b.numero).localeCompare(String(a.numero)); }) : [];
       const estado = { propostaId: inst.propostaId || '' };
-      c.appendChild(h('div.linha-campo',
+      if (podeVincular) c.appendChild(h('div.linha-campo',
         h('div.cresce', UI.campo({ k: 'propostaId', label: 'Proposta de origem', type: 'select', options: [{ v: '', t: '— nenhuma —' }].concat(props.map(function (p) {
           return { v: p.id, t: p.numero + ' — ' + (p.clienteNome || 'sem cliente') + (p.status === 'aprovada' ? ' (aprovada)' : '') };
         })) }, estado)),
@@ -364,10 +442,14 @@
             if (outra && outra.id !== inst.id) { UI.toast('A proposta ' + prop.numero + ' já tem uma instalação.', 'erro'); return; }
             if (!(await UI.confirmar('Importar cliente, endereço, sistema e equipamentos da proposta ' + prop.numero + '? As etapas e o histórico desta instalação são mantidos.', 'Importar'))) return;
             const novo = I.deProposta(prop, ctx);
-            ['propostaId', 'propostaNumero', 'clienteId', 'clienteNome', 'telefone', 'endereco', 'cidade', 'uf', 'tipoSistema', 'kwp', 'kwh', 'valor', 'titulo',
-              'equipamentos', 'geracaoMes', 'economiaMes', 'reducaoPct', 'segmento'].forEach(function (k) { inst[k] = novo[k]; });
+            ['propostaId', 'propostaNumero', 'clienteId', 'clienteNome', 'telefone', 'email', 'documento', 'endereco', 'cep', 'cidade', 'uf', 'vendedor',
+              'concessionaria', 'classe', 'ligacaoUC', 'tensao', 'tipoSistema', 'kwp', 'kwh', 'valor', 'titulo', 'equipamentos', 'consumoMes', 'geracaoMes',
+              'economiaMes', 'reducaoPct', 'monitoramento', 'segmento'].forEach(function (k) { inst[k] = U.clone(novo[k]); });
             I.placasDaProposta(inst, prop, ctx); // módulo e inversor da proposta (mantém nº de série e fotos)
+            I.marcarOrigem(inst, prop, novo); // os dados importados ficam travados
             I.registrar(inst, 'Dados importados da proposta ' + prop.numero + '.', 'sistema');
+            salvoAntes = U.clone(inst); // a importação já está no histórico
+            destravado = false;
             mudou();
             Object.keys(secoes).forEach(desenhar);
             UI.toast('Dados importados da proposta ' + prop.numero + '.', 'ok');
@@ -375,17 +457,22 @@
         }, 'Importar dados da proposta')));
       const clientes = ctx.clientes.slice().sort(function (a, b) { return String(a.nome).localeCompare(String(b.nome), 'pt-BR'); });
       c.appendChild(UI.grade([
-        { k: 'titulo', label: 'Nome da obra', cls: 'span2', placeholder: 'Ex.: João Silva — 5,6 kWp On-Grid' },
-        { k: 'clienteId', label: 'Cliente', type: 'select', options: [{ v: '', t: '— selecione —' }].concat(clientes.map(function (x) { return { v: x.id, t: x.nome }; })),
+        pp({ k: 'titulo', label: 'Nome da obra', cls: 'span2', placeholder: 'Ex.: João Silva — 5,6 kWp On-Grid' }),
+        pp({ k: 'clienteId', label: 'Cliente', type: 'select', options: [{ v: '', t: '— selecione —' }].concat(clientes.map(function (x) { return { v: x.id, t: x.nome }; })),
           onChange: function () {
             const cli = ctx.clientes.find(function (x) { return x.id === inst.clienteId; });
             inst.clienteNome = cli ? cli.nome : '';
-            if (cli && !inst.telefone) inst.telefone = cli.telefone || '';
-          } },
-        { k: 'telefone', label: 'Telefone / WhatsApp do cliente', type: 'tel' },
-        { k: 'endereco', label: 'Endereço da instalação', cls: 'span2' },
-        { k: 'cidade', label: 'Cidade' },
-        { k: 'uf', label: 'UF', type: 'select', options: [{ v: '', t: '—' }].concat(U.UFS.map(function (u) { return { v: u, t: u }; })) },
+            if (cli) ['telefone', 'email', 'documento'].forEach(function (k) { if (!inst[k] && !travado(k)) inst[k] = cli[k] || ''; });
+            desenhar('obra');
+          } }),
+        pp({ k: 'telefone', label: 'Telefone / WhatsApp do cliente', type: 'tel' }),
+        pp({ k: 'email', label: 'E-mail do cliente', type: 'email' }),
+        pp({ k: 'documento', label: 'CPF / CNPJ do cliente' }),
+        pp({ k: 'endereco', label: 'Endereço da instalação', cls: 'span2' }),
+        pp({ k: 'cep', label: 'CEP' }),
+        pp({ k: 'cidade', label: 'Cidade' }),
+        pp({ k: 'uf', label: 'UF', type: 'select', options: [{ v: '', t: '—' }].concat(U.UFS.map(function (u) { return { v: u, t: u }; })) }),
+        pp({ k: 'vendedor', label: 'Vendedor', placeholder: 'Quem vendeu a obra' }),
         { k: 'situacao', label: 'Situação da obra', type: 'select', options: I.SITUACOES.map(function (s) { return { v: s.id, t: s.label }; }),
           help: 'Ativa: a situação segue as etapas (a iniciar, em andamento, concluída).' },
         { k: 'inicioPrevisto', label: 'Início previsto', type: 'date', help: 'As previsões das etapas são contadas a partir desta data.' },
@@ -395,6 +482,7 @@
           help: 'As fotos ficam na sua pasta da nuvem; aqui guardamos só o link, sem ocupar o armazenamento do app.' },
         { k: 'observacoes', label: 'Observações internas', type: 'textarea', rows: 2, cls: 'span2' }
       ], inst, function (k) {
+        atualizarSelo(c, k, k);
         if (k === 'situacao') I.registrar(inst, 'Situação da obra: ' + (I.SITUACOES.find(function (s) { return s.id === inst.situacao; }) || {}).label + '.', 'sistema');
         if (k === 'inicioPrevisto') { I.preverDatas(inst); desenhar('etapas'); }
         if (k === 'situacao') desenhar('historico');
@@ -616,44 +704,57 @@
       c.appendChild(h('div.linha-campo',
         h('p.ajuda-sec.cresce', 'Módulo e inversor vêm da proposta; escolha outro da lista do cadastro ou, se não estiver cadastrado, digite marca e modelo. ',
           'As fotos (etiquetas e equipamentos instalados) ficam neste aparelho e na nuvem, sem ocupar o armazenamento do app, e saem no relatório com a legenda digitada.'),
-        prop ? h('button.btn.pequeno', {
+        // puxar de novo sobrescreve o módulo e o inversor travados: só o administrador
+        prop && (ehAdmin || !inst.origemProposta) ? h('button.btn.pequeno', {
           type: 'button', onclick: async function () {
             if (!(await UI.confirmar('Puxar marca, modelo, potência e quantidade do módulo e do inversor da proposta ' + prop.numero + '? Nº de série e fotos são mantidos.', 'Puxar'))) return;
-            if (I.placasDaProposta(inst, prop, ctx)) { mudou(); desenhar('equipamentos'); UI.toast('Módulo e inversor da proposta ' + prop.numero + '.', 'ok'); }
+            if (I.placasDaProposta(inst, prop, ctx)) {
+              // a referência travada passa a ser o módulo e o inversor atuais da proposta
+              if (inst.origemProposta && inst.origemProposta.valores) {
+                I.CAMPOS_PROPOSTA.forEach(function (x) { if (/^placas\./.test(x.k)) inst.origemProposta.valores[x.k] = U.clone(U.get(inst, x.k)); });
+              }
+              mudou(); desenhar('equipamentos'); UI.toast('Módulo e inversor da proposta ' + prop.numero + '.', 'ok');
+            }
             else UI.toast('A proposta ' + prop.numero + ' não tem módulo e inversor definidos.', 'erro');
           }
         }, '↻ Puxar da proposta') : null));
       const fotoMudou = function () { mudou(); if (inst.id) salvar(false); };
-      const bloco = function (pl, qual, titulo, un, rotFotos, padraoFotos, remover) {
+      // pref: caminho da placa no registro ('placas.modulo', 'placas.inversor') para o selo e a trava da proposta; inversores extras: nenhum
+      const bloco = function (pl, qual, titulo, un, rotFotos, padraoFotos, remover, pref) {
         const lista = I.opcoesCadastro(ctx.equipamentos, qual);
+        const ck = function (k) { return pref ? pref + '.' + k : ''; };
+        const placaTravada = !!pref && (travado(ck('equipamentoId')) || travado(ck('modelo')) || travado(ck('marca')));
         const doCadastro = !!(pl.equipamentoId && lista.some(function (e) { return e.id === pl.equipamentoId; }));
         if (!doCadastro) pl.equipamentoId = '';
-        const escolha = UI.campo({ k: 'equipamentoId', label: 'Equipamento', type: 'select',
+        const escolha = UI.campo(Object.assign(pref ? pp({ k: 'equipamentoId' }, ck('equipamentoId')) || {} : {}, { k: 'equipamentoId', label: 'Equipamento', type: 'select', readonly: placaTravada,
           options: [{ v: '', t: lista.length ? '✏️ Não está no cadastro — digitar marca e modelo' : '✏️ Digitar marca e modelo (nenhum cadastrado)' }].concat(lista.map(function (e) {
             return { v: e.id, t: [e.fabricante, e.modelo].filter(Boolean).join(' ') + (U.num(e.potencia) > 0 ? ' — ' + U.fmtSmart(U.num(e.potencia), 2) + ' ' + un : '') + (e.ativo === false ? ' (inativo)' : '') };
           })),
-          help: doCadastro ? 'Do cadastro de equipamentos. Para digitar outro, escolha "Não está no cadastro".' : (lista.length ? 'Digitado. Para usar um equipamento cadastrado, escolha na lista.' : 'Cadastre em Cadastros › Equipamentos para escolher da lista.')
-        }, pl, function () {
+          help: placaTravada ? (ehAdmin ? 'Equipamento da proposta. Para trocar, clique em "Editar dados da proposta" (Obra).' : 'Equipamento da proposta: só o administrador troca.')
+            : doCadastro ? 'Do cadastro de equipamentos. Para digitar outro, escolha "Não está no cadastro".' : (lista.length ? 'Digitado. Para usar um equipamento cadastrado, escolha na lista.' : 'Cadastre em Cadastros › Equipamentos para escolher da lista.')
+        }), pl, function () {
           I.placaDoCadastro(pl, lista.find(function (e) { return e.id === pl.equipamentoId; }) || null);
           mudou(); desenhar('equipamentos');
         });
         escolha.classList.add('span-all');
+        const p2 = function (def) { return pref ? pp(def, ck(def.k)) : def; };
         const defs = [
           { el: escolha },
-          { k: 'marca', label: 'Marca', readonly: doCadastro }, { k: 'modelo', label: 'Modelo', cls: 'span2', readonly: doCadastro },
-          { k: 'quantidade', label: 'Quantidade', type: 'int' },
-          { k: 'potencia', label: 'Potência', type: 'number', suffix: un, readonly: doCadastro },
+          p2({ k: 'marca', label: 'Marca', readonly: doCadastro }), p2({ k: 'modelo', label: 'Modelo', cls: 'span2', readonly: doCadastro }),
+          p2({ k: 'quantidade', label: 'Quantidade', type: 'int' }),
+          p2({ k: 'potencia', label: 'Potência', type: 'number', suffix: un, readonly: doCadastro }),
           { k: 'serie', label: qual === 'modulo' ? 'Nº de série / lote' : 'Nº de série', cls: qual === 'modulo' ? 'span-all' : 'span2',
             placeholder: qual === 'modulo' ? 'Um ou mais, separados por vírgula' : '' }
         ];
+        const g = UI.grade(defs, pl, function (k) { if (pref) atualizarSelo(g, k, ck(k)); mudou(); }, 4);
         return h('div.equip-instalado' + (remover ? '.equip-extra' : ''),
           h('div.equip-topo', h('h3', titulo), remover ? h('button.btn.pequeno.perigo.btn-remover-inversor', { type: 'button', onclick: remover }, '✕ Remover') : null),
-          UI.grade(defs, pl, mudou, 4), campoFotos(rotFotos, pl.fotos, pl.legendas, padraoFotos, fotoMudou, mudou));
+          g, campoFotos(rotFotos, pl.fotos, pl.legendas, padraoFotos, fotoMudou, mudou));
       };
       const extras = I.extrasDe(inst);
-      c.appendChild(bloco(inst.placas.modulo, 'modulo', '☀️ Módulos fotovoltaicos', 'Wp', 'Fotos dos módulos (etiqueta e instalação)', 'Módulos'));
+      c.appendChild(bloco(inst.placas.modulo, 'modulo', '☀️ Módulos fotovoltaicos', 'Wp', 'Fotos dos módulos (etiqueta e instalação)', 'Módulos', null, 'placas.modulo'));
       c.appendChild(bloco(inst.placas.inversor, 'inversor', extras.length ? '🔌 Inversor 1' : '🔌 Inversor (ou microinversores)', 'kW',
-        'Fotos do inversor' + (extras.length ? ' 1' : '') + ' (etiqueta e instalação)', extras.length ? 'Inversor 1' : 'Inversor'));
+        'Fotos do inversor' + (extras.length ? ' 1' : '') + ' (etiqueta e instalação)', extras.length ? 'Inversor 1' : 'Inversor', null, 'placas.inversor'));
       extras.forEach(function (pl, i) {
         const n = i + 2;
         c.appendChild(bloco(pl, 'inversor', '🔌 Inversor ' + n, 'kW', 'Fotos do inversor ' + n + ' (etiqueta e instalação)', 'Inversor ' + n, async function () {
@@ -783,24 +884,38 @@
 
     /* ---------- dados da obra */
     secao('dados', 'Dados da obra', function (c) {
-      c.appendChild(UI.grade([
-        { secao: 'Concessionária e documentos' },
-        { k: 'concessionaria', label: 'Concessionária', placeholder: I.concessionariaDe(Object.assign({}, inst, { concessionaria: '' }), ctx) || 'Ex.: Energisa MS' },
+      const D = App.DEFAULTS;
+      const tensoes = D.TENSOES.slice();
+      if (inst.tensao && tensoes.indexOf(inst.tensao) < 0) tensoes.push(inst.tensao);
+      const g = UI.grade([
+        { secao: 'Concessionária e unidade consumidora' },
+        pp({ k: 'concessionaria', label: 'Concessionária', placeholder: I.concessionariaDe(Object.assign({}, inst, { concessionaria: '' }), ctx) || 'Ex.: Energisa MS' }),
         { k: 'uc', label: 'Unidade consumidora (UC)' },
+        pp({ k: 'classe', label: 'Classe / grupo tarifário', placeholder: 'Ex.: Residencial B1' }),
+        pp({ k: 'ligacaoUC', label: 'Ligação da UC (fases)', type: 'select', options: [{ v: '', t: '—' }].concat(D.LIGACOES.map(function (x) { return { v: x.id, t: x.label }; })) }),
+        pp({ k: 'tensao', label: 'Tensão das cargas', type: 'select', options: [{ v: '', t: '—' }].concat(tensoes.map(function (x) { return { v: x, t: x }; })) }),
+        pp({ k: 'consumoMes', label: 'Consumo médio', type: 'number', suffix: 'kWh/mês' }),
+        { secao: 'Homologação e documentos' },
         { k: 'projetoId', label: 'ID do projeto elétrico na concessionária' },
         { k: 'art', label: 'Nº da ART' },
         { k: 'protocolo', label: 'Nº do protocolo de homologação' },
         { k: 'medidor', label: 'Nº do medidor bidirecional' },
         { k: 'ligacao', label: 'Data da ligação (início da geração)', type: 'date' },
         { secao: 'Sistema' },
-        { k: 'tipoSistema', label: 'Tipo de sistema', type: 'select', options: App.DEFAULTS.TIPOS_PROJETO.map(function (o) { return { v: o.id, t: o.label }; }) },
-        { k: 'segmento', label: 'Segmento', type: 'select', options: App.DEFAULTS.SEGMENTOS.map(function (o) { return { v: o.id, t: o.label }; }) },
-        { k: 'kwp', label: 'Potência FV', type: 'number', suffix: 'kWp' },
-        { k: 'kwh', label: 'Armazenamento', type: 'number', suffix: 'kWh' },
-        { k: 'valor', label: 'Valor da obra', type: 'money' },
-        { k: 'equipamentos.armazenamento', label: 'Baterias / BESS', cls: 'span2' },
-        { k: 'equipamentos.estrutura', label: 'Estrutura / telhado', cls: 'span2' }
-      ], inst, function (k) { mudou(); if (['projetoId', 'art', 'concessionaria'].indexOf(k) >= 0) desenhar('etapas'); }, 2));
+        pp({ k: 'tipoSistema', label: 'Tipo de sistema', type: 'select', options: D.TIPOS_PROJETO.map(function (o) { return { v: o.id, t: o.label }; }) }),
+        pp({ k: 'segmento', label: 'Segmento', type: 'select', options: D.SEGMENTOS.map(function (o) { return { v: o.id, t: o.label }; }) }),
+        pp({ k: 'kwp', label: 'Potência FV', type: 'number', suffix: 'kWp' }),
+        pp({ k: 'kwh', label: 'Armazenamento', type: 'number', suffix: 'kWh' }),
+        // valores da proposta: fora do perfil do técnico
+        veValores ? pp({ k: 'valor', label: 'Valor da obra', type: 'money' }) : null,
+        pp({ k: 'geracaoMes', label: 'Geração média prevista', type: 'number', suffix: 'kWh/mês' }),
+        veValores ? pp({ k: 'economiaMes', label: 'Economia prevista no 1º mês', type: 'money' }) : null,
+        pp({ k: 'reducaoPct', label: 'Redução prevista da conta', type: 'number', suffix: '%' }),
+        pp({ k: 'monitoramento', label: 'Monitoramento', cls: 'span2' }),
+        pp({ k: 'equipamentos.armazenamento', label: 'Baterias / BESS', cls: 'span2' }),
+        pp({ k: 'equipamentos.estrutura', label: 'Estrutura / telhado', cls: 'span2' })
+      ], inst, function (k) { atualizarSelo(g, k, k); mudou(); if (['projetoId', 'art', 'concessionaria'].indexOf(k) >= 0) desenhar('etapas'); }, 2);
+      c.appendChild(g);
     });
 
     /* ---------- termo de entrega e assinaturas */
@@ -943,7 +1058,13 @@
       if (!String(inst.titulo || '').trim() && !inst.clienteNome) { UI.toast('Informe o nome da obra ou o cliente.', 'erro'); secoes.obra.el.scrollIntoView({ behavior: 'smooth' }); return false; }
       if (!String(inst.titulo || '').trim()) inst.titulo = inst.clienteNome;
       const novo = !inst.id;
+      const mud = I.mudancasProposta(salvoAntes, inst);
+      if (mud.length) {
+        I.registrar(inst, 'Dados da proposta alterados' + (ehAdmin ? ' pelo administrador' : '') + ': ' + mud.join(', ') + '.', 'sistema');
+        desenhar('historico');
+      }
       S.save('instalacoes', inst);
+      salvoAntes = U.clone(inst);
       sujo = false;
       if (novo) { id = inst.id; UI.substituirHash('#/instalacao/' + inst.id); desenhar('ordens'); }
       publicarPagina();

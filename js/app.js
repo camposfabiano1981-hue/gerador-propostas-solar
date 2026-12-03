@@ -3,7 +3,7 @@
   'use strict';
 
   /** Versão publicada — a mesma usada em ?v= no index.html (evita o navegador usar arquivos antigos em cache). */
-  App.VERSAO_APP = '2026.12.02.57';
+  App.VERSAO_APP = '2026.12.03.58';
 
   App.atualizarMarca = function () {
     const emp = App.Store.config().empresa;
