@@ -790,7 +790,8 @@
       // pedidos de compra: fora do perfil do técnico
       if (App.Acesso.podeLer('compras')) {
         botoes.push(h('button.btn.pequeno', { type: 'button', onclick: lancarPedido }, '🛒 Lançar pedido de compra'));
-        if (inst.id) botoes.push(h('a.btn.pequeno', { href: '#/compra/nova?instalacao=' + inst.id }, '+ Novo pedido para esta obra'));
+        // com a proposta de origem, o pedido novo abre o seletor com os itens dela (o que falta pedir)
+        if (inst.id) botoes.push(h('a.btn.pequeno', { href: '#/compra/nova?instalacao=' + inst.id }, inst.propostaId ? '🛒 Gerar pedido de compra' : '+ Novo pedido para esta obra'));
         // kit salvo da proposta: pedido de compra do kit (uma vez; depois, o atalho para o pedido)
         const kit = prop && prop.kitId && App.Acesso.podeLer('kits') ? S.get('kits', prop.kitId) : null;
         if (kit && inst.id) {

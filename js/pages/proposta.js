@@ -1418,6 +1418,19 @@
         resumo.appendChild(h('button.btn.instalacao-atalho', { type: 'button', onclick: function () { App.abrirInstalacao(p); } },
           inst ? '🏗 Abrir a instalação (' + Math.round(App.Instalacao.progresso(inst).pct * 100) + '% concluída)' : '🏗 Iniciar a instalação'));
       }
+      // proposta aprovada: pedidos de compra com os itens dela (o seletor marca o que falta pedir)
+      if (p.id && p.status === 'aprovada' && App.Acesso.podeGravar('compras')) {
+        const instC = App.instalacaoDaProposta ? App.instalacaoDaProposta(p.id) : null;
+        const peds = S.list('compras').filter(function (x) { return x.situacao !== 'cancelado' && (x.propostaId === p.id || (instC && x.instalacaoId === instC.id)); })
+          .sort(function (a, b) { return String(a.numero).localeCompare(String(b.numero)); });
+        resumo.appendChild(h('a.btn.instalacao-atalho.btn-gerar-pedido', { href: '#/compra/nova?proposta=' + p.id }, peds.length ? '🛒 Gerar outro pedido de compra' : '🛒 Gerar pedido de compra'));
+        if (peds.length) {
+          resumo.appendChild(h('p.pedidos-da-proposta', 'Pedidos desta proposta: ', peds.map(function (x, i) {
+            const sit = App.Compra.SITUACOES.find(function (y) { return y.id === x.situacao; }) || {};
+            return h('span', i ? ' · ' : '', h('a', { href: '#/compra/' + x.id }, x.numero || 'sem número'), ' (' + [x.fornecedor && x.fornecedor.nome, (sit.label || '').toLowerCase()].filter(Boolean).join(', ') + ')');
+          })));
+        }
+      }
     }
 
     /* ---------------- salvar / gerar */

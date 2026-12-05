@@ -1331,6 +1331,56 @@
     // numeração e coleção
     ok('compras: coleção sincronizada e no backup', S.COLECOES.indexOf('compras') >= 0 && Array.isArray(S.exportar().colecoes.compras));
     ok('compras: número PC-AAAA-NNNN com sequência própria', /^PC-2026-\d{4}$/.test(S.proximoNumero('2026-10-30', 'compra').numero) && S.proximoNumero('2026-10-30', 'compra').chave === 'PC:ANO:2026');
+    // lista suspensa: cadastro + itens já comprados (último preço e código por fornecedor), fornecedores e itens da proposta aprovada
+    (function () {
+      igual('lista suspensa: descrição curta do equipamento para o pedido', [Cp.descricaoCompra({ tipo: 'modulo', fabricante: 'Solar X', modelo: 'SX-600', potencia: 600 }),
+        Cp.descricaoCompra({ tipo: 'inversor', fabricante: 'Inv Y', modelo: 'IY-5K', potencia: 5 }), Cp.descricaoCompra({ tipo: 'material', descricao: ' Disjuntor bipolar 40A ' })].join(' | '),
+        'Módulo fotovoltaico Solar X SX-600 600 Wp | Inversor Inv Y IY-5K 5 kW | Disjuntor bipolar 40A');
+      const eqs = [{ id: 'e1', tipo: 'material', descricao: 'Disjuntor bipolar 40A', unidade: 'pç', custo: 31, preco: 40, fabricante: 'Marca A' },
+        { id: 'e2', tipo: 'modulo', fabricante: 'Solar X', modelo: 'SX-600', potencia: 600, preco: 700 }, { id: 'e3', tipo: 'material', descricao: 'Material inativo', ativo: false }];
+      const compras = [
+        { id: 'c1', numero: 'PC-1', data: '2026-10-01', situacao: 'recebido', fornecedor: { nome: 'Loja A', cnpj: '11.222.333/0001-81', telefone: '(67) 3000-0001', cidade: 'Cidade Exemplo' }, vendedor: 'Ana',
+          itens: [{ descricao: 'Disjuntor bipolar 40A', unidade: 'pç', qtd: 2, preco: 30, codigo: '777', equipamentoId: 'e1' }, { descricao: 'Fita isolante 20m', unidade: 'un', qtd: 5, preco: 8 }] },
+        { id: 'c2', numero: 'PC-2', data: '2026-11-01', situacao: 'pedido', fornecedor: { nome: 'Loja B' },
+          itens: [{ descricao: 'Disjuntor bipolar 40A', unidade: 'pç', qtd: 1, preco: 33, equipamentoId: 'e1' }, { descricao: 'fita  isolante 20M', unidade: 'un', qtd: 2, preco: 9 }] },
+        { id: 'c3', numero: 'PC-3', data: '2026-11-05', situacao: 'cancelado', fornecedor: { nome: 'Loja C' }, itens: [{ descricao: 'Item cancelado', qtd: 1, preco: 1 }] }];
+      const cat = Cp.catalogo(eqs, compras);
+      const dj = cat.find(function (o) { return o.equipamentoId === 'e1'; }), fita = cat.filter(function (o) { return /fita/i.test(o.descricao); });
+      ok('lista suspensa: cadastro ativo e itens comprados (mesma descrição junta; cancelado e inativo fora)', cat.length === 3 && !cat.some(function (o) { return /inativo|cancelado/i.test(o.descricao); }) &&
+        dj && dj.vezes === 2 && dj.ultima.preco === 33 && dj.ultima.fornecedor === 'Loja B' && fita.length === 1 && fita[0].vezes === 2 && fita[0].ultima.preco === 9 && !fita[0].cadastro, JSON.stringify(cat));
+      igual('lista suspensa: busca por partes das palavras, sem acento', [Cp.buscarCatalogo(cat, 'disj 40')[0].equipamentoId, Cp.buscarCatalogo(cat, 'solar 600')[0].equipamentoId,
+        Cp.buscarCatalogo(cat, 'FITA ISOL').length, Cp.buscarCatalogo(cat, 'xyz').length, Cp.buscarCatalogo(cat, '')[0].equipamentoId].join(','), 'e1,e2,1,0,e1');
+      const iA = Cp.itemDoCatalogo(dj, 'loja a', 3), iN = Cp.itemDoCatalogo(dj, 'Loja Nova'), iM = Cp.itemDoCatalogo(cat.find(function (o) { return o.equipamentoId === 'e2'; }), '', '');
+      ok('lista suspensa: escolher traz preço e código do mesmo fornecedor; de outro, o último preço; sem compra, o custo do cadastro', iA.preco === 30 && iA.codigo === '777' && iA.qtd === 3 && iA.total === 90 &&
+        iA.equipamentoId === 'e1' && iA.unidade === 'pç' && iN.preco === 33 && iN.codigo === '' && iN.qtd === 1 && iM.preco === 700 && iM.unidade === 'un' && iM.marca === 'Solar X', JSON.stringify([iA, iN, iM]));
+      const fs = Cp.fornecedores(compras, ['Loja A', 'Distribuidora D', '']);
+      const fa = fs.find(function (f) { return f.nome === 'Loja A'; });
+      ok('lista suspensa: fornecedores dos pedidos (CNPJ, telefone, cidade e contato) e do cadastro', fs.length === 4 && fa.cnpj === '11.222.333/0001-81' && fa.telefone === '(67) 3000-0001' && fa.vendedor === 'Ana' &&
+        fa.pedidos === 1 && Cp.buscarFornecedor(fs, 'loja b').map(function (f) { return f.nome; }).join() === 'Loja B' && Cp.buscarFornecedor(fs, 'distrib')[0].pedidos === 0, JSON.stringify(fs));
+      // itens da proposta aprovada e o que falta pedir
+      const pX = Object.assign(U.clone(p), { id: 'prop-pc', infraModo: 'lista', materiaisCA: [{ equipamentoId: '', descricao: 'Cabo flexível 6 mm²', unidade: 'm', qtd: 40, custo: 7.5 }] });
+      const l0 = Cp.itensDaProposta(pX, ctx, []);
+      const lm = l0.find(function (l) { return l.item.equipamentoId === r.modulo.id; }), lc = l0.find(function (l) { return /Cabo flexível 6/.test(l.item.descricao); });
+      ok('proposta → pedido: módulos, inversor e demais itens do kit, e a lista de materiais CA, com o custo', !!lm && lm.previsto === r.nModulos && lm.falta === r.nModulos && lm.grupo === 'Kit fotovoltaico' &&
+        /^Módulo fotovoltaico /.test(lm.item.descricao) && l0.some(function (l) { return l.item.equipamentoId === r.inversor.id; }) && !!lc && lc.grupo === 'Infraestrutura CA' && lc.falta === 40 &&
+        lc.item.preco === 7.5 && lc.item.total === 300, JSON.stringify(l0.map(function (l) { return [l.grupo, l.item.descricao, l.previsto]; })));
+      const cp1 = [{ id: 'k1', numero: 'PC-9', situacao: 'pedido', propostaId: 'prop-pc', itens: [{ equipamentoId: r.modulo.id, descricao: 'x', qtd: 4 }, { descricao: 'cabo flexível 6 mm²', unidade: 'm', qtd: 40 }] },
+        { id: 'k0', numero: 'PC-0', situacao: 'cancelado', propostaId: 'prop-pc', itens: [{ equipamentoId: r.modulo.id, qtd: 99 }] }];
+      const l1 = Cp.itensDaProposta(pX, ctx, cp1);
+      const lm1 = l1.find(function (l) { return l.item.equipamentoId === r.modulo.id; }), lc1 = l1.find(function (l) { return /Cabo flexível 6/.test(l.item.descricao); });
+      ok('proposta → pedido: desconta o que já está nos pedidos da proposta (cancelado não conta)', lm1.jaPedido === 4 && lm1.falta === r.nModulos - 4 && lm1.pedidos.join() === 'PC-9' && lc1.falta === 0,
+        JSON.stringify([lm1, lc1]));
+      ok('proposta → pedido: o pedido aberto não desconta dele mesmo', Cp.itensDaProposta(pX, ctx, cp1, { ignorar: 'k1' }).every(function (l) { return l.falta === l.previsto; }));
+      const lk = Cp.itensDaProposta(pX, ctx, [{ id: 'k2', numero: 'PC-8', situacao: 'pedido', propostaId: 'prop-pc', kitId: 'kit1', kitFechado: true, itens: [{ descricao: 'Kit fotovoltaico', qtd: 1 }] }]);
+      ok('proposta → pedido: com o pedido do kit fechado, os equipamentos do kit ficam pedidos; a lista CA continua a pedir', lk.filter(function (l) { return l.grupo === 'Kit fotovoltaico'; }).every(function (l) { return l.falta === 0 && /PC-8/.test(l.pedidos[0]); }) &&
+        lk.find(function (l) { return l.grupo === 'Infraestrutura CA'; }).falta === 40);
+      ok('proposta → pedido: pedidos da obra também descontam', Cp.itensDaProposta(pX, ctx, [{ id: 'k3', numero: 'PC-7', situacao: 'recebido', instalacaoId: 'inst-x', itens: [{ descricao: 'Cabo flexível 6 mm²', unidade: 'm', qtd: 15 }] }], { instalacaoId: 'inst-x' })
+        .find(function (l) { return l.grupo === 'Infraestrutura CA'; }).falta === 25);
+      const cAc = Object.assign(Cp.nova(), { itens: [Cp.novoItem(), Cp.novoItem({ descricao: 'Cabo flexível 6 mm²', unidade: 'm', qtd: 10, preco: 7, total: 70 })] });
+      const nAc = Cp.acrescentarItens(cAc, [{ descricao: 'CABO FLEXÍVEL 6 mm²', unidade: 'm', qtd: 5, preco: 7.5 }, lm.item, { descricao: 'Sem quantidade', qtd: 0 }]);
+      ok('pedido: itens escolhidos entram (igual soma à quantidade; linha vazia sai)', nAc === 2 && cAc.itens.length === 2 && cAc.itens[0].qtd === 15 && cAc.itens[0].total === 105 &&
+        cAc.itens[1].equipamentoId === r.modulo.id && cAc.itens[1].id !== lm.item.id, JSON.stringify(cAc.itens));
+    })();
   })();
 
   // ---------------------------------------------------------------- coordenadas: UTM, leitura do texto e ruas do croqui

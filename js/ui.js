@@ -247,6 +247,107 @@ window.App = window.App || {};
     return g;
   };
 
+  /**
+   * Lista suspensa de sugestões para um campo de texto (continua aceitando o que for digitado). o: {buscar(termo, todos) →
+   * [{titulo, detalhe, dado}], escolher(dado), minimo (letras para abrir ao digitar; padrão 1), vazio (texto sem resultados), rotulo}.
+   * A lista fica no corpo da página (position: fixed), por cima das tabelas com rolagem. Devolve {botao, abrir, fechar}: o botão ▾
+   * abre a lista inteira.
+   */
+  UI.sugestoes = function (input, o) {
+    let caixa = null, itens = [], ativo = -1;
+    const id = 'sug-' + Math.random().toString(36).slice(2, 9);
+    input.setAttribute('autocomplete', 'off');
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'false');
+    input.setAttribute('aria-controls', id);
+    function posicionar() {
+      if (!caixa) return;
+      if (!document.body.contains(input)) { fechar(); return; }
+      const r = input.getBoundingClientRect();
+      const larg = Math.min(Math.max(r.width, 340), window.innerWidth - 16);
+      const esq = Math.max(8, Math.min(r.left, window.innerWidth - larg - 8));
+      const abaixo = window.innerHeight - r.bottom - 8, acima = r.top - 8;
+      const alt = Math.min(320, Math.max(abaixo, acima));
+      caixa.style.left = esq + 'px';
+      caixa.style.width = larg + 'px';
+      caixa.style.maxHeight = Math.max(120, alt) + 'px';
+      if (abaixo >= 180 || abaixo >= acima) { caixa.style.top = (r.bottom + 2) + 'px'; caixa.style.bottom = ''; }
+      else { caixa.style.top = ''; caixa.style.bottom = (window.innerHeight - r.top + 2) + 'px'; }
+    }
+    function fechar() {
+      if (caixa) { caixa.remove(); caixa = null; }
+      window.removeEventListener('scroll', posicionar, true);
+      window.removeEventListener('resize', posicionar);
+      ativo = -1;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    }
+    function marcar(i) {
+      if (!caixa) return;
+      const els = caixa.querySelectorAll('.sugestao');
+      els.forEach(function (el, k) { el.classList.toggle('ativa', k === i); el.setAttribute('aria-selected', k === i ? 'true' : 'false'); });
+      ativo = i;
+      if (els[i]) { els[i].scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', els[i].id); }
+    }
+    function escolher(i) {
+      const x = itens[i];
+      fechar();
+      if (x) o.escolher(x.dado);
+    }
+    function abrir(todos) {
+      itens = o.buscar(todos ? '' : input.value, !!todos) || [];
+      if (!caixa) {
+        caixa = h('div.sugestoes', { id: id, role: 'listbox', 'aria-label': o.rotulo || 'Sugestões' });
+        document.body.appendChild(caixa);
+        window.addEventListener('scroll', posicionar, true);
+        window.addEventListener('resize', posicionar);
+      }
+      caixa.replaceChildren();
+      if (!itens.length) caixa.appendChild(h('div.sugestao-vazia', o.vazio || 'Nada encontrado: continue digitando.'));
+      itens.forEach(function (x, i) {
+        caixa.appendChild(h('div.sugestao', {
+          id: id + '-' + i, role: 'option', 'aria-selected': 'false',
+          onmousedown: function (e) { e.preventDefault(); escolher(i); },
+          onmousemove: function () { if (ativo !== i) marcar(i); }
+        }, h('strong', x.titulo), x.detalhe ? h('small', x.detalhe) : null));
+      });
+      input.setAttribute('aria-expanded', 'true');
+      ativo = -1;
+      posicionar();
+    }
+    input.addEventListener('input', function () {
+      if (String(input.value || '').trim().length >= (o.minimo == null ? 1 : o.minimo)) abrir(false); else fechar();
+    });
+    input.addEventListener('keydown', function (e) {
+      if (!caixa) {
+        if (e.key === 'ArrowDown' && !input.readOnly) { e.preventDefault(); abrir(!String(input.value || '').trim()); }
+        return;
+      }
+      if (e.key === 'ArrowDown') { e.preventDefault(); marcar(Math.min(itens.length - 1, ativo + 1)); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); marcar(Math.max(0, ativo - 1)); }
+      else if (e.key === 'Enter') { if (ativo >= 0) { e.preventDefault(); escolher(ativo); } else fechar(); }
+      else if (e.key === 'Escape' || e.key === 'Tab') fechar();
+    });
+    input.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== input) fechar(); }, 120); });
+    const botao = h('button.btn-sugestoes', {
+      type: 'button', tabindex: '-1', title: o.tituloBotao || 'Abrir a lista', 'aria-label': o.tituloBotao || 'Abrir a lista',
+      onmousedown: function (e) { e.preventDefault(); },
+      onclick: function () { if (input.readOnly || input.disabled) return; if (caixa) { fechar(); return; } input.focus(); abrir(true); }
+    }, '▾');
+    return { botao: botao, abrir: abrir, fechar: fechar };
+  };
+
+  /** Põe o botão ▾ da lista suspensa junto do campo (o campo fica com espaço à direita para ele). */
+  UI.comLista = function (input, o) {
+    const sug = UI.sugestoes(input, o);
+    const caixa = h('div.com-lista');
+    input.parentNode.insertBefore(caixa, input);
+    caixa.appendChild(input);
+    caixa.appendChild(sug.botao);
+    return sug;
+  };
+
   UI.cabecalho = function (titulo, subtitulo, acoes) {
     return h('div.pagina-topo',
       h('div', h('h1', titulo), subtitulo ? h('p.sub', subtitulo) : null),

@@ -118,6 +118,7 @@
 
   function formulario(cont, id, qs) {
     let c;
+    let abrirSeletor = false; // novo pedido da proposta: abre o seletor de itens já com os itens dela
     if (id) {
       const salvo = S.get('compras', id);
       if (!salvo) { UI.toast('Pedido de compra não encontrado.', 'erro'); UI.ir('#/compras'); return; }
@@ -140,6 +141,18 @@
       }
       c.numero = S.proximoNumero(c.data, 'compra').numero;
       if (qs && qs.get('instalacao')) c.instalacaoId = qs.get('instalacao');
+      // pedido da proposta aprovada (ou da obra dela), sem kit: os itens da proposta entram pelo seletor, que abre em seguida
+      if (!kit && !av && qs) {
+        const instQ = c.instalacaoId ? S.get('instalacoes', c.instalacaoId) : null;
+        const propQ = qs.get('proposta') ? S.get('propostas', qs.get('proposta')) : (instQ && instQ.propostaId ? S.get('propostas', instQ.propostaId) : null);
+        if (propQ) {
+          c.propostaId = propQ.id;
+          c.situacao = 'pedido';
+          if (!c.instalacaoId) { const io = S.list('instalacoes').find(function (i) { return i.propostaId === propQ.id && i.situacao !== 'cancelada'; }); if (io) c.instalacaoId = io.id; }
+          c.observacoes = 'Proposta ' + (propQ.numero || '') + (propQ.clienteNome ? ' — ' + propQ.clienteNome : '') + '.';
+          abrirSeletor = true;
+        }
+      }
     }
     let sujo = !id;
     const inicial = id ? null : JSON.stringify(c);
@@ -313,7 +326,7 @@
     /* ---------- dados do pedido */
     secao('pedido', 'Pedido', function (box) {
       const insts = S.list('instalacoes').slice().sort(function (a, b) { return String(a.titulo).localeCompare(String(b.titulo), 'pt-BR'); });
-      box.appendChild(UI.grade([
+      const gradePedido = UI.grade([
         { k: 'numero', label: 'Nº do pedido', readonly: true, help: c.id ? 'Gerado automaticamente.' : 'Automático — confirmado ao salvar.' },
         { k: 'data', label: 'Data', type: 'date' },
         { k: 'situacao', label: 'Situação', type: 'select', options: Cp.SITUACOES.map(function (s) { return { v: s.id, t: s.label }; }) },
@@ -341,7 +354,29 @@
         if (k === 'data' && !c.id) { c.numero = S.proximoNumero(c.data, 'compra').numero; desenhar('pedido'); }
         mudou();
         if (k === 'situacao') { desenharResumo(); atualizarTopo(); }
-      }, 2));
+      }, 2);
+      box.appendChild(gradePedido);
+      // lista suspensa dos fornecedores já usados: escolher preenche CNPJ, telefone, cidade e o contato
+      const inpForn = gradePedido.querySelector('[data-k="fornecedor.nome"]');
+      if (inpForn) {
+        const extras = S.list('equipamentos').map(function (e) { return e.fornecedor; }).concat(S.list('kits').map(function (k) { return k.fornecedor; }));
+        const listaForn = Cp.fornecedores(S.list('compras').filter(function (x) { return x.id !== c.id; }), extras);
+        UI.comLista(inpForn, {
+          rotulo: 'Fornecedores', tituloBotao: 'Fornecedores já usados', minimo: 1,
+          vazio: listaForn.length ? 'Fornecedor novo: continue digitando.' : 'Nenhum fornecedor ainda: digite o nome.',
+          buscar: function (t, todos) {
+            return Cp.buscarFornecedor(listaForn, todos ? '' : t, todos ? 60 : 10).map(function (f) {
+              return { titulo: f.nome, dado: f, detalhe: [f.cnpj ? 'CNPJ ' + f.cnpj : '', f.cidade, f.telefone, f.pedidos ? f.pedidos + (f.pedidos === 1 ? ' pedido' : ' pedidos') + (f.ultima ? ', último em ' + U.dataBR(f.ultima) : '') : 'do cadastro'].filter(Boolean).join(' · ') };
+            });
+          },
+          escolher: function (f) {
+            c.fornecedor.nome = f.nome;
+            ['cnpj', 'telefone', 'cidade'].forEach(function (x) { if (f[x]) c.fornecedor[x] = f[x]; });
+            if (f.vendedor && !c.vendedor) c.vendedor = f.vendedor;
+            mudou(); desenhar('pedido'); desenhar('itens');
+          }
+        });
+      }
     });
 
     /* ---------- itens e totais */
@@ -355,6 +390,7 @@
       if (avisosLeitura.length) box.appendChild(h('ul.alertas', avisosLeitura.map(function (x) { return h('li.aviso', x); })));
       const eqs = {};
       S.list('equipamentos').forEach(function (e) { eqs[e.id] = e; });
+      const cat = catalogoAtual();
       const totaisBox = h('div.compra-totais');
       const tb = h('tbody');
       // custo final de cada item: preço com a parte do desconto, do frete e das outras despesas (rateio pelo valor)
@@ -363,8 +399,9 @@
         custos.forEach(function (x) {
           const r = Cp.rateio(c, x.it);
           const rateados = r.frete + r.outras;
-          x.el.replaceChildren(h('strong', U.brl(r.custoUnit) + ' / ' + (x.it.unidade || 'un')),
-            rateados || r.desconto ? h('small', [rateados ? '+ ' + U.brl(rateados) + ' frete/desp.' : '', r.desconto ? '− ' + U.brl(r.desconto) + ' desc.' : ''].filter(Boolean).join(' · ')) : null);
+          // sem frete nem desconto, só o custo (replaceChildren escreveria "null")
+          x.el.replaceChildren.apply(x.el, [h('strong', U.brl(r.custoUnit) + ' / ' + (x.it.unidade || 'un')),
+            rateados || r.desconto ? h('small', [rateados ? '+ ' + U.brl(rateados) + ' frete/desp.' : '', r.desconto ? '− ' + U.brl(r.desconto) + ' desc.' : ''].filter(Boolean).join(' · ')) : null].filter(Boolean));
           x.el.title = 'Valor ' + U.brl(r.valor) + (r.desconto ? ' − desconto ' + U.brl(r.desconto) : '') + (r.frete ? ' + frete ' + U.brl(r.frete) : '') +
             (r.outras ? ' + outras despesas ' + U.brl(r.outras) : '') + ' = ' + U.brl(r.custoTotal);
         });
@@ -381,7 +418,7 @@
         const eq = it.equipamentoId && eqs[it.equipamentoId];
         tb.appendChild(h('tr',
           h('td.compra-cod', { 'data-rotulo': 'Código' }, campoNum({ k: 'codigo' }, it, mudou)),
-          h('td.compra-desc', { 'data-rotulo': 'Descrição' }, campoNum({ k: 'descricao', placeholder: 'Descrição do item' }, it, mudou)),
+          h('td.compra-desc', { 'data-rotulo': 'Descrição' }, campoDescricao(it, i, cat)),
           h('td.compra-marca', { 'data-rotulo': 'Marca' }, campoNum({ k: 'marca' }, it, mudou)),
           h('td.compra-un', { 'data-rotulo': 'Un.' }, campoNum({ k: 'unidade', type: 'select', options: unidadesDe(it.unidade) }, it, mudou)),
           h('td.compra-qtd', { 'data-rotulo': 'Qtd.' }, campoNum({ k: 'qtd', type: 'number' }, it, recalcular)),
@@ -396,8 +433,9 @@
       if (c.itens.length) {
         box.appendChild(h('div.tabela-rolagem', h('table.tabela.editavel.tabela-compra',
           h('thead', h('tr', ['Código', 'Descrição', 'Marca', 'Un.', 'Qtd.', 'Preço unit.', 'Total', 'Custo final', 'Cadastro', ''].map(function (t) { return h('th', t); }))), tb)));
-      } else box.appendChild(h('p.ajuda-sec', 'Nenhum item ainda: carregue o documento do fornecedor acima ou adicione os itens.'));
+      } else box.appendChild(h('p.ajuda-sec', 'Nenhum item ainda: escolha da lista (itens da proposta, do cadastro e os já comprados), carregue o documento do fornecedor acima ou adicione os itens.'));
       box.appendChild(h('div.barra-itens',
+        h('button.btn.pequeno.btn-escolher-itens' + (c.itens.length ? '' : '.primario'), { type: 'button', onclick: function () { escolherItens(); } }, '📋 Escolher itens'),
         h('button.btn.pequeno', { type: 'button', onclick: function () { c.itens.push(Cp.novoItem()); mudou(); desenhar('itens'); const ult = box.querySelector('tbody tr:last-child .compra-desc input'); if (ult) ult.focus(); } }, '+ Adicionar item'),
         c.avulsaId && c.itens.length ? h('button.btn.primario.pequeno.btn-cotacao-avulsa', { type: 'button', onclick: atualizarAvulsa }, '↩ Atualizar a proposta avulsa') : null,
         c.itens.length ? h('button.btn' + (c.avulsaId ? '' : '.primario') + '.pequeno', { type: 'button', onclick: cadastrar }, '📦 Lançar em Materiais e acessórios') : null));
@@ -436,6 +474,130 @@
       pintarCustos();
       box.appendChild(totaisBox);
     });
+
+    /** Opções da lista suspensa dos itens: cadastro e itens dos outros pedidos (último preço de cada fornecedor). */
+    function catalogoAtual() { return Cp.catalogo(S.list('equipamentos'), S.list('compras'), { ignorar: c.id }); }
+
+    const fmtQtd = function (q) { return U.fmtSmart(U.num(q), 3); };
+    function detalheOpcao(op) {
+      const ult = op.ultima;
+      return [op.tipo, op.marca, op.unidade,
+        ult ? 'último ' + U.brl(ult.preco) + '/' + (ult.unidade || op.unidade) + (ult.fornecedor ? ' — ' + ult.fornecedor : '') + (ult.data ? ' (' + U.dataBR(ult.data) + ')' : '')
+          : (U.num(op.preco) > 0 ? 'custo ' + U.brl(U.num(op.preco)) : '')].filter(Boolean).join(' · ');
+    }
+
+    /** Descrição do item com a lista suspensa: escolher preenche código, marca, unidade, preço e o vínculo com o cadastro. */
+    function campoDescricao(it, i, cat) {
+      const el = campoNum({ k: 'descricao', placeholder: 'Digite ou escolha na lista ▾' }, it, mudou);
+      const inp = el.querySelector('input');
+      UI.comLista(inp, {
+        rotulo: 'Itens do cadastro e já comprados', tituloBotao: 'Escolher do cadastro e dos itens já comprados', minimo: 2,
+        vazio: 'Nenhum item parecido no cadastro nem nos pedidos: continue digitando (item novo).',
+        buscar: function (t, todos) { return Cp.buscarCatalogo(cat, todos ? '' : t, todos ? 80 : 12).map(function (op) { return { titulo: op.descricao, detalhe: detalheOpcao(op), dado: op }; }); },
+        escolher: function (op) {
+          Object.assign(it, Cp.itemDoCatalogo(op, c.fornecedor.nome, it.qtd));
+          mudou(); desenhar('itens');
+          const q = secoes.itens.corpo.querySelectorAll('tbody tr')[i];
+          const alvo = q && q.querySelector('.compra-qtd input');
+          if (alvo) { alvo.focus(); alvo.select(); }
+        }
+      });
+      return el;
+    }
+
+    /**
+     * Seletor de itens: os da proposta aprovada (com o que falta pedir), o cadastro e os já comprados, com busca, marcação e quantidade.
+     * fonte: 'proposta' | 'todos'.
+     */
+    function escolherItens(fonte) {
+      const ctx = App.Calc.contexto();
+      const inst = c.instalacaoId ? S.get('instalacoes', c.instalacaoId) : null;
+      const prop = c.propostaId ? S.get('propostas', c.propostaId) : (inst && inst.propostaId ? S.get('propostas', inst.propostaId) : null);
+      const daProp = prop ? Cp.itensDaProposta(prop, ctx, S.list('compras'), { ignorar: c.id, instalacaoId: c.instalacaoId || (inst && inst.id) || '' }) : [];
+      const cat = catalogoAtual();
+      const est = { fonte: fonte || (daProp.length ? 'proposta' : 'todos'), busca: '' };
+      // linhas marcadas: chave → {item, qtd}
+      const marcadas = {};
+      daProp.forEach(function (l, k) { if (l.falta > 0) marcadas['p' + k] = { item: Object.assign({}, l.item, { qtd: l.falta }), qtd: l.falta }; });
+      const lista = h('div.seletor-itens');
+      const contador = h('span.seletor-cont');
+      const chips = h('div.seletor-fontes');
+      const busca = h('input.seletor-busca', { type: 'search', placeholder: 'Buscar por descrição, marca ou código…', 'aria-label': 'Buscar itens',
+        oninput: function () { est.busca = busca.value; desenharLista(); } });
+      const fontes = [daProp.length ? { id: 'proposta', t: '📄 Proposta ' + (prop.numero || '') } : null, { id: 'todos', t: 'Cadastro e já comprados' }].filter(Boolean);
+      function desenharChips() {
+        chips.replaceChildren.apply(chips, fontes.map(function (f) {
+          return h('button.btn.pequeno' + (est.fonte === f.id ? '.primario' : ''), { type: 'button', onclick: function () { est.fonte = f.id; desenharChips(); desenharLista(); } }, f.t);
+        }));
+      }
+      function atualizarContador() {
+        const n = Object.keys(marcadas).length;
+        contador.textContent = n ? n + (n === 1 ? ' item marcado' : ' itens marcados') : 'Nenhum item marcado';
+      }
+      function linha(chave, titulo, detalhe, itemBase, qtdPadrao, extra) {
+        const m = marcadas[chave];
+        const chk = h('input', { type: 'checkbox', 'aria-label': 'Incluir ' + titulo });
+        chk.checked = !!m;
+        const qtd = h('input.seletor-qtd', { type: 'text', inputmode: 'decimal', value: m ? String(m.qtd).replace('.', ',') : (qtdPadrao ? String(qtdPadrao).replace('.', ',') : ''), 'aria-label': 'Quantidade de ' + titulo });
+        const marcar = function () {
+          const q = U.num(qtd.value);
+          if (chk.checked) marcadas[chave] = { item: itemBase, qtd: q > 0 ? q : 1 };
+          else delete marcadas[chave];
+          atualizarContador();
+        };
+        chk.addEventListener('change', function () { if (chk.checked && !(U.num(qtd.value) > 0)) qtd.value = '1'; marcar(); });
+        qtd.addEventListener('input', function () { if (U.num(qtd.value) > 0 && !chk.checked) chk.checked = true; marcar(); });
+        return h('label.seletor-linha' + (extra && extra.feito ? '.feito' : ''), chk,
+          h('span.seletor-desc', h('strong', titulo), detalhe ? h('small', detalhe) : null),
+          h('span.seletor-q', qtd, h('small', itemBase.unidade || 'un')));
+      }
+      function desenharLista() {
+        lista.replaceChildren();
+        if (est.fonte === 'proposta') {
+          const pal = Cp.semAcento(est.busca).split(/\s+/).filter(Boolean);
+          let grupo = '';
+          daProp.forEach(function (l, k) {
+            const t = Cp.semAcento([l.item.descricao, l.item.marca].join(' '));
+            if (!pal.every(function (w) { return t.indexOf(w) >= 0; })) return;
+            if (l.grupo !== grupo) { grupo = l.grupo; lista.appendChild(h('h4.seletor-grupo', grupo)); }
+            const det = ['proposta: ' + fmtQtd(l.previsto) + ' ' + (l.item.unidade || 'un'),
+              l.jaPedido > 0 ? 'já pedido: ' + fmtQtd(l.jaPedido) + (l.pedidos.length ? ' (' + l.pedidos.join(', ') + ')' : '') : '',
+              l.falta > 0 ? 'falta: ' + fmtQtd(l.falta) : '✔ tudo pedido', U.num(l.item.preco) > 0 ? 'custo ' + U.brl(U.num(l.item.preco)) : ''].filter(Boolean).join(' · ');
+            lista.appendChild(linha('p' + k, l.item.descricao, det, l.item, l.falta || '', { feito: !(l.falta > 0) }));
+          });
+          if (!lista.childNodes.length) lista.appendChild(h('p.ajuda-sec', est.busca ? 'Nenhum item da proposta com esse texto.' : 'A proposta não tem itens com quantidade.'));
+        } else {
+          const ops = Cp.buscarCatalogo(cat, est.busca, est.busca ? 60 : 80);
+          ops.forEach(function (op) {
+            lista.appendChild(linha('c' + op.id, op.descricao, detalheOpcao(op), Cp.itemDoCatalogo(op, c.fornecedor.nome, 1), ''));
+          });
+          if (!ops.length) lista.appendChild(h('p.ajuda-sec', cat.length ? 'Nada encontrado com esse texto. Use "+ Adicionar item" para digitar um item novo.' : 'Cadastro vazio e nenhum pedido anterior: use "+ Adicionar item".'));
+        }
+      }
+      desenharChips(); desenharLista(); atualizarContador();
+      const corpo = h('div.seletor-corpo',
+        prop ? h('p.ajuda-sec', 'Itens da proposta ' + (prop.numero || '') + (prop.clienteNome ? ' — ' + prop.clienteNome : '') + ': já vêm marcados com a quantidade que falta pedir ',
+          '(desconta os pedidos e cotações desta proposta ou da obra). Desmarque o que for de outro fornecedor e gere outro pedido para ele.') :
+          h('p.ajuda-sec', 'Marque os itens e informe a quantidade. O preço vem do último pedido (do mesmo fornecedor, quando houver) ou do cadastro.'),
+        h('div.seletor-topo', chips, contador), busca, lista);
+      UI.modal({
+        titulo: 'Escolher itens do pedido', largo: true, corpo: corpo,
+        acoes: [{ label: 'Cancelar' }, {
+          label: 'Adicionar ao pedido', primario: true, onClick: function () {
+            const novos = Object.keys(marcadas).map(function (k) {
+              const m = marcadas[k];
+              const pr = U.num(m.item.preco);
+              return Object.assign({}, m.item, { qtd: m.qtd, total: pr > 0 ? U.round(m.qtd * pr, 2) : '' });
+            });
+            if (!novos.length) { UI.toast('Marque ao menos um item.', 'erro'); return false; }
+            const n = Cp.acrescentarItens(c, novos);
+            mudou(); desenhar('itens');
+            UI.toast(n + (n === 1 ? ' item incluído' : ' itens incluídos') + ' no pedido.', 'ok');
+          }
+        }]
+      });
+      setTimeout(function () { busca.focus(); }, 50);
+    }
 
     /* ---------- conferência do recebimento */
     secao('recebimento', 'Conferência do recebimento', function (box) {
@@ -742,6 +904,7 @@
 
     Object.keys(secoes).forEach(desenhar);
     desenharResumo();
+    if (abrirSeletor) setTimeout(function () { escolherItens('proposta'); }, 0);
     if (!id && arquivoPendente) {
       const f = arquivoPendente;
       arquivoPendente = null;

@@ -787,12 +787,228 @@ window.App = window.App || {};
 
   function rotulo(id) { return (SITUACOES.find(function (s) { return s.id === id; }) || SITUACOES[0]).label; }
 
+  /* ------------------------------------------------------------ lista suspensa: cadastro, itens já comprados e fornecedores */
+
+  const ROT_TIPO = { modulo: 'Módulo FV', inversor: 'Inversor', micro: 'Microinversor', hibrido: 'Inversor híbrido', bateria: 'Bateria', bess: 'BESS', estrutura: 'Estrutura',
+    material: 'Material', refrigeracao: 'Refrigeração' };
+  const chaveTexto = function (t) { return semAcento(t).replace(/\s+/g, ' ').trim(); };
+
+  /** Descrição do equipamento para o pedido (curta, como o fornecedor vende). */
+  function descricaoCompra(e) {
+    if (!e) return '';
+    const fm = [e.fabricante, e.modelo].filter(Boolean).join(' ');
+    const pot = U.num(e.potencia) > 0 ? U.fmtSmart(U.num(e.potencia), 2) : '';
+    if (e.tipo === 'modulo') return ['Módulo fotovoltaico', fm, pot ? pot + ' Wp' : ''].filter(Boolean).join(' ');
+    if (e.tipo === 'inversor' || e.tipo === 'micro' || e.tipo === 'hibrido') {
+      return [{ inversor: 'Inversor', micro: 'Microinversor', hibrido: 'Inversor híbrido' }[e.tipo], fm, pot ? pot + ' kW' : ''].filter(Boolean).join(' ');
+    }
+    if (e.tipo === 'bateria' || e.tipo === 'bess') {
+      const kwh = U.num(e.energia) > 0 ? U.fmtSmart(U.num(e.energia), 2) + ' kWh' : '';
+      return [e.tipo === 'bess' ? 'Sistema de armazenamento (BESS)' : 'Bateria', fm || e.descricao, kwh].filter(Boolean).join(' ');
+    }
+    return String(e.descricao || fm || '').trim();
+  }
+
+  /** Custo de compra do cadastro: o do último pedido lançado; sem ele, o preço do cadastro. */
+  function custoCadastro(e) { return U.num(e && e.custo) > 0 ? U.num(e.custo) : U.numOr(e && e.preco, 0); }
+
+  /**
+   * Opções da lista suspensa dos itens: o cadastro de equipamentos e materiais (ativos) e os itens dos pedidos de compra anteriores
+   * (o mais recente de cada; o ligado ao cadastro soma à opção do cadastro). Cada opção guarda o último preço e o código de cada fornecedor.
+   * o: {ignorar: id do pedido aberto}.
+   */
+  function catalogo(equipamentos, compras, o) {
+    o = o || {};
+    const ops = [], porChave = {};
+    const add = function (op) { ops.push(op); porChave[op.id] = op; return op; };
+    (equipamentos || []).forEach(function (e) {
+      if (e.ativo === false) return;
+      const d = descricaoCompra(e);
+      if (!d) return;
+      add({ id: 'eq:' + e.id, equipamentoId: e.id, descricao: d, marca: e.fabricante || '', unidade: unidade(e.unidade) || e.unidade || 'un', preco: arred(custoCadastro(e), 4),
+        tipo: ROT_TIPO[e.tipo] || 'Cadastro', cadastro: true, codigo: e.codigoFornecedor || '', fornecedorCodigo: chaveTexto(e.fornecedor), ultima: null, vezes: 0, porFornecedor: {} });
+    });
+    const porTexto = {};
+    ops.forEach(function (op) { const k = chaveTexto(op.descricao) + '|' + unidadeBase(op.unidade); if (!porTexto[k]) porTexto[k] = op; });
+    // pedidos do mais antigo para o mais recente: o último preço fica por cima
+    (compras || []).filter(function (c) { return c && c.id !== o.ignorar && c.situacao !== 'cancelado' && !c.kitFechado; })
+      .sort(function (a, b) { return String(a.data || '').localeCompare(String(b.data || '')) || String(a.numero || '').localeCompare(String(b.numero || '')); })
+      .forEach(function (c) {
+        const forn = String((c.fornecedor && c.fornecedor.nome) || '').trim();
+        (c.itens || []).forEach(function (it) {
+          const d = String(it.descricao || '').trim();
+          if (!d) return;
+          const un = unidade(it.unidade) || it.unidade || 'un';
+          const kt = chaveTexto(d) + '|' + unidadeBase(un);
+          let op = it.equipamentoId ? porChave['eq:' + it.equipamentoId] : null;
+          if (op && !mesmaUnidade(un, op.unidade)) op = null; // comprado em outra unidade (rolo × metro): opção própria
+          op = op || porTexto[kt];
+          if (!op) {
+            op = add({ id: 'tx:' + kt, equipamentoId: '', descricao: d, marca: it.marca || '', unidade: un, preco: 0, tipo: 'Comprado antes', cadastro: false, codigo: '', ultima: null, vezes: 0, porFornecedor: {} });
+            porTexto[kt] = op;
+          }
+          const preco = U.num(it.preco) > 0 ? U.num(it.preco) : (U.num(it.qtd) > 0 ? totalItem(it) / U.num(it.qtd) : 0);
+          op.vezes++;
+          if (!op.marca && it.marca) op.marca = it.marca;
+          if (preco > 0) {
+            op.ultima = { data: c.data || '', fornecedor: forn, preco: arred(preco, 4), numero: c.numero || '', unidade: un };
+            if (!op.cadastro || !(op.preco > 0)) op.preco = arred(preco, 4);
+          }
+          if (forn) op.porFornecedor[chaveTexto(forn)] = { preco: preco > 0 ? arred(preco, 4) : 0, codigo: it.codigo || '', data: c.data || '' };
+        });
+      });
+    return ops;
+  }
+
+  /**
+   * Busca na lista suspensa: todas as palavras digitadas na descrição, marca, código ou tipo (sem acento). Sem texto: os comprados
+   * mais recentes primeiro e depois o cadastro. Até `limite` opções.
+   */
+  function buscarCatalogo(ops, termo, limite) {
+    const pal = chaveTexto(termo).split(' ').filter(Boolean);
+    const lista = (ops || []).map(function (op) {
+      if (!pal.length) return { op: op, nota: 0 };
+      const d = chaveTexto(op.descricao), resto = chaveTexto([op.marca, op.codigo, op.tipo].join(' '));
+      let nota = 0;
+      for (let i = 0; i < pal.length; i++) {
+        const w = pal[i];
+        if (d.indexOf(w) >= 0) nota += (d.indexOf(w) === 0 || d.indexOf(' ' + w) >= 0) ? 3 : 2;
+        else if (resto.indexOf(w) >= 0) nota += 1;
+        else return null;
+      }
+      return { op: op, nota: nota };
+    }).filter(Boolean);
+    lista.sort(function (a, b) {
+      return (b.nota - a.nota) || (String((b.op.ultima || {}).data || '').localeCompare(String((a.op.ultima || {}).data || ''))) || (b.op.vezes - a.op.vezes) ||
+        String(a.op.descricao).localeCompare(String(b.op.descricao), 'pt-BR');
+    });
+    return lista.slice(0, limite || 12).map(function (x) { return x.op; });
+  }
+
+  /** Campos do item do pedido pela opção escolhida, com o preço e o código do fornecedor do pedido quando já comprado dele. */
+  function itemDoCatalogo(op, fornecedorNome, qtd) {
+    const pf = op.porFornecedor && op.porFornecedor[chaveTexto(fornecedorNome)];
+    const preco = pf && pf.preco > 0 ? pf.preco : (op.ultima && op.ultima.preco > 0 ? op.ultima.preco : U.numOr(op.preco, 0));
+    const codigo = (pf && pf.codigo) || (op.codigo && op.fornecedorCodigo && op.fornecedorCodigo === chaveTexto(fornecedorNome) ? op.codigo : '');
+    const q = U.num(qtd) > 0 ? U.num(qtd) : 1;
+    return { descricao: op.descricao, marca: op.marca || '', unidade: op.unidade || 'un', equipamentoId: op.equipamentoId || '', codigo: codigo,
+      qtd: q, preco: preco > 0 ? arred(preco, 4) : '', total: preco > 0 ? arred(q * preco) : '' };
+  }
+
+  /** Fornecedores dos pedidos anteriores (o cadastro mais recente de cada um) e os do cadastro de equipamentos e dos kits. */
+  function fornecedores(compras, extras) {
+    const m = {};
+    (compras || []).slice().sort(function (a, b) { return String(a.data || '').localeCompare(String(b.data || '')); }).forEach(function (c) {
+      const f = c && c.fornecedor;
+      const nome = String((f && f.nome) || '').trim();
+      if (!nome) return;
+      const k = chaveTexto(nome);
+      const ant = m[k] || { nome: nome, cnpj: '', telefone: '', cidade: '', vendedor: '', pedidos: 0, ultima: '' };
+      ant.nome = nome; ant.pedidos++; ant.ultima = c.data || ant.ultima;
+      ['cnpj', 'telefone', 'cidade'].forEach(function (x) { if (f[x]) ant[x] = f[x]; });
+      if (c.vendedor) ant.vendedor = c.vendedor;
+      m[k] = ant;
+    });
+    (extras || []).forEach(function (nome) {
+      nome = String(nome || '').trim();
+      const k = chaveTexto(nome);
+      if (nome && !m[k]) m[k] = { nome: nome, cnpj: '', telefone: '', cidade: '', vendedor: '', pedidos: 0, ultima: '' };
+    });
+    return Object.keys(m).map(function (k) { return m[k]; });
+  }
+
+  function buscarFornecedor(lista, termo, limite) {
+    const pal = chaveTexto(termo).split(' ').filter(Boolean);
+    return (lista || []).filter(function (f) {
+      const t = chaveTexto([f.nome, f.cnpj, f.cidade].join(' '));
+      return pal.every(function (w) { return t.indexOf(w) >= 0; });
+    }).sort(function (a, b) { return (b.pedidos - a.pedidos) || String(b.ultima).localeCompare(String(a.ultima)) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'); })
+      .slice(0, limite || 10);
+  }
+
+  /**
+   * Itens da proposta aprovada para os pedidos de compra: os equipamentos do kit (módulos, inversores, estrutura, cabos…) e a lista de
+   * materiais CA, com o custo do cadastro. jaPedido: o que já está nos pedidos e cotações desta proposta ou da obra (menos o pedido
+   * aberto e os cancelados; o kit fechado cobre os equipamentos do kit). Devolve [{grupo, item, previsto, jaPedido, pedidos, falta}].
+   */
+  function itensDaProposta(p, ctx, compras, o) {
+    o = o || {};
+    if (!p) return [];
+    const eqs = (ctx && ctx.equipamentos) || [];
+    const porId = {};
+    eqs.forEach(function (e) { porId[e.id] = e; });
+    let r = null;
+    try { r = App.Calc.calcular(U.clone(p), ctx); } catch (e) { r = null; }
+    const linhas = [];
+    ((r && r.itens) || []).forEach(function (x) {
+      const q = U.num(x.qtd);
+      if (!(q > 0)) return;
+      const e = porId[x.equipamentoId];
+      const preco = e ? custoCadastro(e) : U.numOr(x.precoUnit, 0);
+      linhas.push({ grupo: 'Kit fotovoltaico', kit: true, item: novoItem({ descricao: e ? descricaoCompra(e) : String(x.descricao || ''), marca: (e && e.fabricante) || '', unidade: unidade(x.unidade) || x.unidade || 'un',
+        equipamentoId: x.equipamentoId || '', qtd: q, preco: preco > 0 ? arred(preco, 4) : '', total: preco > 0 ? arred(q * preco) : '' }) });
+    });
+    if (App.Materiais) {
+      App.Materiais.daProposta(p).forEach(function (m) {
+        const q = U.num(m.qtdPrevista);
+        if (!(q > 0)) return;
+        const e = porId[m.equipamentoId];
+        const preco = U.num(m.custo) > 0 ? U.num(m.custo) : custoCadastro(e);
+        linhas.push({ grupo: 'Infraestrutura CA', kit: false, item: novoItem({ descricao: String(m.descricao || '').trim(), marca: (e && e.fabricante) || '', unidade: unidade(m.unidade) || m.unidade || 'un',
+          equipamentoId: m.equipamentoId || '', qtd: q, preco: preco > 0 ? arred(preco, 4) : '', total: preco > 0 ? arred(q * preco) : '' }) });
+      });
+    }
+    // o que já foi pedido para esta proposta ou obra
+    const ligados = (compras || []).filter(function (c) {
+      return c && c.id !== o.ignorar && c.situacao !== 'cancelado' && ((c.propostaId && c.propostaId === p.id) || (o.instalacaoId && c.instalacaoId === o.instalacaoId));
+    });
+    const kitPedido = ligados.find(function (c) { return c.kitId && c.kitFechado; });
+    const mesmo = function (a, b) { return (a.equipamentoId && a.equipamentoId === b.equipamentoId) || (chaveTexto(a.descricao) && chaveTexto(a.descricao) === chaveTexto(b.descricao)); };
+    return linhas.map(function (l) {
+      let ja = 0;
+      const nums = [];
+      if (l.kit && kitPedido) { ja = U.num(l.item.qtd); nums.push((kitPedido.numero || '') + ' (kit)'); }
+      else {
+        ligados.forEach(function (c) {
+          (c.itens || []).forEach(function (it) {
+            if (!mesmo(it, l.item) || !(U.num(it.qtd) > 0)) return;
+            ja += U.num(it.qtd);
+            if (nums.indexOf(c.numero) < 0) nums.push(c.numero || '');
+          });
+        });
+      }
+      const falta = Math.max(0, arred(U.num(l.item.qtd) - ja, 4));
+      return { grupo: l.grupo, item: l.item, previsto: U.num(l.item.qtd), jaPedido: arred(ja, 4), pedidos: nums.filter(Boolean), falta: falta };
+    });
+  }
+
+  /** Acrescenta os itens escolhidos ao pedido: item igual (mesmo material ou descrição e unidade) soma à quantidade. Devolve quantos entraram. */
+  function acrescentarItens(c, novos) {
+    c.itens = (c.itens || []).filter(function (it) { return String(it.descricao || '').trim() || U.num(it.qtd) > 0 || U.num(it.preco) > 0; });
+    let n = 0;
+    (novos || []).forEach(function (nv) {
+      if (!String(nv.descricao || '').trim() || !(U.num(nv.qtd) > 0)) return;
+      const ex = c.itens.find(function (it) {
+        return mesmaUnidade(it.unidade, nv.unidade) && ((nv.equipamentoId && it.equipamentoId === nv.equipamentoId) || chaveTexto(it.descricao) === chaveTexto(nv.descricao));
+      });
+      if (ex) {
+        ex.qtd = arred(U.numOr(ex.qtd, 0) + U.num(nv.qtd), 4);
+        if (!(U.num(ex.preco) > 0) && U.num(nv.preco) > 0) ex.preco = nv.preco;
+        ex.total = U.num(ex.preco) > 0 ? arred(U.num(ex.qtd) * U.num(ex.preco)) : ex.total;
+      } else c.itens.push(novoItem(Object.assign({}, nv, { id: 'it-' + U.uid() })));
+      n++;
+    });
+    return n;
+  }
+
   App.Compra = {
     SITUACOES: SITUACOES, nova: nova, novoItem: novoItem, totalItem: totalItem, totais: totais, custoUnitario: custoUnitario, rateio: rateio,
     unidade: unidade, numero: numero, lerLinhas: lerLinhas, conciliar: conciliar, aplicarLeitura: aplicarLeitura,
     semelhanca: semelhanca, sugerir: sugerir, paraCadastro: paraCadastro, rotulo: rotulo, semAcento: semAcento,
     novaEntrega: novaEntrega, conferencia: conferencia, situacaoRecebimento: situacaoRecebimento, textoDivergencias: textoDivergencias, SIT_ITEM: SIT_ITEM,
     materiais: materiais, parecenca: parecenca, mesmaUnidade: mesmaUnidade, deAvulsa: deAvulsa, conversao: conversao, cotacaoAvulsa: cotacaoAvulsa, aplicarCotacao: aplicarCotacao,
-    escolhasCadastro: escolhasCadastro, textoCotacao: textoCotacao
+    escolhasCadastro: escolhasCadastro, textoCotacao: textoCotacao,
+    descricaoCompra: descricaoCompra, catalogo: catalogo, buscarCatalogo: buscarCatalogo, itemDoCatalogo: itemDoCatalogo, fornecedores: fornecedores,
+    buscarFornecedor: buscarFornecedor, itensDaProposta: itensDaProposta, acrescentarItens: acrescentarItens
   };
 })(window.App);
