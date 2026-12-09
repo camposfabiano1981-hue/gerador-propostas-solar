@@ -468,29 +468,47 @@ window.App = window.App || {};
 
   /* ------------------------------------------------------------ recibo (financeiro) */
 
-  /** Número do recibo: o documento do lançamento ou um código curto e estável do registro. */
-  function numeroRecibo(l) { return String(l.documento || '').trim() || 'R-' + String(l.id || '').slice(-6).toUpperCase(); }
+  /** Número do recibo: o do registro de recibo; num lançamento, o documento dele ou um código curto e estável. */
+  function numeroRecibo(x) {
+    if (x && x.pagador) return String(x.numero || '').trim() || 'rascunho';
+    return String(x.documento || '').trim() || 'R-' + String(x.id || '').slice(-6).toUpperCase();
+  }
 
-  function montarRecibo(l, ctx, rec) {
+  /** Recibo de pagamento: o registro de recibo (App.Recibo) ou, para os recibos antigos, o lançamento pago do financeiro. */
+  function montarRecibo(x, ctx, rec) {
     const emp = ctx.empresa;
     const papel = papelDe(emp);
     const k = (papel.w - 2880) / 9360;
-    const valor = U.numOr(l.valorPago, U.numOr(l.valor, 0));
-    const forma = App.Fin ? App.Fin.rotulo(App.Fin.FORMAS, l.forma) : l.forma;
-    const pagador = (l.pessoa && l.pessoa.nome) || '';
-    const num = numeroRecibo(l);
+    const Rc = App.Recibo;
+    const r = x && x.pagador ? Rc.normalizar(x) : Object.assign(Rc.deLancamento(x, ctx), { numero: numeroRecibo(x) });
+    const lanc = x && x.pagador ? null : x;
+    const valor = U.round(U.numOr(r.valor, 0), 2);
+    const num = numeroRecibo(r);
+    const cancelado = r.situacao === 'cancelado';
+    const p = r.pagador;
     const b = [];
-    b.push(faixa('RECIBO', 'Nº ' + num + '  ·  ' + U.dataBR(l.pagoEm), [['Valor:', U.brl(valor), AZUL]]));
+    b.push(faixa('RECIBO', 'Nº ' + num + '  ·  ' + U.dataBR(r.data), [['Valor:', U.brl(valor), AZUL]]));
     b.push(P([], { after: 120 }));
-    b.push(quadro('Recebemos' + (pagador ? ' de ' + pagador : '') + ' a importância de ' + U.brl(valor) + ' (' + U.extenso(valor) + '), referente a ' +
-      String(l.descricao || 'pagamento').replace(/\.$/, '') + (l.parcela ? ' — parcela ' + l.parcela.n + ' de ' + l.parcela.de : '') + '.', { sz: 22 }));
+    if (cancelado) {
+      b.push(quadro('RECIBO CANCELADO em ' + U.dataBR(r.canceladoEm) + (r.motivoCancelamento ? ' — ' + r.motivoCancelamento : '') + '. Este documento não comprova pagamento.',
+        { cor: 'B91C1C', fundo: 'FEF2F2', borda: { sz: 8, cor: 'FCA5A5' }, sz: 20 }));
+      b.push(P([], { after: 100 }));
+    }
+    b.push(quadro(Rc.texto(r), { sz: 22 }));
     b.push(secao('Dados do pagamento'));
     b.push(pares([
-      ['Data do pagamento', U.dataBR(l.pagoEm)], ['Forma de pagamento', forma],
-      ['Valor da parcela', U.brl(U.numOr(l.valor, 0))], U.num(l.juros) > 0 ? ['Juros / multa', U.brl(U.num(l.juros))] : null,
-      U.num(l.desconto) > 0 ? ['Desconto', U.brl(U.num(l.desconto))] : null, ['Vencimento', U.dataBR(l.vencimento)],
-      l.origem && l.origem.numero ? ['Documento de origem', l.origem.numero] : null
+      ['Data do pagamento', U.dataBR(r.data)], ['Forma de pagamento', Rc.formaTexto(r) || '—'],
+      ['Valor recebido', U.brl(valor)],
+      lanc && U.num(lanc.juros) > 0 ? ['Juros / multa', U.brl(U.num(lanc.juros))] : null,
+      lanc && U.num(lanc.desconto) > 0 ? ['Desconto', U.brl(U.num(lanc.desconto))] : null,
+      lanc ? ['Vencimento', U.dataBR(lanc.vencimento)] : null,
+      Rc.rotuloVinculo(r.vinculo) ? ['Documento vinculado', Rc.rotuloVinculo(r.vinculo)] : (lanc && lanc.origem && lanc.origem.numero ? ['Documento de origem', lanc.origem.numero] : null),
+      String(r.observacoes || '').trim() ? ['Observações', String(r.observacoes).trim()] : null
     ]));
+    if (p.documento || p.endereco) {
+      b.push(secao('Pagador'));
+      b.push(pares([['Nome / razão social', p.nome], p.documento ? ['CPF / CNPJ', p.documento] : null, p.endereco ? ['Endereço', p.endereco] : null]));
+    }
     b.push(secao('Emitente'));
     b.push(pares([
       ['Empresa', emp.razaoSocial || emp.razao], ['CNPJ', emp.cnpj],
@@ -498,22 +516,33 @@ window.App = window.App || {};
     ]));
     b.push(P([], { after: 160 }));
     b.push(P([R('Para clareza, firmamos o presente recibo, dando plena quitação do valor acima.', { color: GRAFITE, sz: 19 })], { after: 80 }));
-    b.push(P([R([emp.cidade, U.dataBR(l.pagoEm)].filter(Boolean).join(', ') + '.', { color: GRAFITE, sz: 19 })], { jc: 'right', after: 120 }));
-    b.push(blocoAceite('Assinatura', '', [{ nome: emp.responsavel || emp.razao, papel: (emp.razaoSocial || emp.razao) + (emp.cnpj ? ' — CNPJ ' + emp.cnpj : '') }], rec.imagens));
-    const cr = cabecalhoRodape(emp, rec.logo, 'Recibo ' + num);
+    b.push(P([R([emp.cidade, U.dataExtenso ? U.dataExtenso(r.data) : U.dataBR(r.data)].filter(Boolean).join(', ') + '.', { color: GRAFITE, sz: 19 })], { jc: 'right', after: 120 }));
+    const as = r.assinatura || {};
+    const assinado = !!(as.fotoId && rec.imagens.assRecibo);
+    b.push(blocoAceite('Assinatura', '', [{
+      ref: assinado ? 'assRecibo' : null, w: (rec.dims.assRecibo || {}).w, h: (rec.dims.assRecibo || {}).h,
+      nome: as.nome || emp.responsavel || emp.razao, papel: (emp.razaoSocial || emp.razao) + (emp.cnpj ? ' — CNPJ ' + emp.cnpj : ''),
+      linha: assinado ? App.Assinatura.descricao(as) : ''
+    }], rec.imagens));
+    const cr = cabecalhoRodape(emp, rec.logo, 'Recibo ' + num + (cancelado ? ' (cancelado)' : ''));
     return { papel: papel, k: k, corpo: b, cabecalho: cr.cabecalho, rodape: cr.rodape, imagens: rec.imagens };
   }
 
-  async function pdfRecibo(l, ctx) {
+  /** PDF do recibo (registro de recibo ou lançamento pago). */
+  async function pdfRecibo(x, ctx) {
     ctx = ctx || App.Calc.contexto();
-    const rec = await carregar(ctx, {});
-    const modelo = montarRecibo(l, ctx, rec);
-    const out = await App.Pdf.pacote(modelo, { logo: rec.logo }, { titulo: 'Recibo ' + numeroRecibo(l), assunto: 'Recibo de pagamento', autor: ctx.empresa.razao });
-    return { blob: out.blob, nome: 'Recibo_' + U.slug(numeroRecibo(l)) + (l.pessoa && l.pessoa.nome ? '_' + U.slug(l.pessoa.nome) : '') + '.pdf', modelo: modelo };
+    const ass = x && x.pagador && x.assinatura && x.assinatura.fotoId;
+    const rec = await carregar(ctx, ass ? { assRecibo: ass } : {});
+    if (!rec.dims) rec.dims = {};
+    const modelo = montarRecibo(x, ctx, rec);
+    const num = numeroRecibo(x);
+    const pagador = x && x.pagador ? x.pagador.nome : (x.pessoa && x.pessoa.nome);
+    const out = await App.Pdf.pacote(modelo, { logo: rec.logo }, { titulo: 'Recibo ' + num + (pagador ? ' — ' + pagador : ''), assunto: 'Recibo de pagamento', autor: ctx.empresa.razao });
+    return { blob: out.blob, nome: 'Recibo_' + String(num).replace(/[^\w.-]+/g, '-') + (pagador ? '_' + U.slug(pagador) : '') + '.pdf', modelo: modelo };
   }
 
   App.Relatorios = { montarOS: montarOS, pdfOS: pdfOS, montarInstalacao: montarInstalacao, pdfInstalacao: pdfInstalacao, montarCompra: montarCompra, pdfCompra: pdfCompra,
-    montarRecibo: montarRecibo, pdfRecibo: pdfRecibo,
+    montarRecibo: montarRecibo, pdfRecibo: pdfRecibo, numeroRecibo: numeroRecibo,
     // peças comuns, usadas também pelos relatórios do financeiro (js/relatorios-fin.js)
     base: { papelDe: papelDe, secao: secao, faixa: faixa, pares: pares, quadro: quadro, tabela: tabela, cabecalhoRodape: cabecalhoRodape, carregar: carregar } };
 })(window.App);

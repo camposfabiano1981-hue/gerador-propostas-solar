@@ -15,7 +15,7 @@ window.App = window.App || {};
   ];
 
   // coleções do financeiro: só o administrador lê e grava
-  const FINANCEIRO = ['lancamentos', 'contasFin', 'categoriasFin'];
+  const FINANCEIRO = ['lancamentos', 'contasFin', 'categoriasFin', 'recibos'];
   // técnico: grava instalações e OS; consulta clientes e equipamentos
   const TECNICO_GRAVA = ['instalacoes', 'ordens'];
   const TECNICO_LE = ['clientes', 'equipamentos'];

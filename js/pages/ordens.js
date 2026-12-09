@@ -299,6 +299,11 @@
           App.lancarNoFinanceiro('os', os);
         } }, '💰 Lançar no financeiro') : null));
       if (os.instalacaoId && S.get('instalacoes', os.instalacaoId)) resumo.appendChild(h('a.btn', { href: '#/instalacao/' + os.instalacaoId }, '🏗 Abrir a instalação'));
+      // recibos de pagamento da OS (financeiro)
+      if (os.id && os.status !== 'cancelada' && App.recibosDoDocumento) {
+        const rcs = App.recibosDoDocumento('os', os);
+        if (rcs) resumo.appendChild(rcs);
+      }
       resumo.appendChild(h('button.btn.primario', { type: 'button', onclick: function () { salvar(true); } }, 'Salvar'));
     }
 

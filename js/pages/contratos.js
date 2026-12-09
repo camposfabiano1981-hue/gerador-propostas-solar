@@ -450,7 +450,8 @@
         App.Acesso.podeGravar('lancamentos') ? h('div.resumo-acoes', h('button.btn', { type: 'button', onclick: function () {
           if (!salvar(false)) return;
           App.lancarNoFinanceiro('contrato', ct, atualizarResumo);
-        } }, '💰 Lançar as parcelas no financeiro')) : null));
+        } }, '💰 Lançar as parcelas no financeiro')) : null,
+        App.recibosDoDocumento ? App.recibosDoDocumento('contrato', ct) : null));
     }
 
     function salvar(avisar) {

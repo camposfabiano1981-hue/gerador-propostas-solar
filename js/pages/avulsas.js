@@ -498,6 +498,11 @@
         h('button.btn', { type: 'button', onclick: function () { salvar(true); } }, 'Salvar'),
         h('button.btn', { type: 'button', onclick: function () { gerar('docx'); } }, 'DOCX'),
         h('button.btn.primario', { type: 'button', onclick: function () { gerar('pdf'); } }, 'PDF')));
+      // aprovada: recibos de pagamento (financeiro)
+      if (a.id && a.status === 'aprovada' && App.recibosDoDocumento) {
+        const rcs = App.recibosDoDocumento('avulsa', a);
+        if (rcs) resumo.appendChild(rcs);
+      }
     }
 
     function salvar(avisar) {

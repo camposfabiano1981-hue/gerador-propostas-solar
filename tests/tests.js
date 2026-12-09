@@ -2010,7 +2010,7 @@
     const regras = N.regras('Fulano@Gmail.com ');
     ok('nuvem: regras do Firestore — dono pelo e-mail verificado, equipe cadastrada e coleções por perfil', /email\(\) == "fulano@gmail\.com" && request\.auth\.token\.email_verified == true/.test(regras) &&
       /match \/usuarios\/\{uid\}\/\{col\}\/\{id\}/.test(regras) && /match \/usuarios\/\{uid\}\/partes\/\{parte\}/.test(regras) && /match \/equipe\/\{conta\}/.test(regras) &&
-      /\['lancamentos', 'contasFin', 'categoriasFin'\]/.test(regras) && !/\{documento=\*\*\}/.test(regras) &&
+      /\['lancamentos', 'contasFin', 'categoriasFin', 'recibos'\]/.test(regras) && !/\{documento=\*\*\}/.test(regras) &&
       /request\.auth\.token\.email_verified == true \|\| cadastro\(\)\.get\('uid', ''\) == request\.auth\.uid/.test(regras), regras);
     const siteAntes = App.NUVEM_CONFIG, localAntes = localStorage.getItem('gsp.nuvem');
     try {
@@ -2032,9 +2032,9 @@
     const A = App.Acesso;
     igual('acesso: sem a sincronização configurada, o app é de uma pessoa só (administrador)', A.perfil(), 'admin');
     const todas = App.Store.COLECOES;
-    ok('acesso: coleções novas do financeiro na base', ['lancamentos', 'contasFin', 'categoriasFin'].every(function (c) { return todas.indexOf(c) >= 0; }), todas.join(','));
+    ok('acesso: coleções novas do financeiro na base', ['lancamentos', 'contasFin', 'categoriasFin', 'recibos'].every(function (c) { return todas.indexOf(c) >= 0; }), todas.join(','));
     igual('acesso: administrador sincroniza tudo', A.colecoes('admin').length, todas.length);
-    ok('acesso: vendedor sincroniza tudo menos o financeiro', A.colecoes('vendedor').length === todas.length - 3 && A.colecoes('vendedor').indexOf('lancamentos') < 0 && A.colecoes('vendedor').indexOf('propostas') >= 0);
+    ok('acesso: vendedor sincroniza tudo menos o financeiro', A.colecoes('vendedor').length === todas.length - 4 && A.colecoes('vendedor').indexOf('lancamentos') < 0 && A.colecoes('vendedor').indexOf('recibos') < 0 && A.colecoes('vendedor').indexOf('propostas') >= 0);
     igual('acesso: técnico sincroniza instalações, OS, clientes e equipamentos', A.colecoes('tecnico').slice().sort().join(','), 'clientes,equipamentos,instalacoes,ordens');
     ok('acesso: técnico grava instalações e OS, só consulta clientes e equipamentos', A.podeGravar('instalacoes', 'tecnico') && A.podeGravar('ordens', 'tecnico') &&
       A.podeLer('clientes', 'tecnico') && !A.podeGravar('clientes', 'tecnico') && !A.podeLer('propostas', 'tecnico') && !A.podeLer('compras', 'tecnico'));
@@ -2245,6 +2245,113 @@
     ok('documentos: tipo desconhecido recusado', /sem lançamento/.test(erroDoc));
     const ld = [L('receber', { origem: { tipo: 'proposta', id: 'obra1' } }), L('receber', { origem: { tipo: 'proposta', id: 'obra1' }, situacao: 'cancelado' }), L('receber', { origem: { tipo: 'os', id: 'obra1' } })];
     igual('documentos: lançamentos já feitos do documento (sem os cancelados)', F.lancadosDe(ld, 'proposta', 'obra1').length, 1);
+  })();
+
+  // ---------------------------------------------------------------- recibos de pagamento
+  (function () {
+    const Rc = App.Recibo, F = App.Fin, S = App.Store;
+    const cli = { id: 'cliR', nome: 'Cliente Recibo Ltda', documento: '11.222.333/0001-81', endereco: 'Rua das Palmeiras', numero: '100', bairro: 'Centro', cidade: 'Cidade Exemplo', uf: 'MS', telefone: '(11) 3000-0000' };
+    const ctxR = Object.assign({}, ctx, { clientes: [cli] });
+    const osR = { id: 'osR', numero: 'OS-2026-0007', data: '2026-12-01', valor: '450,00', clienteId: 'cliR', clienteNome: 'Cliente Recibo Ltda', tipo: 'limpeza', servico: 'Limpeza de 12 módulos', status: 'concluida' };
+    let seq = 0;
+    const L = function (tipo, x) { return F.novoLancamento(tipo, Object.assign({ id: 'rl' + (++seq) }, x)); };
+
+    // modelo, numeração e acesso
+    const n0 = Rc.novo();
+    ok('recibo: novo nasce emitido, em PIX, sem vínculo e sem lançamento', n0.situacao === 'emitido' && n0.forma === 'pix' && n0.vinculo.tipo === '' && n0.lancamentoId === '' && n0.assinatura.fotoId === '');
+    ok('recibo: numeração própria REC-AAAA-NNNN (tipo "recibo")', !!S.TIPOS_NUMERO.recibo && S.prefixoNumero('recibo', {}) === 'REC' && S.formatarNumero('REC', 'ano', '20261209', 1) === 'REC-2026-0001' &&
+      /^REC-\d{4}-\d{4}$/.test(S.proximoNumero('2026-12-09', 'recibo', { formato: 'ano', empresa: {} }).numero));
+    ok('recibo: coleção sincronizada e só do administrador (fora do vendedor e do técnico)', S.COLECOES.indexOf('recibos') >= 0 && App.Acesso.FINANCEIRO.indexOf('recibos') >= 0 &&
+      App.Acesso.colecoes('vendedor', S.COLECOES).indexOf('recibos') < 0 && !App.Acesso.podeGravar('recibos', 'tecnico') && App.Acesso.podeGravar('recibos', 'admin'));
+    ok('recibo: regras do Firestore protegem a coleção como financeiro', /\['lancamentos', 'contasFin', 'categoriasFin', 'recibos'\]/.test(App.Nuvem.regras('teste@exemplo.com')));
+    ok('recibo: mensagem do WhatsApp com número, valor e link', /\{numero\}/.test(D.textos.envioRecibo) && /\{valor\}/.test(D.textos.envioRecibo) && /\{link\}/.test(D.textos.envioRecibo));
+
+    // a partir da OS
+    const rOS = Rc.deDocumento('os', osR, ctxR, [], []);
+    ok('recibo da OS: pagador do cadastro (nome, CNPJ e endereço) e vínculo com a OS', rOS.pagador.clienteId === 'cliR' && rOS.pagador.documento === '11.222.333/0001-81' &&
+      rOS.pagador.endereco === 'Rua das Palmeiras, 100 — Centro — Cidade Exemplo/MS' && rOS.vinculo.tipo === 'os' && rOS.vinculo.id === 'osR' && rOS.vinculo.numero === 'OS-2026-0007', JSON.stringify(rOS.pagador));
+    igual('recibo da OS: referente ao serviço e ao número da OS', rOS.referente, 'serviço de limpeza dos módulos (Limpeza de 12 módulos), conforme a ordem de serviço nº OS-2026-0007');
+    igual('recibo da OS: sem parcelas lançadas, o valor é o total da OS', rOS.valor, 450);
+    const emitidos = [Object.assign(Rc.novo({ valor: 200, vinculo: { tipo: 'os', id: 'osR', numero: 'OS-2026-0007' } }), { id: 'rc1' }),
+      Object.assign(Rc.novo({ valor: 100, situacao: 'cancelado', vinculo: { tipo: 'os', id: 'osR' } }), { id: 'rc2' })];
+    const pos = Rc.posicao('os', osR, ctxR, emitidos, []);
+    ok('recibo da OS: saldo = total − recibos emitidos (cancelados não contam)', pos.total === 450 && pos.recebido === 200 && pos.saldo === 250 && pos.recibos.length === 1, JSON.stringify(pos));
+    igual('recibo da OS: com recibo anterior, sugere o saldo', Rc.deDocumento('os', osR, ctxR, emitidos, []).valor, 250);
+    const parc = [L('receber', { valor: 225, vencimento: '2027-01-10', origem: { tipo: 'os', id: 'osR' }, parcela: { n: 2, de: 2 } }),
+      L('receber', { valor: 225, vencimento: '2026-12-10', origem: { tipo: 'os', id: 'osR' }, parcela: { n: 1, de: 2 }, forma: 'boleto' }),
+      L('receber', { valor: 999, vencimento: '2026-11-01', origem: { tipo: 'os', id: 'osR' }, situacao: 'pago' })];
+    const rP = Rc.deDocumento('os', osR, ctxR, [], parc);
+    ok('recibo da OS: com parcelas no financeiro, sugere a parcela em aberto mais antiga', rP.valor === 225 && rP.forma === 'boleto' && / — parcela 1 de 2$/.test(rP.referente) &&
+      Rc.abertosDe(parc, 'os', 'osR').map(function (l) { return l.parcela.n; }).join(',') === '1,2', rP.referente);
+
+    // a partir da proposta do sistema e da proposta de serviços
+    const pr = Object.assign(U.clone(p), { id: 'propR', numero: 'EX-2026-0042', clienteId: 'cliR', clienteNome: 'Cliente Recibo Ltda', status: 'aprovada', resumo: { kwp: 5.625 } });
+    const rPr = Rc.deDocumento('proposta', pr, ctxR, [], []);
+    ok('recibo da proposta: referente ao sistema com a potência e o número; valor = total da proposta',
+      rPr.referente === 'fornecimento e instalação de sistema de energia solar fotovoltaica de 5,625 kWp, conforme a proposta nº EX-2026-0042' &&
+      Math.abs(rPr.valor - C.calcular(U.clone(pr), ctxR).total) < 0.01 && rPr.vinculo.tipo === 'proposta', rPr.referente);
+    const av = { id: 'avR', numero: 'EX-2026-0043', clienteId: 'cliR', clienteNome: 'Cliente Recibo Ltda', status: 'aprovada', data: '2026-12-02', itens: [{ descricao: 'Instalação de split 12.000 BTU/h', qtd: 1, precoUnit: 600 }, { descricao: 'Limpeza de ar-condicionado', qtd: 2, precoUnit: 150 }] };
+    const rAv = Rc.deDocumento('avulsa', av, ctxR, [], []);
+    ok('recibo da proposta de serviços: referente aos serviços e ao número', rAv.referente === 'prestação de serviços (Instalação de split 12.000 BTU/h; Limpeza de ar-condicionado), conforme a proposta de serviços nº EX-2026-0043' &&
+      rAv.vinculo.tipo === 'avulsa' && rAv.valor === App.Avulsa.calcular(av, ctxR).total, rAv.referente + ' | ' + rAv.valor);
+    let erroV = '';
+    try { Rc.deDocumento('compra', {}, ctxR, [], []); } catch (e) { erroV = e.message; }
+    ok('recibo: pedido de compra não gera recibo (é a pagar)', /sem recibo/.test(erroV));
+
+    // texto, validação e rótulos
+    const rT = Object.assign(Rc.novo(), { numero: 'REC-2026-0001', data: '2026-12-09', valor: 450, referente: rOS.referente, pagador: rOS.pagador, vinculo: rOS.vinculo, forma: 'pix', complemento: 'Banco Exemplo' });
+    igual('recibo: texto com pagador, CNPJ, valor por extenso e referente',
+      Rc.texto(rT), 'Recebemos de Cliente Recibo Ltda, CNPJ 11.222.333/0001-81, a importância de R$ 450,00 (quatrocentos e cinquenta reais), referente a serviço de limpeza dos módulos (Limpeza de 12 módulos), conforme a ordem de serviço nº OS-2026-0007.');
+    ok('recibo: CPF com 11 dígitos e sem documento', /, CPF 12345678909, /.test(Rc.texto(Object.assign({}, rT, { pagador: { nome: 'Pessoa', documento: '12345678909' } }))) &&
+      /^Recebemos de Pessoa, a importância/.test(Rc.texto(Object.assign({}, rT, { pagador: { nome: 'Pessoa', documento: '' } }))));
+    igual('recibo: vínculo e forma por extenso', Rc.rotuloVinculo(rT.vinculo) + ' | ' + Rc.formaTexto(rT), 'Ordem de serviço nº OS-2026-0007 | PIX — Banco Exemplo');
+    igual('recibo: validação (pagador, valor, referente e data)', Rc.validar(Rc.novo({ data: '' })).length, 4);
+    igual('recibo: completo é válido', Rc.validar(rT).length, 0);
+
+    // a partir do recebimento já baixado no financeiro
+    const lp = L('receber', { descricao: 'OS OS-2026-0007 — Cliente Recibo Ltda', valor: 225, valorPago: 230, juros: 5, pagoEm: '2026-12-08', situacao: 'pago', forma: 'transferencia',
+      pessoa: { tipo: 'cliente', id: 'cliR', nome: 'Cliente Recibo Ltda' }, origem: { tipo: 'os', id: 'osR', numero: 'OS-2026-0007' }, parcela: { n: 1, de: 2 } });
+    const rL = Rc.deLancamento(lp, ctxR);
+    ok('recibo do lançamento: valor pago, data, forma, pagador do cadastro, vínculo e ligação com o lançamento', rL.valor === 230 && rL.data === '2026-12-08' && rL.forma === 'transferencia' &&
+      rL.pagador.documento === '11.222.333/0001-81' && rL.vinculo.tipo === 'os' && rL.lancamentoId === lp.id && rL.referente === 'OS OS-2026-0007 — Cliente Recibo Ltda — parcela 1 de 2', rL.referente);
+    igual('recibo do lançamento: com o documento de origem, o referente sai dele', Rc.deLancamento(lp, ctxR, osR).referente,
+      'serviço de limpeza dos módulos (Limpeza de 12 módulos), conforme a ordem de serviço nº OS-2026-0007 — parcela 1 de 2');
+    igual('recibo do lançamento: descrição comum começa em minúscula', Rc.deLancamento(Object.assign({}, lp, { descricao: 'Venda de material', parcela: null }), ctxR).referente, 'venda de material');
+    ok('recibo do lançamento: acha o recibo emitido do lançamento (cancelado não conta)', Rc.doLancamento([Object.assign(Rc.novo({ lancamentoId: lp.id, situacao: 'cancelado' }), { id: 'x1' }),
+      Object.assign(Rc.novo({ lancamentoId: lp.id }), { id: 'x2' })], lp.id).id === 'x2' && Rc.doLancamento([], lp.id) === null);
+
+    // registro no caixa
+    const lr = Rc.lancamentoDoRecibo(rT, ctxR, osR, { contaId: 'cX', categoriaId: '' });
+    ok('recibo → lançamento pago com a base da OS (categoria, cliente, vínculo) na conta escolhida', lr.tipo === 'receber' && lr.situacao === 'pago' && lr.valor === 450 && lr.valorPago === 450 &&
+      lr.pagoEm === '2026-12-09' && lr.vencimento === '2026-12-09' && lr.competencia === '2026-12-09' && lr.contaId === 'cX' && lr.categoriaId === 'cat-rec-servicos' &&
+      lr.documento === 'REC-2026-0001' && lr.origem.tipo === 'os' && lr.origem.id === 'osR' && lr.pessoa.id === 'cliR' && /^Recibo REC-2026-0001 — Cliente Recibo Ltda: Serviço de limpeza/.test(lr.descricao), lr.descricao);
+    const lr2 = Rc.lancamentoDoRecibo(Object.assign({}, rT, { vinculo: { tipo: '', id: '', numero: '' }, pagador: { clienteId: '', nome: 'Avulso' } }), ctxR, null, { contaId: 'cY', categoriaId: 'cat-rec-outras' });
+    ok('recibo sem documento → receita com a categoria escolhida', lr2.categoriaId === 'cat-rec-outras' && lr2.contaId === 'cY' && lr2.pessoa.nome === 'Avulso' && lr2.origem.tipo === 'manual');
+    const lb = L('receber', { valor: 450, vencimento: '2026-12-10', origem: { tipo: 'os', id: 'osR' } });
+    const bx = F.baixar(lb, { data: '2026-12-09', contaId: 'cX', valor: 300, forma: 'pix' });
+    ok('recibo parcial: a baixa da parcela deixa o saldo em aberto', bx.lancamento.situacao === 'pago' && bx.lancamento.valorPago === 300 && bx.saldo && bx.saldo.valor === 150 && bx.saldo.situacao === 'aberto');
+
+    // cancelamento, lista e totais
+    const rc = Rc.cancelar(Object.assign({}, rT), 'valor errado', '2026-12-10');
+    ok('recibo: cancelar guarda a data e o motivo', rc.situacao === 'cancelado' && rc.canceladoEm === '2026-12-10' && rc.motivoCancelamento === 'valor errado');
+    const lista = [Object.assign({}, rT, { id: 'a' }), Object.assign({}, rc, { id: 'b', numero: 'REC-2026-0002', data: '2026-12-10' }), Object.assign(Rc.novo({ numero: 'REC-2026-0003', data: '2026-11-05', valor: 80, referente: 'venda de conector', pagador: { nome: 'Outro' } }), { id: 'c' })];
+    igual('recibos: busca por pagador, CNPJ ou número', Rc.filtrar(lista, { q: '0001-81' }).map(function (x) { return x.id; }).join(','), 'b,a');
+    igual('recibos: filtro por situação e período (mais novo primeiro)', Rc.filtrar(lista, { situacao: 'emitido', de: '2026-11-01', ate: '2026-12-31' }).map(function (x) { return x.id; }).join(','), 'a,c');
+    const tot = Rc.totais(lista);
+    ok('recibos: totais dos emitidos e dos cancelados', tot.emitidos === 2 && tot.valor === 530 && tot.cancelados === 1 && tot.valorCancelado === 450, JSON.stringify(tot));
+
+    // PDF
+    const recR = { logo: { w: 1400, h: 752 }, imagens: {}, dims: {} };
+    const tx = textoModelo(App.Relatorios.montarRecibo(rT, ctxR, recR)).join('\n');
+    ok('recibo em PDF: número, texto, dados do pagamento, documento vinculado, pagador e emitente', ['RECIBO', 'Nº REC-2026-0001', Rc.texto(rT), 'Documento vinculado', 'Ordem de serviço nº OS-2026-0007',
+      'PIX — Banco Exemplo', 'Pagador', '11.222.333/0001-81', 'Emitente', 'dando plena quitação'].every(function (t) { return tx.indexOf(t) >= 0; }) && tx.indexOf('CANCELADO') < 0,
+    ['RECIBO', 'Nº REC-2026-0001', 'Documento vinculado', 'Pagador', 'Emitente'].filter(function (t) { return tx.indexOf(t) < 0; }));
+    ok('recibo em PDF: data por extenso no fecho', tx.indexOf('9 de dezembro de 2026.') >= 0);
+    const txc = textoModelo(App.Relatorios.montarRecibo(rc, ctxR, recR)).join('\n');
+    ok('recibo cancelado em PDF: aviso com a data e o motivo', /RECIBO CANCELADO em 10\/12\/2026 — valor errado/.test(txc));
+    const txl = textoModelo(App.Relatorios.montarRecibo(lp, ctxR, recR)).join('\n');
+    ok('recibo do lançamento (antigo) continua: juros, vencimento e documento', /Recebemos de Cliente Recibo Ltda/.test(txl) && txl.indexOf('Juros / multa') >= 0 && txl.indexOf('Vencimento') >= 0 &&
+      txl.indexOf('Ordem de serviço nº OS-2026-0007') >= 0 && App.Relatorios.numeroRecibo(lp) === 'R-' + String(lp.id).slice(-6).toUpperCase());
   })();
 
   // ---------------------------------------------------------------- relatórios do financeiro

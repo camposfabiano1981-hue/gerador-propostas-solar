@@ -10,7 +10,7 @@ window.App = window.App || {};
   const VERSAO = 16;
   // equipamentos cadastrados a partir do datasheet (sem catálogo de fábrica desde a versão 7)
   const TIPOS_DATASHEET = ['modulo', 'inversor', 'micro', 'hibrido', 'bateria'];
-  const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'leads', 'campanhas', 'quadros', 'comandos'];
+  const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'recibos', 'leads', 'campanhas', 'quadros', 'comandos'];
 
   const mem = {}; // fallback quando o localStorage não estiver disponível
 
@@ -398,7 +398,8 @@ window.App = window.App || {};
     proposta: { pre: '', cols: ['propostas', 'avulsas'], rotulo: 'Propostas' },
     contrato: { pre: 'CT:', cols: ['contratos'], rotulo: 'Contratos' },
     os: { pre: 'OS:', cols: ['ordens'], rotulo: 'Ordens de serviço' },
-    compra: { pre: 'PC:', cols: ['compras'], rotulo: 'Pedidos de compra' }
+    compra: { pre: 'PC:', cols: ['compras'], rotulo: 'Pedidos de compra' },
+    recibo: { pre: 'RC:', cols: ['recibos'], rotulo: 'Recibos' }
   };
   Store.TIPOS_NUMERO = TIPOS_NUM;
   Store.FORMATOS_NUMERO = [
@@ -411,6 +412,7 @@ window.App = window.App || {};
     if (tipo === 'contrato') return String(emp.prefixoContrato || 'CT').trim() || 'CT';
     if (tipo === 'os') return 'OS';
     if (tipo === 'compra') return 'PC';
+    if (tipo === 'recibo') return 'REC';
     return String(emp.prefixo || 'PR').trim() || 'PR';
   }
   function escRe(t) { return String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -427,7 +429,7 @@ window.App = window.App || {};
   /**
    * Próximo número do documento. Formatos (Configurações › Empresa): 'ano' PREFIXO-AAAA-NNNN (padrão: sequência que recomeça a cada
    * ano), 'anoBarra' PREFIXO-NNNN/AAAA, 'continuo' PREFIXO-NNNNN (nunca recomeça) e 'dia' PREFIXO-AAAAMMDD-NNN (o antigo).
-   * tipo 'proposta' (propostas solares e avulsas), 'contrato', 'os' ou 'compra'. A sequência continua da maior entre: o número já
+   * tipo 'proposta' (propostas solares e avulsas), 'contrato', 'os', 'compra' ou 'recibo'. A sequência continua da maior entre: o número já
    * reservado (em qualquer aparelho), o maior emitido no formato e — sem "próximo número" definido à mão — a quantidade de documentos
    * do período (ao trocar de formato, a numeração segue a contagem do ano em vez de voltar a 1).
    * o: {formato, empresa} para a prévia na tela de configurações.

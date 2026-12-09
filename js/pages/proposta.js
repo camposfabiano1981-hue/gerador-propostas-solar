@@ -1431,6 +1431,11 @@
           })));
         }
       }
+      // proposta aprovada: recibos de pagamento (financeiro)
+      if (p.id && p.status === 'aprovada' && App.recibosDoDocumento) {
+        const rcs = App.recibosDoDocumento('proposta', p);
+        if (rcs) resumo.appendChild(rcs);
+      }
     }
 
     /* ---------------- salvar / gerar */

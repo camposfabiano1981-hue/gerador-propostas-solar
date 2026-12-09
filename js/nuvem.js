@@ -71,7 +71,7 @@ window.App = window.App || {};
    */
   N.regras = function (email) {
     const conta = String(email || 'SEU-EMAIL@gmail.com').trim().toLowerCase();
-    const fin = "['lancamentos', 'contasFin', 'categoriasFin']";
+    const fin = "['lancamentos', 'contasFin', 'categoriasFin', 'recibos']";
     return "rules_version = '2';\n" +
       'service cloud.firestore {\n' +
       '  match /databases/{database}/documents {\n' +

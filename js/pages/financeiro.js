@@ -133,6 +133,7 @@
       aviso.textContent = parcial ? 'Pagamento parcial: o saldo de ' + U.brl(U.numOr(l.valor, 0) - U.numOr(est.valor, 0)) + ' continua em aberto, num lançamento novo com o mesmo vencimento.' : '';
     };
     const aviso = h('p.nota.aviso', { hidden: true });
+    const emitir = { recibo: false };
     const corpo = h('div',
       h('p.ajuda-sec', l.descricao + ' · vencimento ' + U.dataBR(l.vencimento) + ' · ' + U.brl(U.numOr(l.valor, 0))),
       UI.grade([
@@ -142,7 +143,8 @@
         { k: 'forma', label: 'Forma', type: 'select', options: [{ v: '', t: '—' }].concat(F.FORMAS.map(function (x) { return { v: x.id, t: x.label }; })) },
         { k: 'juros', label: 'Juros / multa', type: 'money' },
         { k: 'desconto', label: 'Desconto', type: 'money' }
-      ], est, pintar, 2), aviso, total);
+      ], est, pintar, 2), aviso, total,
+      l.tipo === 'receber' && App.reciboDoLancamento ? UI.grade([{ k: 'recibo', type: 'checkbox', label: '🧾 Emitir o recibo deste recebimento em seguida' }], emitir, function () {}) : null);
     pintar();
     UI.modal({
       titulo: l.tipo === 'receber' ? 'Baixar recebimento' : 'Baixar pagamento', corpo: corpo, acoes: [
@@ -155,6 +157,7 @@
             S.save('lancamentos', r.lancamento);
             if (r.saldo) S.save('lancamentos', r.saldo);
             UI.toast((l.tipo === 'receber' ? 'Recebimento' : 'Pagamento') + ' registrado' + (r.saldo ? '; saldo de ' + U.brl(r.saldo.valor) + ' em aberto.' : '.'), 'ok');
+            if (emitir.recibo && l.tipo === 'receber') { App.reciboDoLancamento(r.lancamento); return; }
             if (depois) depois();
           }
         }
@@ -162,11 +165,10 @@
     });
   }
 
-  async function recibo(l, botao) {
-    if (botao) botao.disabled = true;
-    try {
-      App.Visualizar.abrir(function () { return App.Relatorios.pdfRecibo(l, App.Calc.contexto()); }, { titulo: 'Recibo — ' + l.descricao });
-    } finally { if (botao) botao.disabled = false; }
+  /** 🧾 do recebimento: abre o recibo já emitido dele ou emite um novo com os dados do lançamento (js/pages/recibos.js). */
+  function recibo(l) {
+    if (App.reciboDoLancamento) { App.reciboDoLancamento(l); return; }
+    App.Visualizar.abrir(function () { return App.Relatorios.pdfRecibo(l, App.Calc.contexto()); }, { titulo: 'Recibo — ' + l.descricao });
   }
 
   /* ------------------------------------------------------------ listas a receber / a pagar */
@@ -174,13 +176,14 @@
   /** Tabela de lançamentos com as ações (baixar, recibo, editar, excluir). */
   function tabelaLancamentos(lista, d, recarregar, semTipo) {
     const tb = h('tbody');
+    const recibos = S.list('recibos');
     lista.forEach(function (l) {
       const s = F.situacao(l, hoje());
       const acoes = [];
       if (s === 'aberto' || s === 'vencido') acoes.push(h('button.btn.pequeno.btn-baixar', { type: 'button', title: l.tipo === 'receber' ? 'Registrar o recebimento' : 'Registrar o pagamento', onclick: function () { abrirBaixa(l, recarregar); } }, l.tipo === 'receber' ? '💲 Receber' : '💲 Pagar'));
       if (s === 'pago' && l.tipo === 'receber') {
-        const b = h('button.btn-formato.ver', { type: 'button', title: 'Recibo em PDF', onclick: function () { recibo(l, b); } }, '🧾');
-        acoes.push(b);
+        const rc = App.Recibo ? App.Recibo.doLancamento(recibos, l.id) : null;
+        acoes.push(h('button.btn-formato.ver.btn-recibo' + (rc ? '.emitido' : ''), { type: 'button', title: rc ? 'Abrir o recibo ' + rc.numero : 'Emitir o recibo deste recebimento', onclick: function () { recibo(l); } }, '🧾'));
       }
       acoes.push(h('button.btn-icone', { type: 'button', title: 'Editar', 'aria-label': 'Editar', onclick: function () { abrirLancamento(l, l.tipo, recarregar); } }, '✎'));
       acoes.push(h('button.btn-icone.perigo', {
@@ -235,7 +238,7 @@
       App.RelFin.AGRUPAR.map(function (x) { const o = h('option', { value: x.id }, 'Agrupar por: ' + x.label.toLowerCase()); if (x.id === est.agrupar) o.selected = true; return o; }));
     agrupar.options[agrupar.options.length - 1].textContent = 'Sem agrupar';
     cont.appendChild(UI.cabecalho(tipo === 'receber' ? 'Contas a receber' : 'Contas a pagar',
-      tipo === 'receber' ? 'Parcelas das vendas, serviços e outras receitas: registre o recebimento (💲), emita o recibo (🧾) e acompanhe os vencidos.' : 'Compras, despesas, impostos e comissões: registre o pagamento (💲) e acompanhe os vencidos.',
+      tipo === 'receber' ? 'Parcelas das vendas, serviços e outras receitas: registre o recebimento (💲), emita o recibo (🧾, também em Financeiro › Recibos) e acompanhe os vencidos.' : 'Compras, despesas, impostos e comissões: registre o pagamento (💲) e acompanhe os vencidos.',
       [busca, sel, h('button.btn.primario', { type: 'button', onclick: function () { abrirLancamento(null, tipo, desenhar); } }, '+ Novo lançamento')]));
     cont.appendChild(periodo);
     cont.appendChild(h('div.barra-relatorio', h('span.barra-relatorio-rot', 'Relatório desta lista:'), agrupar,
