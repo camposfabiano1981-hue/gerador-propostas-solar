@@ -1423,6 +1423,8 @@
           kpi('VPL ' + f.horizonte + ' anos', U.brl(f.vpl))),
         f.ecr ? h('div.ecr-resumo', h('strong', f.ecr.modo === 'incluso' ? 'ECR incluído nos valores' : 'ECR só no comparativo'),
           h('span', U.brl(f.ecr.primeiro.ecrMes) + '/mês em ' + f.ecr.primeiro.ano + ' · fator ' + U.fmtSmart(f.ecr.fator * 100, 1) + '%'),
+          h('span', 'Conta ' + U.fmt(C.reducaoConta(f.ecr.com.anos[f.ecr.primeiro.n - 1]) * 100, 0) + '% menor em ' + f.ecr.primeiro.ano + ' com o ECR (sem o ECR: ' +
+            U.fmt(C.reducaoConta(f.ecr.sem.anos[f.ecr.primeiro.n - 1]) * 100, 0) + '%)'),
           h('span', 'Payback ' + (r.total > 0 ? U.anosMeses(f.ecr.sem.paybackSimples) + ' sem → ' + U.anosMeses(f.ecr.com.paybackSimples) + ' com o ECR' : '—'))) : null,
         temFV ? mini : null
       ];

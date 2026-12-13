@@ -620,6 +620,22 @@ window.App = window.App || {};
 
   /* ---------------------------------------------------------------- financeiro */
 
+  /**
+   * Ano de referência dos destaques da proposta (redução da conta, economia do mês e quadro "Quanto você economiza"): o 1º ano ou,
+   * com o ECR incluído nos cálculos e cobrado a partir do 2º ano (proposta emitida no ano anterior ao início da cobrança), o 1º ano
+   * com o encargo — na prática, o sistema já opera com o ECR.
+   */
+  C.anoReferencia = function (fin) {
+    const anos = fin && fin.anos;
+    if (!anos || !anos.length) return null;
+    const e = fin.ecr;
+    if (e && e.modo === 'incluso' && !(anos[0].ecrMes > 0) && e.primeiro && e.primeiro.n === 2 && anos[1]) return anos[1];
+    return anos[0];
+  };
+
+  /** Redução da conta com o sistema no ano (fração). */
+  C.reducaoConta = function (a) { return a && a.contaSem > 0 ? 1 - a.contaCom / a.contaSem : 0; };
+
   /** Fluxo de caixa de um sistema FV no grupo B convencional (mantido para compatibilidade). */
   C.financeiro = function (o) {
     return App.Energia.fluxo({

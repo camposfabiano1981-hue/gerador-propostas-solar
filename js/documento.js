@@ -220,7 +220,12 @@ window.App = window.App || {};
     const a1 = f.anos[0];
     const wTexto = Math.round(5943600 * k); // largura útil em EMU
     const abrir = function (texto, sub, quebra, topo) { tituloSecao(String(++sec), texto, sub, quebra, topo).forEach(function (n) { b.push(n); }); };
-    const reducao = a1.contaSem > 0 ? 1 - a1.contaCom / a1.contaSem : 0;
+    // destaques: 1º ano ou, com o ECR incluído e cobrado a partir do 2º ano, o 1º ano com o encargo (C.anoReferencia)
+    const aRef = C.anoReferencia(f) || a1;
+    const refEcr = aRef !== a1;
+    const ecoMesRef = refEcr ? aRef.economiaMes : f.economiaMes1;
+    const ecoAnoRef = refEcr ? aRef.economiaMes * 12 : f.economiaAno1;
+    const reducao = C.reducaoConta(aRef);
     const pct = Math.round(reducao * 100);
     const validoAte = U.dataBR(somarDias(p.data, p.validadeDias || emp.validadeDias || 5));
     const fone = String(emp.telefone || '').trim();
@@ -271,7 +276,7 @@ window.App = window.App || {};
       if (temFV) chips.push(chip(U.kwp(r.kwp) + ' kWp', 'potência'), chip('≈ ' + U.fmt(r.geracaoMensal, 0) + ' kWh', 'geração por mês'));
       if (temArm) chips.push(chip(U.fmtSmart(arm.capInstalada, 2) + ' kWh', 'armazenamento'));
       chips.splice(2);
-      chips.push(chip(f.economiaMes1 > 0 ? reais(f.economiaMes1) : U.brl(r.total), f.economiaMes1 > 0 ? 'economia por mês*' : 'investimento', true));
+      chips.push(chip(ecoMesRef > 0 ? reais(ecoMesRef) : U.brl(r.total), ecoMesRef > 0 ? 'economia por mês*' : 'investimento', true));
     }
     while (chips.length < 3) chips.unshift(chip(r.tecnologia ? r.tecnologia.split(' ')[0] : '—', 'tecnologia'));
     // grade: margem, destaque, vão, destaque, vão, destaque, margem (os vãos azuis separam os destaques)
@@ -285,7 +290,7 @@ window.App = window.App || {};
         celCapa(P([R('Emitida em ', { color: TXT_CLARO, sz: 18 }), R(U.dataBR(p.data), { b: true, color: BRANCO, sz: 18 })]), 3060, { span: 2 }),
         celCapa(P([R('Válida até ', { color: TXT_CLARO, sz: 18 }), R(validoAte, { b: true, color: BRANCO, sz: 18 })]), 3060, { span: 3 })]),
       TR([celCapa([T('Responsável: ' + (emp.responsavel || emp.razao) + (fone ? ' · WhatsApp ' + fone : ''), { after: 20 }, { color: TXT_CLARO, sz: 18 }),
-        (og ? comDiesel : f.economiaMes1 > 0) ? T(og ? '*comparado ao gerador a diesel no 1º ano, detalhado nas páginas seguintes' : '*estimativa do 1º ano, detalhada nas páginas seguintes', { after: 160 }, { color: '93C5FD', sz: 15 }) : P([], { after: 160 })], 9360, { span: 7 })])
+        (og ? comDiesel : ecoMesRef > 0) ? T(og ? '*comparado ao gerador a diesel no 1º ano, detalhado nas páginas seguintes' : (refEcr ? '*estimativa de ' + aRef.ano + ', já com o ECR, detalhada nas páginas seguintes' : '*estimativa do 1º ano, detalhada nas páginas seguintes'), { after: 160 }, { color: '93C5FD', sz: 15 }) : P([], { after: 160 })], 9360, { span: 7 })])
     ], { manterJunto: true }));
     b.push(T(emp.razao + '  │  CNPJ ' + emp.cnpj + (emp.registro ? '  │  ' + emp.registroTipo + ' ' + emp.registro : ''), { before: 160, jc: 'center', sectPr: 'capa' }, { color: CINZA, sz: 16 }));
 
@@ -422,14 +427,14 @@ window.App = window.App || {};
         benef.push(['🛡️', 'Sem reajuste de tarifa', 'A energia é sua: não depende de concessionária nem do preço do combustível.']);
         benef.push(['📱', 'Acompanhamento no celular', 'Veja a geração e a carga das baterias pelo aplicativo do inversor.']);
       }
-      if (pct > 0 && !og) benef.push(['💰', 'Conta ' + pct + '% menor', 'De ' + valorCurto(a1.contaSem) + ' para cerca de ' + valorCurto(a1.contaCom) + ' por mês no primeiro ano.']);
+      if (pct > 0 && !og) benef.push(['💰', 'Conta ' + pct + '% menor', 'De ' + valorCurto(aRef.contaSem) + ' para cerca de ' + valorCurto(aRef.contaCom) + ' por mês ' + (refEcr ? 'em ' + aRef.ano + ', já com o ECR.' : 'no primeiro ano.')]);
       if (!og) {
       benef.push(['🛡️', 'Proteção contra reajustes', 'A energia que você produz não sofre os aumentos anuais da tarifa.']);
       benef.push(['🏠', 'Imóvel valorizado', 'Um sistema solar é um diferencial na venda ou na locação do imóvel.']);
       if (f.co2t > 0) benef.push(['🌱', U.fmt(f.co2t, 0) + ' t de CO₂ evitadas', 'Energia limpa e renovável ao longo dos ' + H + ' anos de operação.']);
       if (temArm) benef.push(['🔋', 'Energia na falta de luz', 'As cargas essenciais continuam funcionando durante as quedas da rede.']);
       benef.push(['📱', 'Acompanhamento no celular', 'Veja a geração em tempo real pelo aplicativo do inversor.']);
-      if (pFin && f.economiaMes1 > pFin.parcela) benef.push(['💳', 'Pagamento que cabe no bolso', 'No financiamento em ' + pFin.prazo + ', a parcela é menor que a economia do mês.']);
+      if (pFin && ecoMesRef > pFin.parcela) benef.push(['💳', 'Pagamento que cabe no bolso', 'No financiamento em ' + pFin.prazo + ', a parcela é menor que a economia do mês.']);
       }
       b.push(grade(benef.slice(0, 6), 2, function (x, w) {
         return TC([P([R(x[0] + '  ', { sz: 24 }), R(x[1], { b: true, sz: 21 })], { after: 30 }), T(x[2], null, { color: '475569', sz: 17 })],
@@ -622,7 +627,7 @@ window.App = window.App || {};
     ] : [
       { rot: 'Investimento', valor: U.brl(r.total), sub: maxParcelas > 1 ? 'à vista ou parcelado em até ' + maxParcelas + 'x' : 'à vista' },
       { rot: 'O investimento volta em', valor: f.paybackSimples != null ? U.anosMeses(f.paybackSimples) : 'mais de ' + H + ' anos', sub: 'depois disso, a economia é lucro', tom: 'ouro' },
-      { rot: 'Economia no 1º ano', valor: valorCurto(f.economiaAno1), sub: '≈ ' + valorCurto(f.economiaMes1) + ' por mês', tom: 'verde' },
+      { rot: refEcr ? 'Economia em ' + aRef.ano : 'Economia no 1º ano', valor: valorCurto(ecoAnoRef), sub: '≈ ' + valorCurto(ecoMesRef) + ' por mês' + (refEcr ? ', já com o ECR' : ''), tom: 'verde' },
       { rot: 'Rentabilidade (TIR)', valor: f.tir != null ? U.fmt(f.tir * 100, 1) + '% a.a.' : (f.tirAcima ? 'acima de 1.000% a.a.' : '—'), sub: 'a ' + (prem.tmaNome || 'SELIC') + ' está em ' + U.fmt(prem.tma * 100, 2) + '% a.a.', tom: 'verde' },
       { rot: 'Economia em ' + H + ' anos', valor: valorCurto(f.economiaTotal), sub: (r.total > 0 ? U.fmt(f.economiaTotal / r.total, 1) + ' vezes o valor investido · ' : '') + 'reajuste de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano' },
       temFV && geracao25 > 0
@@ -671,7 +676,7 @@ window.App = window.App || {};
       return {
         rot: partes[0], valor: (parseInt(pg.prazo, 10) || 1) + ' × ' + U.brl(pg.parcela), sz: 26,
         sub: [detalhe, semAcrescimo ? (/sem acr/i.test(detalhe) ? '' : 'sem acréscimo') : 'total ' + U.brl(pg.total)].filter(Boolean).join(' · '),
-        nota: og ? (comDiesel && f.economiaMes1 > pg.parcela ? 'parcela menor que o gasto com diesel do mês' : '') : (f.economiaMes1 > pg.parcela ? 'parcela menor que a economia do mês' : '')
+        nota: og ? (comDiesel && f.economiaMes1 > pg.parcela ? 'parcela menor que o gasto com diesel do mês' : '') : (ecoMesRef > pg.parcela ? 'parcela menor que a economia do mês' : '')
       };
     });
     if (comoPagar.length) {
@@ -734,15 +739,16 @@ window.App = window.App || {};
       return TC([T(rot, { after: 20 }, { color: cor, sz: 17 }), T(valor, { after: 20 }, { b: true, color: cor, sz: 30 }), T(sub, null, { color: cor, sz: 16 })],
         { w: w, fill: fundo, borda: { sz: 4, cor: fundo }, mar: { t: 140, b: 140, l: 200, r: 120 } });
     };
-    const cmes = r.contasMes;
+    const cmes = refEcr ? null : r.contasMes; // a faixa mensal é a do 1º ano
     const faixaMes = cmes && cmes.max - cmes.min > 0.5
       ? ' · ao longo do ano, varia de ' + reais(cmes.min) + ' (' + C.MESES_CURTOS[cmes.mesMin] + ') a ' + reais(cmes.max) + ' (' + C.MESES_CURTOS[cmes.mesMax] + ')' : '';
     b.push(TBL([2900, 400, 2900, 260, 2900], [TR([
-      caixa('Conta hoje', U.brl(a1.contaSem), 'por mês', 'F1F5F9', '334155', 2900),
+      refEcr ? caixa('Conta ' + semRot.toLowerCase() + ' em ' + aRef.ano, U.brl(aRef.contaSem), 'por mês, com o reajuste da tarifa', 'F1F5F9', '334155', 2900)
+        : caixa('Conta hoje', U.brl(a1.contaSem), 'por mês', 'F1F5F9', '334155', 2900),
       TC(T('➜', { jc: 'center' }, { color: CINZA, sz: 28 }), { w: 400, semBorda: true }),
-      caixa('Conta ' + comRot.toLowerCase(), U.brl(a1.contaCom), 'por mês' + faixaMes, 'EFF6FF', AZUL, 2900),
+      caixa('Conta ' + comRot.toLowerCase() + (refEcr ? ' em ' + aRef.ano : ''), U.brl(aRef.contaCom), refEcr ? 'por mês, já com o ECR' : 'por mês' + faixaMes, 'EFF6FF', AZUL, 2900),
       espaco(260),
-      caixa('Você economiza', U.brl(f.economiaMes1), 'por mês · ' + valorCurto(f.economiaAno1) + ' no 1º ano', '15803D', BRANCO, 2900)
+      caixa('Você economiza', U.brl(ecoMesRef), refEcr ? 'por mês · ' + valorCurto(ecoAnoRef) + ' em ' + aRef.ano + ' (' + pct + '% menos)' : 'por mês · ' + valorCurto(f.economiaAno1) + ' no 1º ano', '15803D', BRANCO, 2900)
     ], false, { naoQuebrar: true })]));
     const infos = [];
     infos.push(['Por que a conta não zera?', grupoA
@@ -841,7 +847,9 @@ window.App = window.App || {};
       // em destaque, a coluna com os valores desta proposta
       const cel = function (v, desta, cor) { return desta ? { t: v, b: true, color: cor } : { t: v }; };
       const lin = function (rot, vs, vc, cor) { return [rot, cel(vs, !ecrIncl, cor), cel(vc, ecrIncl, cor)]; };
+      const pctR = function (a) { return U.fmt(C.reducaoConta(a) * 100, 0) + '%'; };
       const linE = [
+        lin('Redução da conta de luz em ' + p1.ano, pctR(s1), pctR(c1), '15803D'),
         lin('Conta com energia solar em ' + p1.ano + ' (por mês)', reais(s1.contaCom), reais(c1.contaCom)),
         lin('Você economiza por mês em ' + p1.ano, reais(s1.economiaMes), reais(c1.economiaMes), '15803D'),
         lin('Economia em ' + H + ' anos', valorCurto(S.economiaTotal), valorCurto(K.economiaTotal), '15803D'),

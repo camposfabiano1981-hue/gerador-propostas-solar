@@ -245,10 +245,11 @@ window.App = window.App || {};
       if (r.incluiFV && r.modulo) { placaDoCadastro(inst.placas.modulo, r.modulo); inst.placas.modulo.quantidade = r.nModulos || ''; }
       if (r.incluiFV && r.inversor) { placaDoCadastro(inst.placas.inversor, r.inversor); inst.placas.inversor.quantidade = r.nInversores || ''; }
       inst.checklistInstalacao = checklistPadrao(ctx.textos, r.micro);
-      const a1 = r.fin && r.fin.anos && r.fin.anos[0];
+      // mesmo ano de referência da proposta (com o ECR incluído a partir do 2º ano, o 1º ano com o encargo)
+      const aRef = r.fin && App.Calc.anoReferencia(r.fin);
       inst.geracaoMes = r.incluiFV ? U.round(r.geracaoMensal, 0) : 0;
-      inst.economiaMes = r.fin ? U.round(r.fin.economiaMes1, 2) : 0;
-      inst.reducaoPct = a1 && a1.contaSem > 0 ? U.round((1 - a1.contaCom / a1.contaSem) * 100, 0) : 0;
+      inst.economiaMes = aRef ? U.round(aRef.economiaMes, 2) : 0;
+      inst.reducaoPct = aRef && aRef.contaSem > 0 ? U.round(App.Calc.reducaoConta(aRef) * 100, 0) : 0;
       inst.consumoMes = U.round(U.numOr(r.consumoMedio, 0), 0);
       inst.monitoramento = r.incluiFV ? (r.monitoramento || '') : '';
       inst.segmento = r.grupo === 'A' ? 'industrial' : (String(r.classe || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(' ')[0].replace('poder', 'publico') || 'residencial');

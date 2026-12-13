@@ -4250,5 +4250,39 @@
     ok('ECR no grupo B: usa a tarifa SCEE do cadastro', rB.ecr && rB.ecr.tarifaSCEE === 0.55);
   })();
 
+  // ---------------------------------------------------------------- ECR: percentual de economia e destaques da proposta (ano de referência)
+  (function () {
+    const ctxE = ctxReferencia();
+    const logo = { w: 1400, h: 752 };
+    const pI = Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso' }); // proposta de 2026, ECR a partir de 2027
+    const rI = C.calcular(pI, ctxE), fI = rI.fin, a27 = fI.anos[1];
+    ok('ano de referência: proposta de 2026 com o ECR incluído usa 2027, o 1º ano com o encargo', C.anoReferencia(fI) === a27 && a27.ano === 2027 && a27.ecrMes > 0);
+    const rN = C.calcular(propostaReferencia(ctxE), ctxE), rC = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo' }), ctxE);
+    ok('ano de referência: sem o ECR e só no comparativo, o 1º ano', C.anoReferencia(rN.fin) === rN.fin.anos[0] && C.anoReferencia(rC.fin) === rC.fin.anos[0]);
+    const prL = U.clone(ctxE.premissas); prL.ecr = Object.assign({}, prL.ecr, { inicio: 2029 });
+    const rL = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso', premissas: prL }), ctxE);
+    ok('ano de referência: ECR que começa só depois do 2º ano não muda os destaques', C.anoReferencia(rL.fin) === rL.fin.anos[0]);
+    const pct27 = Math.round(C.reducaoConta(a27) * 100);
+    perto('redução da conta em 2027 com o ECR = 1 − (conta com o sistema ÷ conta sem o sistema)', C.reducaoConta(a27), 1 - (fI.ecr.sem.anos[1].contaCom + a27.ecrMes) / a27.contaSem, 1e-12);
+    ok('redução com o ECR menor que sem o ECR', C.reducaoConta(a27) < C.reducaoConta(fI.ecr.sem.anos[1]));
+    const tI = (function () { const pt = []; (function andar(nos) { (nos || []).forEach(function (n) { if (n.tipo === 'p') pt.push(n.filhos.filter(function (x) { return x.tipo === 'r'; }).map(function (x) { return x.texto; }).join('')); andar(n.linhas); andar(n.celulas); if (n.tipo !== 'p') andar(n.filhos); }); })(App.Documento.montar(pI, rI, ctxE, ctxE.clientes[0], logo).corpo); return pt; })();
+    const tx = tI.join('\n');
+    ok('capa com o ECR incluído: percentual de 2027, já com o encargo', tI.indexOf('conta de luz ' + pct27 + '% menor') >= 0 || tI.indexOf('Conta ' + pct27 + '% menor') >= 0, pct27);
+    ok('cartão "Conta X% menor" com os valores de 2027 e a menção ao ECR', /em 2027, já com o ECR\./.test(tx) && new RegExp('💰  Conta ' + pct27 + '% menor').test(tx) &&
+      tx.indexOf('De ' + U.brl(Math.round(a27.contaSem)).replace(/,00$/, '') + ' para cerca de ' + U.brl(Math.round(a27.contaCom)).replace(/,00$/, '') + ' por mês em 2027') >= 0);
+    ok('quadros de "Quanto você economiza" em 2027 com o ECR', tI.indexOf('Conta com energia solar em 2027') >= 0 && tI.indexOf('Conta sem energia solar em 2027') >= 0 && tI.indexOf(U.brl(a27.contaCom)) >= 0 &&
+      tI.indexOf(U.brl(a27.economiaMes)) >= 0 && /em 2027 \(\d+% menos\)/.test(tx) && tI.indexOf('por mês, já com o ECR') >= 0);
+    ok('cartão de economia e nota da capa em 2027, já com o ECR', tI.indexOf('Economia em 2027') >= 0 && /\*estimativa de 2027, já com o ECR/.test(tx));
+    ok('comparativo do ECR com a redução da conta sem × com', tI.indexOf('Redução da conta de luz em 2027') >= 0 && tI.indexOf(Math.round(C.reducaoConta(fI.ecr.sem.anos[1]) * 100) + '%') >= 0 && tI.indexOf(pct27 + '%') >= 0);
+    const tN = textoModelo(App.Documento.montar(propostaReferencia(ctxE), rN, ctxE, ctxE.clientes[0], logo));
+    const pct26 = Math.round(C.reducaoConta(rN.fin.anos[0]) * 100);
+    ok('sem o ECR: capa e quadros continuam no 1º ano', (tN.indexOf('conta de luz ' + pct26 + '% menor') >= 0 || tN.indexOf('Conta ' + pct26 + '% menor') >= 0) && tN.indexOf('Conta hoje') >= 0 && tN.indexOf('Economia no 1º ano') >= 0);
+    const tC = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo' }), rC, ctxE, ctxE.clientes[0], logo));
+    ok('só o comparativo: destaques no 1º ano, sem o ECR, e a redução sem × com na página do ECR', tC.indexOf('Conta hoje') >= 0 && tC.indexOf('Redução da conta de luz em 2027') >= 0);
+    // instalação criada da proposta: a mesma redução prevista
+    const inst = App.Instalacao && App.Instalacao.deProposta ? App.Instalacao.deProposta(Object.assign(U.clone(pI), { id: 'p-ecr' }), Object.assign(ctxE, { clientes: ctxE.clientes })) : null;
+    ok('instalação: redução prevista e economia do mês iguais às da proposta (2027 com o ECR)', !inst || (inst.reducaoPct === pct27 && Math.abs(inst.economiaMes - U.round(a27.economiaMes, 2)) < 1e-9), inst && { red: inst.reducaoPct, eco: inst.economiaMes });
+  })();
+
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
 })();
