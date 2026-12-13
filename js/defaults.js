@@ -151,6 +151,14 @@ window.App = window.App || {};
     // gestaoPontos: consumo comandado no horário de sol (automação e hábitos), em fração da geração, quando a proposta não informa as cargas;
     // kitGestao: medidor inteligente + relés, ao cliente. Bateria: módulo LiFePO4 48 V instalado e acréscimo do inversor híbrido por kW, ao cliente.
     otimizacao: { padrao: 'nao', gestaoPontos: 0.25, kitGestao: 1500, bateriaKwh: 5.12, bateriaPreco: 9000, hibridoPorKw: 1000, maxModulos: 6 },
+    // Tarifa Hora Certa (ANEEL, aprovada em 11/12/2026): baixa tensão com três postos (ponta de 3 h no início da noite, intermediário 1 h antes
+    // e 1 h depois, fora de ponta no resto e nos fins de semana). Entrada automática por etapas de consumo médio (abril de cada ano) e, para
+    // novas conexões de geração distribuída, a partir de 90 dias da publicação, sem opção de saída. padrao: 'auto' | 'sempre' | 'nao'.
+    // Perfis: parcela do consumo mensal na ponta e no intermediário, quando a proposta não informa (residencial ≈ simulação da ANEEL).
+    horaCerta: {
+      padrao: 'auto', corteNovasGD: '2027-03-15', ano1: 2028, kwh1: 1800, ano2: 2029, kwh2: 1000, ano3: 2031, kwh3: 500,
+      resPonta: 0.10, resInter: 0.07, rurPonta: 0.08, rurInter: 0.06, comPonta: 0.08, comInter: 0.07
+    },
     hibrido: {
       dod: 0.90,
       // eficiência do ciclo bateria + inversor (híbrido com bateria no barramento CC: 92–97%)
@@ -570,9 +578,17 @@ window.App = window.App || {};
       branca: { ponta: 2.3499, intermediario: 1.5587, foraPonta: 1.0066 },
       verde: { ponta: 3.0929, foraPonta: 0.6299, demanda: 46.48 },
       azul: { ponta: 0.8691, foraPonta: 0.6299, demandaPonta: 91.58, demandaForaPonta: 46.48 },
-      horarioPonta: '',
       tusdFioB: 0.4495,
       tarifaSCEE: 0.9088,
+      // Tarifa Hora Certa por classe (= Tarifa Branca da REH 3.582/2026, com tributos): tarifas, TUSD Fio B e tarifa SCEE de cada posto;
+      // TE dos postos em R$/MWh (só a razão importa: converte os créditos entre postos)
+      horaCerta: {
+        te: { fp: 309.25, i: 309.25, p: 493.40 },
+        B1: { foraPonta: 1.0066, intermediario: 1.5587, ponta: 2.3499, fioB: { fp: 0.2337, i: 0.7012, p: 1.1687 }, scee: { fp: 0.6540, i: 1.2061, p: 1.7582 } },
+        B2: { foraPonta: 1.0331, intermediario: 1.6383, ponta: 2.4826, fioB: { fp: 0.2562, i: 0.7687, p: 1.2811 }, scee: { fp: 0.6806, i: 1.2858, p: 1.8909 } },
+        B3: { foraPonta: 1.0596, intermediario: 1.7179, ponta: 2.6154, fioB: { fp: 0.2787, i: 0.8361, p: 1.3935 }, scee: { fp: 0.7071, i: 1.3654, p: 2.0237 } }
+      },
+      horarioPonta: 'Ponta das 18h às 21h; intermediário das 17h às 18h e das 21h às 22h (dias úteis)',
       vigencia: '2026-04-24',
       obs: 'REH ANEEL 3.582/2026 (vigência de 24/04/2026 a 07/04/2027). Sem tributos: B1, B2 e B3 R$ 0,98660/kWh (TUSD 0,66201 + TE 0,32459); ' +
         'TUSD Fio B R$ 0,34613/kWh; tarifa SCEE R$ 0,69981/kWh (TUSD 0,66201 + TE 0,03780); grupo A (A4) e branca da mesma resolução. ' +

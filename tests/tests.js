@@ -681,7 +681,7 @@
       const depois = S.list('equipamentos');
       const pa = S.get('propostas', 'pa');
       const rAuto = C.calcular(U.clone(pa), C.contexto());
-      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '17');
+      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '18');
       ok('migração v7: inversor usado fica inativo e arquivado', depois.some(function (e) { return e.id === 'inv-sofar-4' && e.ativo === false && e.arquivado; }));
       igual('migração v7: proposta automática fixa o inversor que já usava', pa.inversorId, invAuto.inversor.id);
       ok('migração v7: resultado da proposta automática inalterado', rAuto.nInversores === invAuto.nInversores && Math.abs(rAuto.total - invAuto.total) < 1e-6);
@@ -740,7 +740,7 @@
       S.migrar(15);
       const eqs = S.list('equipamentos');
       ok('migração v16: acrescenta os materiais de refrigeração que faltam e mantém o preço já editado', D.materiaisRefrigeracao.every(function (e) { return eqs.some(function (x) { return x.id === e.id; }); }) &&
-        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '17');
+        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '18');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -858,8 +858,8 @@
       const uso = function (id) { return S.get('equipamentos', id).uso; };
       ok('migração v8: uso gravado (avulsa, ambas, solar)', uso('u-tomada') === 'avulsa' && uso('u-disjuntor') === 'ambas' && uso('mat-mc4') === 'solar');
       ok('migração v8: material das avulsas deixa de entrar automaticamente na solar', S.get('equipamentos', 'u-tomada').autoIncluir === false);
-      igual('migração v8 → v17: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
-        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '17 ok');
+      igual('migração v8 → v18: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
+        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '18 ok');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -2570,7 +2570,7 @@
       const g1 = S.get('instalacoes', 'mi1'), g2 = S.get('instalacoes', 'mi2'), g3 = S.get('instalacoes', 'mi3');
       ok('migração v14: obra antiga com todas as etapas concluídas continua concluída (data da última etapa)', I.status(g1) === 'concluida' && g1.conclusao.data === '2026-09-15' && g1.conclusao.legado && I.dataConclusao(g1) === '2026-09-15', g1.conclusao);
       ok('migração v14: obra em andamento e conclusão pelo botão ficam como estavam', !g2.conclusao && I.status(g2) === 'andamento' && g3.conclusao.data === '2026-10-01' && !g3.conclusao.legado);
-      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '17');
+      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '18');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -4203,13 +4203,15 @@
       const m = S.get('concessionarias', 'energisa-ms');
       ok('migração v17: Energisa MS de fábrica recebe as tarifas de 2026, a SCEE, a branca, a verde e a azul', m.tarifas.B1 === em.tarifas.B1 && m.tusdFioB === em.tusdFioB &&
         m.tarifaSCEE === em.tarifaSCEE && m.branca.ponta === em.branca.ponta && m.verde.demanda === em.verde.demanda && m.azul.demandaPonta === em.azul.demandaPonta && m.obs === em.obs, m);
-      ok('migração v17: data de alteração renovada (a nuvem leva aos outros aparelhos) e versão da base', m.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '17');
+      ok('migração v17: data de alteração renovada (a nuvem leva aos outros aparelhos) e versão da base', m.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '18');
       ok('migração v17: outras concessionárias não mudam', S.get('concessionarias', 'outra').tarifas.B1 === 0.9762 && S.get('concessionarias', 'outra').atualizadoEm === '2025-01-01T00:00:00.000Z');
       const editada = Object.assign(U.clone(antiga), { tarifas: { B1: '1,10', B2: 0.72, B3: 0.98 } });
       localStorage.setItem('gsp.col.concessionarias', JSON.stringify([editada]));
       S.migrar(16);
       const e = S.get('concessionarias', 'energisa-ms');
-      ok('migração v17: cadastro editado pelo usuário fica como está', e.tarifas.B1 === '1,10' && e.tusdFioB === 0.32 && !e.tarifaSCEE && e.atualizadoEm === '2025-01-01T00:00:00.000Z');
+      ok('migração v17: cadastro editado pelo usuário fica como está (tarifas, Fio B e SCEE)', e.tarifas.B1 === '1,10' && e.tusdFioB === 0.32 && !e.tarifaSCEE);
+      ok('migração v18: o cadastro editado recebe só a Tarifa Hora Certa e o horário de ponta', e.horaCerta && e.horaCerta.B1.ponta === em.horaCerta.B1.ponta && e.horaCerta.te.p === 493.40 &&
+        /18h às 21h/.test(e.horarioPonta) && e.atualizadoEm > '2026-01-01');
       // propostas já feitas com o cadastro de fábrica: continuam com os números que o cliente recebeu
       const ctxM = ctxReferencia();
       const locM = Object.assign(U.clone(ctxM.localidades[0]), { id: 'loc-em', concessionariaId: 'energisa-ms' });
@@ -4339,6 +4341,85 @@
       tx.indexOf('Os melhores horários para ligar as cargas') >= 0 && tx.indexOf('12h') >= 0 && /Lavar, passar e louça/.test(t) && tx.indexOf('Gestão de cargas: o sistema decide por você') >= 0);
     const tS = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso' }), C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso' }), ctxO), ctxO, ctxO.clientes[0], logo)).join('\n');
     ok('proposta sem o controle de injeção: sem as páginas', !/Menor injeção, menor conta|Como diminuir a injeção|A melhor solução para você/.test(tS));
+  })();
+
+  // ---------------------------------------------------------------- Tarifa Hora Certa (ANEEL, 11/12/2026): postos, créditos pela razão das TEs, Fio B e ECR por posto, entrada
+  (function () {
+    const em = D.concessionarias.find(function (c) { return c.id === 'energisa-ms'; });
+    const tHC = E.tarifasHoraCerta(em, 'B1');
+    ok('Hora Certa: tarifas e componentes da Energisa MS (B1)', tHC.modalidade === 'horacerta' && tHC.ponta === 2.3499 && tHC.inter === 1.5587 && tHC.fp === 1.0066 &&
+      tHC.te.p === 493.40 && tHC.fioBPostos.p === 1.1687 && tHC.sceePostos.fp === 0.654 && !tHC.faltando.length);
+    ok('Hora Certa: B3 com as próprias tarifas; sem cadastro próprio, usa a Branca', E.tarifasHoraCerta(em, 'B3').ponta === 2.6154 &&
+      E.tarifasHoraCerta({ branca: { ponta: 2, intermediario: 1.5, foraPonta: 0.9 } }, 'B1').ponta === 2 && !E.tarifasHoraCerta({ branca: { ponta: 2, intermediario: 1.5, foraPonta: 0.9 } }, 'B1').te);
+    const cHC = E.consumoHoraCerta(600, 0.10, 0.07);
+    ok('Hora Certa: consumo dividido pelos postos (10% ponta, 7% intermediário)', Math.abs(cHC.p - 60) < 1e-9 && Math.abs(cHC.i - 42) < 1e-9 && Math.abs(cHC.fp - 498) < 1e-9);
+    const ap = E.aplicar(tHC, { p: 60, i: 42, fp: 100 }, null, { G: 300, s: 0 }, null);
+    const rP = 309.25 / 493.40;
+    ok('Hora Certa: créditos abatem fora de ponta, intermediário (TE igual: 1 para 1) e ponta pela razão das TEs (REN 1.000, art. 655-G)',
+      Math.abs(ap.compPostos.fp - 100) < 1e-9 && Math.abs(ap.compPostos.i - 42) < 1e-9 && Math.abs(ap.compPostos.p - 60) < 1e-9 &&
+      Math.abs(ap.creditoSobra - (300 - 100 - 42 - 60 / rP)) < 1e-9, ap);
+    const apV = E.aplicar(Object.assign({}, tHC, { te: null }), { p: 60, i: 42, fp: 100 }, null, { G: 300, s: 0 }, null);
+    perto('sem a TE dos postos: a conversão continua pela tarifa (comportamento anterior)', apV.creditoSobra, Math.max(0, (200 * 1.0066 - 42 * 1.5587 - 60 * 2.3499)) / 1.0066, 1e-9);
+    const contaHC = E.conta(tHC, ap.c, null, { cosip: 0, disp: 0, compensada: ap.compensada, compPostos: ap.compPostos, fioBPostos: { fp: 0.2, i: 0.5, p: 1 }, ecrPostos: { fp: 0.1, i: 0.2, p: 0.3 } }, D.premissas);
+    perto('Hora Certa: Fio B por posto sobre a energia compensada em cada posto', contaHC.fioBCalculado, 100 * 0.2 + 42 * 0.5 + 60 * 1, 1e-9);
+    perto('Hora Certa: ECR por posto', contaHC.ecr, 100 * 0.1 + 42 * 0.2 + 60 * 0.3, 1e-9);
+    perto('ECR de um posto = fator × (SCEE − Fio B pago) × reajuste', E.ecrPosto({ fator: 0.524, inicio: 2027 }, 2027, 1.7582, 1.1687, 0.75, 1), 0.524 * (1.7582 - 1.1687 * 0.75), 1e-12);
+    // regras de entrada
+    const ctxHC = ctxReferencia();
+    ctxHC.concessionarias = [Object.assign(U.clone(em), { id: 'c1' })];
+    const pBase = function (x) { return Object.assign(propostaReferencia(ctxHC), x); };
+    const hcDe = function (x) { return C.calcular(pBase(x), ctxHC).horaCerta; };
+    ok('entrada automática: consumo de 650 kWh/mês → etapa de abril de 2031', hcDe({ horaCerta: 'auto' }).desde === 2031 && hcDe({ horaCerta: 'auto' }).desdeSem === 2031);
+    ok('entrada automática: 1.200 kWh/mês → 2029; 1.900 kWh/mês → 2028', hcDe({ horaCerta: 'auto', consumoMedio: 1200 }).desde === 2029 && hcDe({ horaCerta: 'auto', consumoMedio: 1900 }).desde === 2028);
+    const rBaixo = C.calcular(pBase({ horaCerta: 'auto', consumoMedio: 400 }), ctxHC);
+    ok('abaixo de 500 kWh/mês: adesão voluntária, não considerada (aviso)', !rBaixo.horaCerta && rBaixo.alertas.some(function (a) { return /adesão voluntária/.test(a.msg); }));
+    const nova = hcDe({ horaCerta: 'auto', data: '2027-04-01' });
+    ok('nova conexão de GD após o corte: com o sistema já entra; sem o sistema, só pela etapa de consumo', nova.desde === 2027 && nova.desdeSem === 2031 && /sem opção de saída/.test(nova.motivo));
+    ok('nova conexão abaixo de 500 kWh/mês: com o sistema entra; sem o sistema, nunca', hcDe({ horaCerta: 'auto', data: '2027-04-01', consumoMedio: 400 }).desdeSem === null);
+    ok('modos "desde o início", "a partir de um ano" e "não considerar"', hcDe({ horaCerta: 'sempre' }).desde === 2026 && hcDe({ horaCerta: 'ano', horaCertaAno: 2030 }).desde === 2030 &&
+      !hcDe({ horaCerta: 'nao' }) && !hcDe({}));
+    ok('perfil padrão por classe e o informado na proposta', hcDe({ horaCerta: 'sempre' }).perfil.p === 0.10 && hcDe({ horaCerta: 'sempre', classe: 'Rural B2' }).perfil.p === 0.08 &&
+      hcDe({ horaCerta: 'sempre', classe: 'Comercial B3' }).perfil.i === 0.07 && hcDe({ horaCerta: 'sempre', horaCertaPonta: 0.2 }).perfil.p === 0.2);
+    ok('Hora Certa só no grupo B convencional', !hcDe({ horaCerta: 'sempre', modalidade: 'verde', ligacao: 'tri', consumoPonta: 1500, consumoForaPonta: 13500, demandaContratada: 60, tarifaPonta: 2.6, tarifaForaPonta: 0.52, tarifaDemanda: 38 }));
+    // fluxo
+    const rS = C.calcular(pBase({ horaCerta: 'sempre' }), ctxHC), rN = C.calcular(pBase({}), ctxHC);
+    const a1 = rS.fin.anos[0], n1 = rN.fin.anos[0];
+    ok('fluxo na Hora Certa: sem solar, a conta fica menor que na convencional (10% na ponta)', a1.horaCerta && a1.contaSem < n1.contaSem);
+    ok('fluxo na Hora Certa: com solar, a conta fica maior (Fio B da ponta e crédito a 62,7%) e a economia menor', a1.contaCom > n1.contaCom && a1.economiaMes < n1.economiaMes && a1.compPostos.p > 0);
+    ok('comparativo convencional × Hora Certa no 1º ano da Hora Certa', rS.horaCerta.comparativo && rS.horaCerta.comparativo.ano === 2026 && Math.abs(rS.horaCerta.comparativo.conv.contaCom - n1.contaCom) < 1e-9 &&
+      rS.horaCerta.comparativo.fin.hc.payback >= rS.horaCerta.comparativo.fin.conv.payback);
+    const rA = C.calcular(pBase({ horaCerta: 'auto' }), ctxHC);
+    ok('etapa de 2031: até 2030 na convencional, a partir de 2031 na Hora Certa', !rA.fin.anos[4].horaCerta && rA.fin.anos[5].horaCerta && rA.fin.anos[5].ano === 2031 &&
+      Math.abs(rA.fin.anos[0].contaCom - n1.contaCom) < 1e-9);
+    const rG = C.calcular(pBase({ horaCerta: 'auto', data: '2027-04-01' }), ctxHC), rGc = C.calcular(pBase({ data: '2027-04-01' }), ctxHC);
+    ok('nova conexão: conta sem o sistema continua a convencional até a etapa (economia justa)', rG.fin.anos[0].horaCerta && !rG.fin.anos[0].horaCertaSem &&
+      Math.abs(rG.fin.anos[0].contaSem - rGc.fin.anos[0].contaSem) < 1e-9 && rG.fin.anos[4].horaCertaSem);
+    ok('alerta com o ano, o motivo e o perfil', rA.alertas.some(function (a) { return /Tarifa Hora Certa a partir de 2031 \(consumo médio a partir de 500 kWh\/mês/.test(a.msg) && /10% do consumo na ponta/.test(a.msg); }));
+    igual('novas propostas: Hora Certa automática (padrão das premissas)', C.novaProposta(Object.assign(ctxReferencia(), { empresa: D.empresa })).horaCerta, 'auto');
+    // controle de injeção na Hora Certa: a bateria vale a tarifa de ponta
+    const oHC = C.calcular(pBase({ horaCerta: 'sempre', otimizacao: 'sim' }), ctxHC).otimizacao;
+    ok('controle de injeção na Hora Certa: kWh guardado na bateria vale a tarifa de ponta', oHC.valor.bateriaNaPonta && Math.abs(oHC.valor.bateria - 2.3499 * 0.92) < 1e-9);
+    // documento
+    const logo = { w: 1400, h: 752 };
+    const tx = textoModelo(App.Documento.montar(pBase({ horaCerta: 'auto' }), rA, ctxHC, ctxHC.clientes[0], logo)), t = tx.join('\n');
+    ok('proposta: página "Tarifa Hora Certa na sua conta" com a entrada, os postos, os créditos e o comparativo', tx.indexOf('Tarifa Hora Certa na sua conta') >= 0 && tx.indexOf('Para você: a partir de 2031') >= 0 &&
+      tx.indexOf('Os horários e as tarifas da Energisa MS') >= 0 && tx.indexOf('Os seus créditos na Hora Certa') >= 0 && tx.indexOf('0,627 kWh') >= 0 && tx.indexOf('Convencional × Hora Certa em 2031') >= 0 &&
+      tx.indexOf('Como pagar menos na Hora Certa') >= 0 && /Ponta das 18h às 21h/.test(t));
+    ok('proposta: legenda dos anos na Hora Certa e consideração', /Anos em roxo: Tarifa Hora Certa \(a partir de 2031\)/.test(t) && /a conta segue a Tarifa Hora Certa \(ANEEL, aprovada em 11\/12\/2026\)/.test(t));
+    const tN = textoModelo(App.Documento.montar(pBase({}), rN, ctxHC, ctxHC.clientes[0], logo)).join('\n');
+    ok('proposta sem a Hora Certa: sem a página nem a legenda', !/Tarifa Hora Certa/.test(tN));
+    // migração v18 não sobrescreve a Hora Certa cadastrada
+    const S = App.Store, chaves = ['col.concessionarias', 'v'], guardado = {};
+    chaves.forEach(function (k) { guardado[k] = localStorage.getItem('gsp.' + k); });
+    try {
+      const propria = Object.assign(U.clone(em), { horaCerta: { B1: { ponta: 9, intermediario: 5, foraPonta: 1 } }, horarioPonta: 'Minha ponta', atualizadoEm: '2025-01-01T00:00:00.000Z' });
+      localStorage.setItem('gsp.col.concessionarias', JSON.stringify([propria]));
+      S.migrar(17);
+      const x = S.get('concessionarias', 'energisa-ms');
+      ok('migração v18: Hora Certa e horário já cadastrados ficam como estão', x.horaCerta.B1.ponta === 9 && x.horarioPonta === 'Minha ponta' && x.atualizadoEm === '2025-01-01T00:00:00.000Z' && localStorage.getItem('gsp.v') === '18');
+    } finally {
+      chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
+    }
   })();
 
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };

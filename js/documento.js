@@ -731,6 +731,7 @@ window.App = window.App || {};
     /* ---------- QUANTO VOCÊ ECONOMIZA */
     // ECR (Lei 15.269/2025): 'incluso' = os valores já trazem o encargo; 'comparativo' = valores sem o ECR e uma página com o efeito
     const ecrD = temFV && !og && f.ecr ? f.ecr : null;
+    const hcD = !og && temFV && r.horaCerta ? r.horaCerta : null; // Tarifa Hora Certa (a partir de hcD.desde)
     const ecrIncl = !!(ecrD && ecrD.modo === 'incluso');
     const pctTxt = function (v) { return U.fmtSmart(v * 100, 1) + '%'; };
     if (!og) {
@@ -775,7 +776,7 @@ window.App = window.App || {};
           : 'Com o sistema, a conta soma o mínimo (disponibilidade), o Fio B (que sobe aos poucos pela Lei 14.300/2022)' + (ecrIncl ? ', o ECR' : '') + ' e a COSIP:')),
     { keepNext: true, after: 100 }, { color: GRAFITE, sz: 18 }));
     const ESMAECIDO = '94A3B8';
-    const colsT = [{ t: 'Ano', sub: ' ', w: 760, cor: AZUL, jc: 'left', v: function (a) { return [String(a.ano), { b: true, color: AZUL }]; } }];
+    const colsT = [{ t: 'Ano', sub: ' ', w: 760, cor: AZUL, jc: 'left', v: function (a) { return [String(a.ano), { b: true, color: a.horaCerta ? '7C3AED' : AZUL }]; } }];
     if (temFV) colsT.push({ t: 'Fio B', sub: 'cobrado', w: 760, cor: 'B45309', jc: 'center', v: function (a) { return [U.fmtSmart(a.pctFioB * 100, 0) + '%', { color: '92400E' }]; } });
     colsT.push({ t: semRot, sub: 'por mês', w: 1340, cor: '64748B', v: function (a) { return [reais(a.contaSem), { color: '475569' }]; } });
     const partes = [];
@@ -823,6 +824,7 @@ window.App = window.App || {};
     linhasT.push(TR([TC(P([R('Somando os ' + f.anos.length + ' anos, a economia na conta de luz chega a ', { color: BRANCO, sz: 20 }), R(valorCurto(somaEco), { b: true, color: BRANCO, sz: 24 })], { jc: 'center' }),
       { w: 9360, span: colsT.length, fill: '15803D', borda: { sz: 4, cor: '15803D' }, mar: { t: 90, b: 90, l: 160, r: 160 } })], false, { naoQuebrar: true }));
     b.push(TBL(LCT, linhasT));
+    if (hcD) b.push(T('Anos em roxo: Tarifa Hora Certa (a partir de ' + hcD.desde + ') — veja adiante.', { before: 40, after: 0 }, { color: '7C3AED', sz: 15 }));
     if (ecrD) {
       // página do ECR: o que é, a conta do encargo no primeiro ano em que ele vale e a comparação sem × com
       const p1 = ecrD.primeiro, s1 = ecrD.sem.anos[p1.n - 1], c1 = ecrD.com.anos[p1.n - 1];
@@ -868,6 +870,62 @@ window.App = window.App || {};
         'Valores com impostos; o tratamento tributário do ECR ainda não foi definido. Usar a energia no horário de sol, ou guardá-la em baterias, reduz o ECR.',
       { before: 80, after: 40 }, { color: CINZA, sz: 16 }));
     }
+    if (hcD) {
+      // Tarifa Hora Certa: o que é, quando entra, os postos e as tarifas, os créditos por posto e o comparativo com a convencional
+      const tH = hcD.t, cpH = hcD.comparativo;
+      const refConv = r.tarifas && r.tarifas.conv ? r.tarifas.conv : 0;
+      const varConv = function (v) { return refConv > 0 ? (v >= refConv ? '+' : '−') + U.fmt(Math.abs(v / refConv - 1) * 100, 0) + '%' : '—'; };
+      b.push(T('Tarifa Hora Certa na sua conta', { keepNext: true, quebra: true, before: 0, after: 100 }, { b: true, color: AZUL, sz: 26 }));
+      b.push(T('A ANEEL aprovou em 11/12/2026 a Tarifa Hora Certa, que substitui a Tarifa Branca: na baixa tensão, o preço da energia passa a variar com o horário — mais cara na ponta ' +
+        '(3 horas no início da noite), intermediária na hora antes e na hora depois, e mais barata no resto do dia, nos fins de semana e nos feriados. A entrada é automática, em etapas ' +
+        'pelo consumo médio, e as novas conexões de geração distribuída entram sem opção de saída.', { after: 80 }, { color: GRAFITE, sz: 17 }));
+      b.push(TBL([9360], [TR([TC([T('Para você: a partir de ' + hcD.desde, { after: 30 }, { b: true, color: '312E81', sz: 22 }),
+        T(hcD.motivo.charAt(0).toUpperCase() + hcD.motivo.slice(1) + '.', null, { color: '312E81', sz: 17 })],
+      { w: 9360, fill: 'EEF2FF', borda: { sz: 6, cor: 'C7D2FE' }, mar: { t: 110, b: 100, l: 200, r: 160 } })], false, { naoQuebrar: true })]));
+      b.push(subtitulo('Os horários e as tarifas' + (conc ? ' da ' + conc : ''), 160));
+      b.push(tabela([{ t: 'Posto', w: 2000 }, { t: 'Quando (dias úteis)', w: 3560 }, { t: 'Tarifa', w: 1900, jc: 'right' }, { t: 'Comparada à convencional', w: 1900, jc: 'right' }], [
+        [{ t: 'Ponta', b: true, color: 'B91C1C' }, '3 horas no início da noite', { t: U.brl(tH.ponta) + '/kWh', b: true }, { t: varConv(tH.ponta), color: 'B91C1C' }],
+        [{ t: 'Intermediário', b: true, color: 'B45309' }, '1 hora antes e 1 hora depois da ponta', U.brl(tH.inter) + '/kWh', { t: varConv(tH.inter), color: 'B45309' }],
+        [{ t: 'Fora de ponta', b: true, color: '15803D' }, 'demais horas, fins de semana e feriados', U.brl(tH.fp) + '/kWh', { t: varConv(tH.fp), color: '15803D' }]
+      ], { sz: 17 }));
+      b.push(T((hcD.horario ? hcD.horario + '. ' : '') + 'Tarifas de hoje, com impostos' + (refConv > 0 ? '; convencional: ' + U.brl(refConv) + '/kWh' : '') + '. Os horários e valores são definidos pela distribuidora.',
+        { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
+      if (tH.te || tH.fioBPostos) {
+        b.push(subtitulo('Os seus créditos na Hora Certa', 140));
+        const rI = tH.te ? tH.te.fp / tH.te.i : null, rP = tH.te ? tH.te.fp / tH.te.p : null;
+        const pctAno = App.Calc.pctFioB(cpH ? cpH.ano : hcD.desde, prem);
+        const fb = tH.fioBPostos;
+        b.push(grade([
+          { rot: 'Fora de ponta', valor: '1 kWh', sub: 'cada kWh de crédito abate 1 kWh' + (fb ? '; Fio B até ' + U.brl(fb.fp * pctAno) + '/kWh' : ''), tom: 'verde', sz: 24 },
+          { rot: 'Intermediário', valor: rI ? U.fmtSmart(rI, 2).replace(/,?0+$/, '') + ' kWh' : '—', sub: 'por kWh de crédito' + (fb ? '; Fio B até ' + U.brl(fb.i * pctAno) + '/kWh' : ''), tom: 'ouro', sz: 24 },
+          { rot: 'Ponta', valor: rP ? U.fmt(rP, 3) + ' kWh' : '—', sub: 'por kWh de crédito' + (fb ? '; Fio B até ' + U.brl(fb.p * pctAno) + '/kWh' : ''), tom: 'ouro', sz: 24 }
+        ], 3, cartao));
+        b.push(T('O sistema gera de dia, no fora de ponta. Os créditos que sobram abatem o intermediário e a ponta convertidos pela razão das tarifas de energia (TE) dos postos ' +
+          '(REN ANEEL 1.000/2021), e o Fio B' + (ecrD ? ' e o ECR' : '') + ' são cobrados pelo valor de cada posto (' + U.fmt(pctAno * 100, 0) + '% do Fio B em ' + (cpH ? cpH.ano : hcD.desde) + ').',
+        { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
+      }
+      if (cpH) {
+        b.push(subtitulo('Convencional × Hora Certa em ' + cpH.ano, 140));
+        const pbT = function (v) { return v != null ? U.anosMeses(v) : 'mais de ' + H + ' anos'; };
+        const linH = [
+          ['Conta sem energia solar (por mês)', reais(cpH.conv.contaSem), { t: reais(cpH.hc.contaSem), b: true }],
+          ['Conta com energia solar (por mês)', reais(cpH.conv.contaCom), { t: reais(cpH.hc.contaCom), b: true, color: '2563EB' }],
+          ['Você economiza por mês', reais(cpH.conv.economiaMes), { t: reais(cpH.hc.economiaMes), b: true, color: '15803D' }],
+          ['Fio B' + (ecrD ? ' + ECR' : '') + ' na conta (por mês)', reais(cpH.conv.fioBMes + cpH.conv.ecrMes), { t: reais(cpH.hc.fioBMes + cpH.hc.ecrMes), b: true }],
+          ['O investimento volta em', pbT(cpH.fin.conv.payback), { t: pbT(cpH.fin.hc.payback), b: true }],
+          ['Economia em ' + H + ' anos', valorCurto(cpH.fin.conv.economiaTotal), { t: valorCurto(cpH.fin.hc.economiaTotal), b: true, color: '15803D' }]
+        ];
+        b.push(tabela([{ t: 'Comparativo', w: 4360 }, { t: 'Tarifa convencional', w: 2500, jc: 'right', fill: '64748B' }, { t: 'Tarifa Hora Certa', w: 2500, jc: 'right', fill: '4338CA' }], linH, { sz: 17 }));
+        b.push(T('Perfil estimado: ' + U.fmt(hcD.perfil.p * 100, 0) + '% do consumo na ponta e ' + U.fmt(hcD.perfil.i * 100, 0) + '% no intermediário. Com a fatura na Hora Certa, o cálculo fica exato.',
+          { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
+      }
+      b.push(TBL([9360], [TR([TC([T('Como pagar menos na Hora Certa', { after: 50 }, { b: true, color: '14532D', sz: 20 })].concat([
+        'Evite a ponta' + (hcD.horario ? '' : ' (início da noite)') + ': chuveiro elétrico, forno, ferro e máquinas fora desse horário — cada kWh na ponta custa ' + U.brl(tH.ponta) + '.',
+        'Use mais energia durante o dia, quando o sistema gera: ela não passa pela rede e não paga Fio B' + (ecrD ? ' nem ECR' : '') + '.',
+        'Guardar a energia do sol em baterias para usar na ponta vale até ' + U.brl(tH.ponta) + ' por kWh: com a Hora Certa, a bateria passa a ser uma opção a avaliar.'
+      ].map(function (m) { return P([R('•  ', { b: true, color: '15803D' }), R(m, { color: '14532D', sz: 16 })], { after: 30, ind: 120 }); })),
+      { w: 9360, fill: 'F0FDF4', borda: { sz: 6, cor: 'BBF7D0' }, mar: { t: 110, b: 90, l: 200, r: 160 } })], false, { naoQuebrar: true })]));
+    }
     const ot = r.otimizacao;
     if (ot && ot.solucoes && ot.solucoes.length) {
       // página opcional: menor injeção, menor conta — para onde vai a energia, quanto vale cada kWh, os horários, as soluções e a melhor
@@ -887,7 +945,7 @@ window.App = window.App || {};
       b.push(grade([
         cardO('Usado na hora', U.brl(ot.valor.uso), 'abate a tarifa inteira da conta', 'verde', 22),
         cardO('Injetado na rede', U.brl(ot.valor.injetado), 'a tarifa menos o Fio B' + (ot.ecrkWh > 0 ? ' e o ECR' : ''), 'ouro', 22),
-        cardO('Guardado na bateria', '≈ ' + U.brl(ot.valor.bateria), 'perdas de ' + U.fmt((1 - ot.valor.eta) * 100, 0) + '%; desgaste ≈ ' + U.brl(ot.valor.desgaste) + '/kWh', 'azul', 22)
+        cardO('Guardado na bateria', '≈ ' + U.brl(ot.valor.bateria), (ot.valor.bateriaNaPonta ? 'usado na ponta (Hora Certa); ' : '') + 'perdas de ' + U.fmt((1 - ot.valor.eta) * 100, 0) + '%; desgaste ≈ ' + U.brl(ot.valor.desgaste) + '/kWh', 'azul', 22)
       ], 3, cartao));
       // as soluções lado a lado, no mesmo ano: a melhor (★) e a de menor injeção
       b.push(subtitulo('As soluções lado a lado em ' + ot.ano, 140));
@@ -1013,6 +1071,8 @@ window.App = window.App || {};
       cons.push(comPassos ? 'Os prazos de cada etapa estão no passo a passo desta proposta.' : 'Após a aprovação, combinamos com você as datas de cada etapa.');
     } else {
     cons.push('A economia considera o consumo informado, a tarifa atual da ' + (conc || 'concessionária') + ', reajuste de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano' + (temFV ? ' e a cobrança gradual do Fio B prevista na Lei 14.300/2022' + (ecrIncl ? ', além do ECR' : '') + '.' : '.'));
+    if (hcD) cons.push('A partir de ' + hcD.desde + ', a conta segue a Tarifa Hora Certa (ANEEL, aprovada em 11/12/2026), com o consumo estimado por horário (' + U.fmt(hcD.perfil.p * 100, 0) +
+      '% na ponta). Os horários e as tarifas são definidos pela distribuidora; mudanças neles alteram a economia estimada, mas não o preço, os equipamentos nem as garantias desta proposta.');
     if (ecrD) cons.push(ecrIncl
       ? 'O ECR (Lei 15.269/2025 e REN ANEEL 1.176/2026) foi calculado com o fator de ' + pctTxt(ecrD.fator) + (ecrD.fonte ? ', ' + ecrD.fonte : '') +
         '. O fator é definido e revisado pela ANEEL; mudanças nele alteram a economia estimada, mas não o preço, os equipamentos nem as garantias desta proposta.'

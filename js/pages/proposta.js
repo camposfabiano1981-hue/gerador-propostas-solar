@@ -14,6 +14,8 @@
     if (p.precificacao === undefined) p.precificacao = 'informado';
     // propostas gravadas antes da lista de materiais CA continuam com o valor informado
     if (p.infraModo === undefined) p.infraModo = 'manual';
+    // propostas gravadas antes da Tarifa Hora Certa, do ECR e do controle de injeção continuam sem eles (os números não mudam ao abrir)
+    if (p.id) ['horaCerta', 'ecrModo', 'otimizacao'].forEach(function (k) { if (p[k] === undefined) p[k] = 'nao'; });
     Object.keys(base).forEach(function (k) {
       if (p[k] === undefined && k !== '_seq' && k !== 'numero') p[k] = U.clone(base[k]);
     });
@@ -143,8 +145,8 @@
       sujo = true;
       const reDesenho = {
         tipoSistema: ['sistema', 'hibrido', 'cenarios', 'materiais', 'ident', 'local', 'consumo', 'financeiro'], topologia: ['sistema', 'materiais'],
-        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'], otimizacao: ['financeiro'],
-        localidadeId: ['local'], concessionariaId: ['local'], classe: ['local'],
+        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'], otimizacao: ['financeiro'], horaCerta: ['consumo'],
+        localidadeId: ['local'], concessionariaId: ['local'], classe: ['local', 'consumo'],
         modalidade: ['local', 'consumo', 'cenarios'], bessComFV: ['sistema', 'cenarios', 'materiais'],
         consumoModo: ['consumo'], clienteId: ['cliente'], precoModo: ['materiais'], kitManual: ['materiais'], data: ['ident'],
         precificacao: ['materiais'], instalacaoFaixa: ['materiais'], lucroModo: ['materiais'], infraModo: ['materiais'],
@@ -313,7 +315,7 @@
           options: [{ v: '', t: '— selecione —' }].concat(ctx.localidades.map(function (l) { return { v: l.id, t: l.cidade + '/' + l.uf + ' — HSP ' + U.fmtSmart(l.hsp, 2) }; })),
           help: ctx.localidades.length ? null : 'Cadastre localidades em Cadastros › Localidades.' },
         { k: 'concessionariaId', label: 'Concessionária', type: 'select', options: [{ v: '', t: '—' }].concat(ctx.concessionarias.map(function (x) { return { v: x.id, t: x.nome }; })) },
-        { k: 'modalidade', label: 'Grupo e modalidade tarifária', type: 'select', options: App.Energia.MODALIDADES.map(function (m) { return { v: m.id, t: 'Grupo ' + m.grupo + ' — ' + m.label }; }) },
+        { k: 'modalidade', label: 'Grupo e modalidade tarifária', type: 'select', options: App.Energia.MODALIDADES.filter(function (m) { return !m.oculta; }).map(function (m) { return { v: m.id, t: 'Grupo ' + m.grupo + ' — ' + m.label }; }) },
         mod.grupo === 'A'
           ? { k: 'subgrupo', label: 'Subgrupo', type: 'select', options: D.SUBGRUPOS_A }
           : { k: 'classe', label: 'Classe de consumo', type: 'select', options: D.CLASSES.map(function (x) { return x.id; }) },
@@ -401,6 +403,24 @@
         U.MESES.forEach(function (m, i) { g.appendChild(UI.campo({ k: 'consumoMensal.' + i, label: m, type: 'number' }, p, mudou)); });
         c.appendChild(h('div.campo', h('label', 'Consumo por mês (kWh)'), g));
       }
+      // Tarifa Hora Certa (ANEEL): a partir de que ano a conta muda para a tarifa por horário e o consumo em cada posto
+      if (!p.horaCerta) p.horaCerta = 'nao';
+      const hcP = Object.assign({}, D.premissas.horaCerta, (S.config().premissas || {}).horaCerta || {});
+      const clsHC = String(p.classe || '');
+      const perfHC = /Rural/i.test(clsHC) ? [hcP.rurPonta, hcP.rurInter] : (/Residencial/i.test(clsHC) ? [hcP.resPonta, hcP.resInter] : [hcP.comPonta, hcP.comInter]);
+      const comHC = p.horaCerta !== 'nao';
+      c.appendChild(h('h4.secao-form', 'Tarifa Hora Certa (ANEEL)'));
+      c.appendChild(h('p.ajuda-sec', 'Aprovada em 11/12/2026: na baixa tensão, a energia fica mais cara na ponta (3 h no início da noite), intermediária na hora antes e na hora depois, ' +
+        'e mais barata no resto do dia e nos fins de semana. Entrada automática por etapas — consumo médio a partir de ' + U.fmt(U.numOr(hcP.kwh1, 1800), 0) + ' kWh/mês em abril de ' + hcP.ano1 + ', ' +
+        U.fmt(U.numOr(hcP.kwh2, 1000), 0) + ' em ' + hcP.ano2 + ' e ' + U.fmt(U.numOr(hcP.kwh3, 500), 0) + ' em ' + hcP.ano3 + ' — e, para novas conexões de geração distribuída a partir de ' +
+        U.dataBR(hcP.corteNovasGD) + ' (90 dias da publicação), sem opção de saída. Os créditos do dia valem menos na ponta e o Fio B é cobrado por posto.'));
+      c.appendChild(UI.grade([
+        { k: 'horaCerta', label: 'Tarifa Hora Certa', type: 'select', cls: 'span2', options: [
+          { v: 'auto', t: 'Automático (regras da ANEEL)' }, { v: 'sempre', t: 'Desde o início' }, { v: 'ano', t: 'A partir de um ano' }, { v: 'nao', t: 'Não considerar' }] },
+        p.horaCerta === 'ano' ? { k: 'horaCertaAno', label: 'A partir de', type: 'int', suffix: '(ano)' } : null,
+        comHC ? { k: 'horaCertaPonta', label: 'Consumo na ponta', type: 'pct', suffix: '% do mês', placeholder: U.fmt(U.numOr(perfHC[0], 0.1) * 100, 0), help: 'Em branco = perfil da classe.' } : null,
+        comHC ? { k: 'horaCertaInter', label: 'Consumo no intermediário', type: 'pct', suffix: '% do mês', placeholder: U.fmt(U.numOr(perfHC[1], 0.07) * 100, 0), help: 'Em branco = perfil da classe.' } : null
+      ], p, mudou, 4));
       infos.consumo = h('div.info');
       c.appendChild(infos.consumo);
     });
@@ -1443,6 +1463,13 @@
           h('span', 'Conta ' + U.fmt(C.reducaoConta(f.ecr.com.anos[f.ecr.primeiro.n - 1]) * 100, 0) + '% menor em ' + f.ecr.primeiro.ano + ' com o ECR (sem o ECR: ' +
             U.fmt(C.reducaoConta(f.ecr.sem.anos[f.ecr.primeiro.n - 1]) * 100, 0) + '%)'),
           h('span', 'Payback ' + (r.total > 0 ? U.anosMeses(f.ecr.sem.paybackSimples) + ' sem → ' + U.anosMeses(f.ecr.com.paybackSimples) + ' com o ECR' : '—'))) : null,
+        r.horaCerta ? (function (hc) {
+          const cp = hc.comparativo;
+          return h('div.hc-resumo', h('strong', 'Tarifa Hora Certa a partir de ' + hc.desde),
+            h('span', hc.motivo.charAt(0).toUpperCase() + hc.motivo.slice(1)),
+            cp ? h('span', 'Conta com o sistema em ' + cp.ano + ': ' + U.brl(cp.hc.contaCom) + ' (convencional: ' + U.brl(cp.conv.contaCom) + ')') : null,
+            cp ? h('span', 'Payback ' + U.anosMeses(cp.fin.conv.payback) + ' na convencional → ' + U.anosMeses(cp.fin.hc.payback) + ' com a Hora Certa') : null);
+        })(r.horaCerta) : null,
         r.otimizacao ? (function (ot) {
           const base = ot.solucoes[0], mi = ot.ideal, mn = ot.menor;
           const kw = function (v) { return U.fmt(v, 0) + ' kWh/mês'; };

@@ -7,7 +7,7 @@ window.App = window.App || {};
   const U = App.U;
   const D = App.DEFAULTS;
   const PREFIX = 'gsp.';
-  const VERSAO = 17;
+  const VERSAO = 18;
   // equipamentos cadastrados a partir do datasheet (sem catálogo de fábrica desde a versão 7)
   const TIPOS_DATASHEET = ['modulo', 'inversor', 'micro', 'hibrido', 'bateria'];
   const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'recibos', 'leads', 'campanhas', 'quadros', 'comandos'];
@@ -163,6 +163,8 @@ window.App = window.App || {};
     }
     // tarifas de 2026 da Energisa MS (REH ANEEL 3.582/2026): só no cadastro que ainda tem os valores de fábrica anteriores
     if (v < 17) atualizarEnergisa2026();
+    // Tarifa Hora Certa (ANEEL, 11/12/2026): a Energisa MS recebe as tarifas e os componentes por posto (só onde ainda não há)
+    if (v < 18) horaCertaEnergisa();
     gravar('v', VERSAO);
   };
 
@@ -213,6 +215,24 @@ window.App = window.App || {};
     if (mudou) gravar('col.propostas', props);
   }
   Store._atualizarEnergisa2026 = atualizarEnergisa2026;
+
+  /**
+   * Versão 18: a Energisa MS recebe a Tarifa Hora Certa por classe (tarifas, Fio B e SCEE por posto, e a TE dos postos) e o horário de ponta,
+   * só se o cadastro ainda não os tem. Não muda as tarifas convencionais nem as propostas (as antigas ficam sem a Hora Certa).
+   */
+  function horaCertaEnergisa() {
+    const lista = ler('col.concessionarias', null);
+    const novo = (D.concessionarias || []).find(function (x) { return x.id === 'energisa-ms'; });
+    if (!Array.isArray(lista) || !novo) return;
+    const c = lista.find(function (x) { return x && x.id === 'energisa-ms'; });
+    if (!c) return;
+    const temHC = c.horaCerta && c.horaCerta.B1 && U.num(c.horaCerta.B1.ponta) > 0;
+    let mudou = false;
+    if (!temHC) { c.horaCerta = U.clone(novo.horaCerta); mudou = true; }
+    if (!String(c.horarioPonta || '').trim() && novo.horarioPonta) { c.horarioPonta = novo.horarioPonta; mudou = true; }
+    if (mudou) { c.atualizadoEm = new Date().toISOString(); gravar('col.concessionarias', lista); }
+  }
+  Store._horaCertaEnergisa = horaCertaEnergisa;
 
   /**
    * Versão 8: cada material indica onde é usado (proposta solar, propostas avulsas ou as duas). Os criados pelo usuário e já

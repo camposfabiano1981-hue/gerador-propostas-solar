@@ -308,6 +308,25 @@
         { k: 'maxModulos', label: 'Módulos de bateria no máximo', type: 'int', help: 'Limite da bateria para a menor injeção possível.' }
       ], prem.otimizacao, marcar, 3)));
 
+    prem.horaCerta = Object.assign({}, D.premissas.horaCerta, prem.horaCerta || {});
+    cont.appendChild(h('div.card', h('h3', 'Tarifa Hora Certa (ANEEL)'),
+      h('p.ajuda-sec', 'Aprovada em 11/12/2026, substitui a Tarifa Branca: na baixa tensão (B1, B2 e B3), três postos — ponta de 3 h no início da noite, intermediário na hora antes e ' +
+        'na hora depois, fora de ponta no resto e nos fins de semana. Entrada automática por etapas de consumo médio (em abril de cada ano) e, para novas conexões de geração ' +
+        'distribuída, a partir de 90 dias da publicação, sem opção de saída. Os créditos são convertidos entre postos pela razão das TEs, e o Fio B e o ECR são cobrados por posto. ' +
+        'As tarifas por posto ficam no cadastro de cada concessionária.'),
+      UI.grade([
+        { k: 'padrao', label: 'Nas novas propostas', type: 'select', options: [{ v: 'auto', t: 'Automático (regras da ANEEL)' }, { v: 'sempre', t: 'Desde o início' }, { v: 'nao', t: 'Não considerar' }] },
+        { k: 'corteNovasGD', label: 'Novas conexões de GD a partir de', type: 'date', help: '90 dias após a publicação da resolução — confira a data no Diário Oficial.' },
+        { secao: 'Etapas da entrada automática (consumo médio mensal)' },
+        { k: 'ano1', label: '1ª etapa — ano', type: 'int' }, { k: 'kwh1', label: '1ª etapa — a partir de', type: 'number', suffix: 'kWh/mês' },
+        { k: 'ano2', label: '2ª etapa — ano', type: 'int' }, { k: 'kwh2', label: '2ª etapa — a partir de', type: 'number', suffix: 'kWh/mês' },
+        { k: 'ano3', label: '3ª etapa — ano', type: 'int' }, { k: 'kwh3', label: '3ª etapa — a partir de', type: 'number', suffix: 'kWh/mês' },
+        { secao: 'Perfil de consumo padrão (quando a proposta não informa)' },
+        { k: 'resPonta', label: 'Residencial — na ponta', type: 'pct', suffix: '% do mês' }, { k: 'resInter', label: 'Residencial — intermediário', type: 'pct', suffix: '% do mês' },
+        { k: 'rurPonta', label: 'Rural — na ponta', type: 'pct', suffix: '% do mês' }, { k: 'rurInter', label: 'Rural — intermediário', type: 'pct', suffix: '% do mês' },
+        { k: 'comPonta', label: 'Comercial e demais — na ponta', type: 'pct', suffix: '% do mês' }, { k: 'comInter', label: 'Comercial e demais — intermediário', type: 'pct', suffix: '% do mês' }
+      ], prem.horaCerta, marcar, 2)));
+
     cont.appendChild(h('div.card', h('h3', 'Sistemas híbridos (baterias)'), UI.grade([
       { k: 'hibrido.dod', label: 'DoD padrão (se a bateria não informar)', type: 'pct' },
       { k: 'hibrido.eficiencia', label: 'Eficiência do ciclo bateria + inversor', type: 'pct', help: 'Usada quando a bateria não informa a sua. Híbrido com bateria no barramento CC: 92–97%.' },

@@ -633,6 +633,52 @@ window.App = window.App || {};
     return anos[0];
   };
 
+  /**
+   * Tarifa Hora Certa (ANEEL, 11/12/2026) na proposta do grupo B convencional: a partir de que ano a conta passa para a tarifa por horário,
+   * por quê, as tarifas e os componentes por posto da concessionária (classe da proposta) e o consumo dividido pelos postos (perfil informado
+   * ou o padrão da classe). Modos da proposta: 'auto' (regras da ANEEL — nova conexão de GD após o corte entra já, sem opção de saída; as
+   * demais pelas etapas de consumo médio), 'sempre' (desde o 1º ano), 'ano' (a partir do ano informado) e 'nao'.
+   * Devolve null quando não se aplica; `info` explica (ex.: consumo abaixo da última etapa = adesão voluntária).
+   */
+  C.horaCerta = function (p, r, prem, conc, classe, anoBase) {
+    const modo = p.horaCerta === 'auto' || p.horaCerta === 'sempre' || p.horaCerta === 'ano' ? p.horaCerta : 'nao';
+    if (modo === 'nao' || r.grupo !== 'B' || r.modalidade.id !== 'conv' || r.offgridAtivo) return null;
+    const hcP = Object.assign({}, D.premissas.horaCerta, prem.horaCerta || {});
+    const cls = String((classe && classe.id) || '');
+    const perfil = /Rural/i.test(cls) ? { p: hcP.rurPonta, i: hcP.rurInter } : (/Residencial/i.test(cls) ? { p: hcP.resPonta, i: hcP.resInter } : { p: hcP.comPonta, i: hcP.comInter });
+    const fP = U.num(p.horaCertaPonta), fI = U.num(p.horaCertaInter);
+    const pPonta = isFinite(fP) && String(p.horaCertaPonta).trim() !== '' ? fP : U.numOr(perfil.p, 0.1);
+    const pInter = isFinite(fI) && String(p.horaCertaInter).trim() !== '' ? fI : U.numOr(perfil.i, 0.07);
+    // etapa de consumo: a 1ª etapa em que o consumo médio entra (sem ela, adesão voluntária)
+    const etapas = [[hcP.ano1, hcP.kwh1], [hcP.ano2, hcP.kwh2], [hcP.ano3, hcP.kwh3]]
+      .map(function (e) { return { ano: parseInt(e[0], 10), kwh: U.num(e[1]) }; }).filter(function (e) { return e.ano > 0 && e.kwh > 0; })
+      .sort(function (a, b) { return a.ano - b.ano; });
+    const et = etapas.find(function (e) { return r.consumoMedio >= e.kwh; });
+    const anoEtapa = et ? Math.max(anoBase, et.ano) : null;
+    // desde: com o sistema; desdeSem: sem o sistema (a comparação da economia)
+    let desde = null, desdeSem = null, motivo = '';
+    if (modo === 'sempre') { desde = desdeSem = anoBase; motivo = 'desde o início'; }
+    else if (modo === 'ano') { desde = desdeSem = parseInt(p.horaCertaAno, 10) || anoBase; motivo = 'a partir de ' + desde + ' (informado na proposta)'; }
+    else {
+      const corte = String(hcP.corteNovasGD || '');
+      if (corte && String(p.data || '') >= corte) {
+        // a nova conexão de GD entra já, sem opção de saída; sem o sistema, o cliente só entraria pela etapa de consumo
+        desde = anoBase; desdeSem = anoEtapa;
+        motivo = 'nova conexão de geração distribuída após ' + U.dataBR(corte) + ': entra na Hora Certa sem opção de saída';
+      } else {
+        if (!et) return { aplicavel: false, info: 'Tarifa Hora Certa: consumo médio abaixo de ' + U.fmt(Math.min.apply(null, etapas.map(function (e) { return e.kwh; })), 0) + ' kWh/mês — adesão voluntária, não considerada.' };
+        desde = desdeSem = anoEtapa;
+        motivo = 'consumo médio a partir de ' + U.fmt(et.kwh, 0) + ' kWh/mês: etapa de abril de ' + et.ano;
+      }
+    }
+    const t = App.Energia.tarifasHoraCerta(conc, classe ? classe.tarifa : 'B1');
+    if (t.faltando.length) return { aplicavel: false, info: 'Tarifa Hora Certa: cadastre ' + t.faltando.join(', ') + ' da concessionária (Cadastros › Concessionárias) para considerá-la.' };
+    return {
+      aplicavel: true, modo: modo, desde: desde, desdeSem: desdeSem, motivo: motivo, t: t, perfil: { p: pPonta, i: pInter },
+      consumo: App.Energia.consumoHoraCerta(r.consumoMedio, pPonta, pInter), horario: (conc && conc.horarioPonta) || ''
+    };
+  };
+
   /** Redução da conta com o sistema no ano (fração). */
   C.reducaoConta = function (a) { return a && a.contaSem > 0 ? 1 - a.contaCom / a.contaSem : 0; };
 
@@ -687,7 +733,9 @@ window.App = window.App || {};
     // quanto vale cada kWh no ano: usado na hora, injetado (tarifa − Fio B − ECR) e guardado na bateria (perdas do ciclo e desgaste)
     const eta = U.numOr(hb.eficiencia, 0.92), dod = U.numOr(hb.dod, 0.9), mod = Math.max(0.5, U.numOr(ot.bateriaKwh, 5.12));
     const ciclos = Math.max(1, U.numOr(ar.ciclosPadrao, 6000));
-    o.valor = { uso: ref.tarifa, injetado: Math.max(0, ref.tarifa - o.custoRedekWh), bateria: ref.tarifa * eta, desgaste: U.numOr(ot.bateriaPreco, 0) / (mod * dod * ciclos), eta: eta };
+    // na Hora Certa a bateria descarrega primeiro na ponta: o kWh guardado vale a tarifa de ponta
+    o.valor = { uso: ref.tarifa, injetado: Math.max(0, ref.tarifa - o.custoRedekWh), bateria: (ref.horaCerta && ref.tarifaPonta ? ref.tarifaPonta : ref.tarifa) * eta,
+      bateriaNaPonta: !!(ref.horaCerta && ref.tarifaPonta), desgaste: U.numOr(ot.bateriaPreco, 0) / (mod * dod * ciclos), eta: eta };
     const linhaBase = Object.assign({ id: 'base', nome: 'Esta proposta, sem controle', s: s0 }, resumo(base, r.total));
     o.solucoes.push(linhaBase);
     // gestão de cargas: o consumo comandado no horário de sol (automação e hábitos) aumenta o consumo na hora
@@ -788,7 +836,7 @@ window.App = window.App || {};
       prem: o.prem, anoBase: o.anoBase, investimento: o.investimento,
       tarifas: { grupo: 'B', modalidade: 'conv', conv: o.tarifa, ponta: o.tarifa, inter: o.tarifa, fp: o.tarifa, referencia: o.tarifa },
       consumo: { p: 0, i: 0, fp: o.consumoMedio }, demanda: null, disp: o.disp, cosip: o.cosip, tusd: o.tusd,
-      s: o.simultaneidade, geracaoAnual1: o.geracaoAnual1, estrategia: null, ecr: o.ecr || null
+      s: o.simultaneidade, geracaoAnual1: o.geracaoAnual1, estrategia: null, ecr: o.ecr || null, horaCerta: o.horaCerta || null
     });
   };
 
@@ -840,6 +888,7 @@ window.App = window.App || {};
     prem.preco = Object.assign({}, D.premissas.preco, prem.preco || {});
     prem.ecr = Object.assign({}, D.premissas.ecr, prem.ecr || {});
     prem.otimizacao = Object.assign({}, D.premissas.otimizacao, prem.otimizacao || {});
+    prem.horaCerta = Object.assign({}, D.premissas.horaCerta, prem.horaCerta || {});
     return prem;
   };
 
@@ -1314,6 +1363,12 @@ window.App = window.App || {};
     r.cenariosConfig = cfg;
     const anoBase = U.anoDe(p.data);
     r.anoBase = anoBase;
+    // Tarifa Hora Certa: a partir de que ano a conta muda para a tarifa por horário (o fluxo troca as tarifas nesse ano)
+    const hcx = C.horaCerta(p, r, prem, conc, classe, anoBase);
+    r.horaCerta = hcx && hcx.aplicavel ? hcx : null;
+    if (hcx && !hcx.aplicavel && hcx.info) alerta('info', hcx.info);
+    if (r.horaCerta) alerta('info', 'Tarifa Hora Certa a partir de ' + r.horaCerta.desde + ' (' + r.horaCerta.motivo + '), com ' + U.fmt(r.horaCerta.perfil.p * 100, 0) +
+      '% do consumo na ponta e ' + U.fmt(r.horaCerta.perfil.i * 100, 0) + '% no intermediário' + (r.horaCerta.t.te ? '' : ' — sem a TE por posto, os créditos são convertidos pela tarifa') + '.');
     const sol = r.kwp > 0 ? r.geracaoAnual : 0;
     const injMes = sol / 12 * (1 - r.simultaneidade);
     const cp = r.consumoPostos;
@@ -1427,7 +1482,7 @@ window.App = window.App || {};
       const custoHora = U.numOr(c.custoHoraFalta, 0), horasFalta = U.numOr(c.horasFaltaAno, 0);
       const entFluxo = {
         prem: r.degradacaoDatasheet ? Object.assign({}, prem, { degradacao: r.degradacaoModulos }) : prem, anoBase: anoBase, investimento: cen.investimento, tarifas: r.tarifas, consumo: cp, demanda: r.demanda,
-        disp: r.disponibilidade, cosip: r.cosip, tusd: r.tusdFioB, s: r.simultaneidade, ecr: r.ecr,
+        disp: r.disponibilidade, cosip: r.cosip, tusd: r.tusdFioB, s: r.simultaneidade, ecr: r.ecr, horaCerta: r.horaCerta,
         geracaoAnual1: cen.incluirFV ? r.geracaoAnual : 0,
         estrategia: def.armazenamento ? def.id : null,
         arm: cen.n > 0 ? {
@@ -1657,8 +1712,20 @@ window.App = window.App || {};
     // Financeiro do cenário escolhido
     r.fin = escolhido ? escolhido.fin : C.financeiro({
       prem: prem, anoBase: anoBase, investimento: 0, geracaoAnual1: 0, consumoMedio: r.consumoMedio,
-      disp: r.disponibilidade, tarifa: r.tarifa || 0, tusd: r.tusdFioB, cosip: r.cosip, simultaneidade: r.simultaneidade, ecr: r.ecr
+      disp: r.disponibilidade, tarifa: r.tarifa || 0, tusd: r.tusdFioB, cosip: r.cosip, simultaneidade: r.simultaneidade, ecr: r.ecr, horaCerta: r.horaCerta
     });
+    // Hora Certa: o mesmo cenário na tarifa convencional, para o comparativo do 1º ano na tarifa por horário
+    if (r.horaCerta && escolhido && escolhido.entFluxo && r.fin && r.fin.anos) {
+      const aHC = r.fin.anos.find(function (a) { return a.horaCerta; });
+      if (aHC) {
+        const conv = E.fluxo(Object.assign({}, escolhido.entFluxo, { horaCerta: null }));
+        const aCv = conv.anos[aHC.n - 1];
+        r.horaCerta.comparativo = { ano: aHC.ano, n: aHC.n,
+          conv: { contaSem: aCv.contaSem, contaCom: aCv.contaCom, economiaMes: aCv.economiaMes, fioBMes: aCv.fioBMes, ecrMes: aCv.ecrMes || 0 },
+          hc: { contaSem: aHC.contaSem, contaCom: aHC.contaCom, economiaMes: aHC.economiaMes, fioBMes: aHC.fioBMes, ecrMes: aHC.ecrMes || 0, compPostos: aHC.compPostos },
+          fin: { conv: { payback: conv.paybackSimples, vpl: conv.vpl, economiaTotal: conv.economiaTotal }, hc: { payback: r.fin.paybackSimples, vpl: r.fin.vpl, economiaTotal: r.fin.economiaTotal } } };
+      }
+    }
     r.trocaBateria = null;
     if (escolhido && escolhido.fin) {
       const tr = escolhido.fin.anos.find(function (a) { return a.extra > 0; });
@@ -1671,7 +1738,7 @@ window.App = window.App || {};
 
     // on-grid no grupo B: menor nº de módulos que dá a mesma conta no ano 1 (acima dele prevalece o custo de disponibilidade)
     r.modulosMesmaConta = null;
-    if (tipo === 'ongrid' && r.grupo === 'B' && escolhido && escolhido.fin && r.nModulos > 1 && wp > 0 && tarifasOk) {
+    if (tipo === 'ongrid' && r.grupo === 'B' && escolhido && escolhido.fin && r.nModulos > 1 && wp > 0 && tarifasOk && !(r.horaCerta && r.horaCerta.desde <= anoBase)) {
       const a1 = escolhido.fin.anos[0];
       const pct1 = C.pctFioB(anoBase, prem);
       const ecr1 = r.ecr && r.ecr.modo === 'incluso' ? E.ecrTarifa(r.ecr, anoBase, r.tarifas.referencia || r.tarifas.fp, r.tusdFioB, pct1, 1) : 0;
@@ -1880,6 +1947,10 @@ window.App = window.App || {};
       otimizacao: ctx.premissas.otimizacao && ctx.premissas.otimizacao.padrao === 'sim' ? 'sim' : 'nao',
       otimBateriaKwh: '',
       cargasComandaveis: '',
+      horaCerta: (ctx.premissas.horaCerta && ctx.premissas.horaCerta.padrao) || 'auto',
+      horaCertaAno: '',
+      horaCertaPonta: '',
+      horaCertaInter: '',
       cosip: '',
       hsp: '',
       simultaneidade: ctx.premissas.simultaneidade,
