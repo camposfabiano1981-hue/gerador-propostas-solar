@@ -143,7 +143,7 @@
       sujo = true;
       const reDesenho = {
         tipoSistema: ['sistema', 'hibrido', 'cenarios', 'materiais', 'ident', 'local', 'consumo', 'financeiro'], topologia: ['sistema', 'materiais'],
-        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'],
+        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'], otimizacao: ['financeiro'],
         localidadeId: ['local'], concessionariaId: ['local'], classe: ['local'],
         modalidade: ['local', 'consumo', 'cenarios'], bessComFV: ['sistema', 'cenarios', 'materiais'],
         consumoModo: ['consumo'], clienteId: ['cliente'], precoModo: ['materiais'], kitManual: ['materiais'], data: ['ident'],
@@ -1045,6 +1045,20 @@
             placeholder: sceeConc > 0 ? String(sceeConc).replace('.', ',') : '',
             help: sceeConc > 0 ? 'Em branco = a do cadastro da concessionária.' : 'Em branco = ' + U.fmtSmart(U.numOr(p.premissas.ecr.parcelaSCEE, 0) * 100, 1) + '% da tarifa (estimativa' + (grupoA() ? '; no grupo A, informe a da resolução' : '') + ').' } : null
         ], p, mudou, 4));
+        // otimização da conta (seção opcional): horários, novos hábitos, bateria e o sistema ideal
+        if (!p.otimizacao) p.otimizacao = 'nao';
+        p.premissas.otimizacao = Object.assign({}, D.premissas.otimizacao, (S.config().premissas || {}).otimizacao || {}, p.premissas.otimizacao || {});
+        const comOt = p.otimizacao === 'sim', batOt = comOt && !ehArm();
+        c.appendChild(h('h4.secao-form', 'Otimização da conta (página opcional)'));
+        c.appendChild(h('p.ajuda-sec', 'Página "Como pagar o mínimo na conta de luz": para onde vai a energia, os melhores horários, o ganho de usar mais energia na hora ' +
+          'em que é gerada, a bateria (sistema híbrido) e o sistema ideal para o cliente — com o Fio B e o ECR desta proposta.'));
+        c.appendChild(UI.grade([
+          { k: 'otimizacao', label: 'Otimização da conta', type: 'select', cls: 'span2', options: [{ v: 'nao', t: 'Não incluir' }, { v: 'sim', t: 'Incluir a página na proposta' }] },
+          batOt ? { k: 'otimBateriaKwh', label: 'Bateria a simular', type: 'number', suffix: 'kWh', placeholder: 'automática',
+            help: 'Em branco = o tamanho de melhor retorno (módulos de ' + U.fmtSmart(U.numOr(p.premissas.otimizacao.bateriaKwh, 5.12), 2) + ' kWh).' } : null,
+          batOt ? { k: 'premissas.otimizacao.bateriaPreco', label: 'Preço do módulo de bateria', type: 'money', help: 'Instalado, ao cliente.' } : null,
+          batOt ? { k: 'premissas.otimizacao.hibridoPorKw', label: 'Acréscimo do inversor híbrido', type: 'money', suffix: '/kW', help: 'Sobre o inversor on-grid, ao cliente.' } : null
+        ], p, mudou, 4));
       }
       c.appendChild(h('h4.secao-form', 'Opções de pagamento exibidas na proposta'));
       infos.pagamentos = h('div.lista-pagamentos');
@@ -1426,6 +1440,15 @@
           h('span', 'Conta ' + U.fmt(C.reducaoConta(f.ecr.com.anos[f.ecr.primeiro.n - 1]) * 100, 0) + '% menor em ' + f.ecr.primeiro.ano + ' com o ECR (sem o ECR: ' +
             U.fmt(C.reducaoConta(f.ecr.sem.anos[f.ecr.primeiro.n - 1]) * 100, 0) + '%)'),
           h('span', 'Payback ' + (r.total > 0 ? U.anosMeses(f.ecr.sem.paybackSimples) + ' sem → ' + U.anosMeses(f.ecr.com.paybackSimples) + ' com o ECR' : '—'))) : null,
+        r.otimizacao ? (function (ot) {
+          const habs = ot.solucoes.filter(function (x) { return /^habitos/.test(x.id); });
+          const mh = habs[habs.length - 1], base = ot.solucoes[0], bt = ot.bateria;
+          return h('div.otim-resumo', h('strong', 'Otimização da conta (' + ot.ano + '): ' + (ot.ideal === 'hibrido' ? 'híbrido com bateria' : (ot.ideal === 'proposta' ? 'esta proposta' : 'on-grid + horário de sol'))),
+            h('span', 'Passar pela rede custa ' + U.brl(ot.custoRedeMes) + '/mês (até ' + U.brl(ot.custoRedekWh) + '/kWh)'),
+            mh ? h('span', 'Hábitos (' + U.fmt(mh.s * 100, 0) + '% na hora): +' + U.brl(mh.economiaMes - base.economiaMes) + '/mês') : null,
+            bt ? h('span', 'Bateria ' + U.fmtSmart(bt.capNominal, 2) + ' kWh: +' + U.brl(Math.max(0, bt.economiaExtraMes)) + '/mês; acréscimo de ' + U.brl(bt.incremento) +
+              (bt.paybackInc != null ? ' volta em ' + U.anosMeses(bt.paybackInc) : ' não volta')) : null);
+        })(r.otimizacao) : null,
         temFV ? mini : null
       ];
       blocos.forEach(function (b) { if (b) resumo.appendChild(b); });

@@ -322,6 +322,8 @@ dialog.modal::backdrop { background: rgba(15, 23, 42, .5); }
 .kpi.alerta strong { color: var(--ambar); }
 .ecr-resumo { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 8px 12px; border: 1px solid #FDE68A; background: var(--ambar-bg); border-radius: 8px; font-size: 13px; color: #78350F; }
 .ecr-resumo strong { color: var(--ambar); }
+.otim-resumo { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 8px 12px; border: 1px solid #BBF7D0; background: #F0FDF4; border-radius: 8px; font-size: 13px; color: #14532D; }
+.otim-resumo strong { color: #15803D; }
 .mini-grafico { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--borda); cursor: zoom-in; }
 .modal .mini-grafico { cursor: default; }
 .alertas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

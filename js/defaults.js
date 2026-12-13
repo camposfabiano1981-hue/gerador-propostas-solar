@@ -147,6 +147,10 @@ window.App = window.App || {};
     // ECR (R$/kWh) = fator × (tarifa SCEE − Fio B já pago); tarifa SCEE = TUSD + TE sem a parcela de energia (em branco: parcelaSCEE × tarifa).
     // padrao: escolha das novas propostas — 'nao' (não incluir), 'incluso' (nos cálculos) ou 'comparativo' (só a página com o efeito)
     ecr: { padrao: 'nao', fator: 0.524, inicio: 2027, parcelaSCEE: 0.70, fonte: 'prévia da ANEEL para 2027 (NT 192/2026)' },
+    // Otimização da conta (seção opcional da proposta): ganho de usar a energia no horário de sol e de guardar o excedente em baterias.
+    // Preços ao cliente (instalados): módulo de bateria LiFePO4 48 V e acréscimo do inversor híbrido sobre o on-grid, por kW.
+    // ganho1/ganho2: pontos a mais de consumo simultâneo com novos hábitos; paybackMax: tempo máximo de retorno para recomendar a bateria.
+    otimizacao: { padrao: 'nao', bateriaKwh: 5.12, bateriaPreco: 9000, hibridoPorKw: 1000, maxModulos: 4, paybackMax: 8, ganho1: 0.15, ganho2: 0.30 },
     hibrido: {
       dod: 0.90,
       // eficiência do ciclo bateria + inversor (híbrido com bateria no barramento CC: 92–97%)

@@ -868,6 +868,83 @@ window.App = window.App || {};
         'Valores com impostos; o tratamento tributário do ECR ainda não foi definido. Usar a energia no horário de sol, ou guardá-la em baterias, reduz o ECR.',
       { before: 80, after: 40 }, { color: CINZA, sz: 16 }));
     }
+    const ot = r.otimizacao;
+    if (ot && ot.solucoes && ot.solucoes.length) {
+      // seção opcional: como deixar a conta no mínimo — para onde vai a energia, os melhores horários, as soluções e o sistema ideal
+      b.push(T('Como pagar o mínimo na conta de luz', { keepNext: true, quebra: true, before: 0, after: 100 }, { b: true, color: AZUL, sz: 26 }));
+      b.push(T((ot.ecrkWh > 0 ? 'Com o Fio B (Lei 14.300/2022) e o ECR (Lei 15.269/2025), ' : 'Com o Fio B (Lei 14.300/2022), ') +
+        'a energia que vai para a rede e volta como crédito tem um custo; a energia usada na hora em que é gerada não paga nada. ' +
+        'Quanto mais da sua energia solar você usar durante o dia, menor fica a conta. Veja como aproveitar melhor o sistema em ' + ot.ano + ':',
+      { after: 120 }, { color: GRAFITE, sz: 18 }));
+      const pctS = function (v) { return U.fmt(v * 100, 0) + '%'; };
+      const cardO = function (rot, valor, sub2, tom) { return { rot: rot, valor: valor, sub: sub2, tom: tom, sz: 26 }; };
+      b.push(grade([
+        cardO('Energia gerada', U.fmt(ot.geracaoMes, 0) + ' kWh/mês', 'média de ' + ot.ano),
+        cardO('Usada na hora', U.fmt(ot.autoconsumoMes, 0) + ' kWh/mês', pctS(ot.s0) + ' da geração — não paga nada', 'verde'),
+        cardO('Vai para a rede e volta', U.fmt(ot.compensadaMes, 0) + ' kWh/mês', 'compensada como crédito'),
+        cardO('Custo de passar pela rede', reais(ot.custoRedeMes) + '/mês', 'até ' + U.brl(ot.custoRedekWh) + ' por kWh (Fio B' + (ot.ecrkWh > 0 ? ' + ECR' : '') + ')', 'ouro')
+      ], 4, cartao));
+      // os melhores horários: o sol ao longo do dia (dia de céu limpo)
+      b.push(subtitulo('Os melhores horários para usar energia', 160));
+      const hs = ot.sol.horas, pico = Math.max.apply(null, hs.map(function (x) { return x.parcela; }));
+      const corH = function (x) { const f = x.parcela / pico; return f >= 0.85 ? 'F59E0B' : (f >= 0.7 ? 'FBBF24' : (f >= 0.4 ? 'FDE68A' : 'FEF3C7')); };
+      const wH = Math.floor(9360 / hs.length);
+      const largH = hs.map(function () { return wH; }); largH[largH.length - 1] += 9360 - wH * hs.length;
+      b.push(TBL(largH, [
+        TR(hs.map(function (x, i) { return TC(T(x.h + 'h', { jc: 'center' }, { b: true, color: '78350F', sz: 16 }), { w: largH[i], fill: corH(x), borda: { sz: 4, cor: BRANCO }, mar: { t: 60, b: 20, l: 20, r: 20 } }); }), false, { naoQuebrar: true }),
+        TR(hs.map(function (x, i) { return TC(T(U.fmt(x.parcela * 100, 0) + '%', { jc: 'center' }, { color: '78350F', sz: 15 }), { w: largH[i], fill: corH(x), borda: { sz: 4, cor: BRANCO }, mar: { t: 20, b: 60, l: 20, r: 20 } }); }), false, { naoQuebrar: true })
+      ]));
+      b.push(T('Parcela da geração em cada hora, num dia de céu limpo. Melhor horário: das ' + ot.sol.melhor[0] + 'h às ' + ot.sol.melhor[1] + 'h; bom: das ' + ot.sol.boa[0] + 'h às ' + ot.sol.boa[1] + 'h.' +
+        (tou ? ' Evite o horário de ponta da distribuidora, quando a energia é mais cara.' : ''), { before: 60, after: 120 }, { color: CINZA, sz: 16 }));
+      const dicas = [
+        ['🧺', 'Lavar e passar', 'Máquina de lavar, secadora, ferro e lava-louças entre ' + ot.sol.melhor[0] + 'h e ' + ot.sol.melhor[1] + 'h.'],
+        ['💧', 'Bombas com timer', 'Bomba da piscina, do poço ou da caixa d\'água programadas para o horário de sol.'],
+        ['❄️', 'Ar-condicionado', 'Ligue no início da tarde para resfriar a casa com a energia do sol, em vez de só à noite.'],
+        ['🚿', 'Água quente', 'Boiler ou aquecedor elétrico com temporizador para aquecer durante o dia.'],
+        ['🔌', 'Carregar baterias', 'Carro elétrico, bicicleta, ferramentas e aparelhos recarregáveis durante o dia.'],
+        ['🌙', 'À noite, o essencial', 'Iluminação, TV e geladeira. Programe o resto para o dia seguinte.']
+      ];
+      b.push(grade(dicas, 3, function (x, w) {
+        return TC([P([R(x[0] + '  ', { sz: 20 }), R(x[1], { b: true, sz: 18 })], { after: 20 }), T(x[2], null, { color: '475569', sz: 15 })],
+          { w: w, fill: BRANCO, borda: { sz: 6, cor: 'E2E8F0' }, mar: { t: 70, b: 70, l: 140, r: 100 }, vAlign: 'top' });
+      }));
+      // as soluções lado a lado, no mesmo ano
+      b.push(subtitulo('As soluções lado a lado em ' + ot.ano, 160));
+      const volta = function (x) { return x.payback != null ? U.anosMeses(x.payback) : 'mais de ' + H + ' anos'; };
+      // em destaque, a solução recomendada (com a bateria, ou os novos hábitos mais intensos)
+      const habs = ot.solucoes.filter(function (x) { return /^habitos/.test(x.id); });
+      const idealId = ot.ideal === 'hibrido' ? 'bateria' : (habs.length ? habs[habs.length - 1].id : 'base');
+      const linO = ot.solucoes.map(function (x) {
+        const bat = x.id === 'bateria' && ot.bateria;
+        const ideal = x.id === idealId;
+        return [
+          { t: (ideal ? '★ ' : '') + x.nome, b: ideal, fill: ideal ? 'DCFCE7' : null },
+          bat ? reais(x.investimento) + ' (+' + reais(ot.bateria.incremento) + ')' : reais(x.investimento),
+          { t: reais(x.contaCom), b: true, color: '2563EB' },
+          { t: reais(x.economiaMes), color: '15803D' },
+          pctS(x.reducao),
+          bat ? volta(x) + (ot.bateria.paybackInc != null ? ' (acréscimo: ' + U.anosMeses(ot.bateria.paybackInc) + ')' : ' (acréscimo: não volta)') : volta(x)
+        ];
+      });
+      if (ot.piso != null) linO.push([{ t: 'Conta mínima possível (disponibilidade + COSIP)', i: true }, '—', { t: reais(ot.piso), b: true, color: '1D4ED8' }, '—', '—', '—']);
+      b.push(tabela([{ t: 'Solução', w: 2900 }, { t: 'Investimento', w: 1500, jc: 'right' }, { t: 'Conta/mês', w: 1000, jc: 'right' }, { t: 'Economia/mês', w: 1160, jc: 'right' },
+        { t: 'Redução', w: 900, jc: 'right' }, { t: 'Volta em', w: 1900, jc: 'right' }], linO, { sz: 16 }));
+      // o sistema ideal
+      const tituloIdeal = ot.ideal === 'hibrido' ? 'Sistema ideal para você: híbrido com bateria de ' + U.fmtSmart(ot.bateria.capNominal, 2) + ' kWh'
+        : (ot.ideal === 'proposta' ? 'Sistema ideal para você: o desta proposta, com o consumo no horário de sol'
+          : 'Sistema ideal para você: on-grid desta proposta + consumo no horário de sol');
+      b.push(P([], { after: 120 }));
+      b.push(TBL([9360], [TR([TC([T(tituloIdeal, { after: 60 }, { b: true, color: '14532D', sz: 21 })].concat(ot.motivos.map(function (m) {
+        return P([R('•  ', { b: true, color: '15803D' }), R(m, { color: '14532D', sz: 16 })], { after: 30, ind: 120 });
+      })), { w: 9360, fill: 'F0FDF4', borda: { sz: 6, cor: 'BBF7D0' }, mar: { t: 120, b: 100, l: 200, r: 160 } })], false, { naoQuebrar: true })]));
+      const otp = Object.assign({}, App.DEFAULTS.premissas.otimizacao, prem.otimizacao || {});
+      b.push(T('Simulação com os valores desta proposta' + (ot.ecrkWh > 0 ? ', o Fio B e o ECR' : ' e o Fio B') + ' de ' + ot.ano + '; novos hábitos: +' + U.fmt(Math.max(0, otp.ganho1) * 100, 0) + ' e +' +
+        U.fmt(Math.max(0, otp.ganho2) * 100, 0) + ' pontos da geração usados na hora. ' +
+        (ot.bateria ? 'Bateria: módulos LiFePO4 de ' + U.fmtSmart(otp.bateriaKwh, 2) + ' kWh a ' + reais(otp.bateriaPreco) + ' instalados, híbrido +' + reais(otp.hibridoPorKw) + '/kW, ' +
+          'DoD ' + U.fmt((prem.hibrido.dod || 0.9) * 100, 0) + '%, eficiência ' + U.fmt((prem.hibrido.eficiencia || 0.92) * 100, 0) + '%, consumo do inversor e troca do banco em ' +
+          U.fmtSmart(ot.bateria.vida, 0) + ' anos. ' : '') + 'Valores com impostos; baterias sujeitas a cotação.',
+      { before: 60, after: 0 }, { color: CINZA, sz: 15 }));
+    }
     }
 
     /* ---------- O QUE ESTÁ INCLUSO */

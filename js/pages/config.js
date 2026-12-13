@@ -294,6 +294,21 @@
         { k: 'fonte', label: 'Fonte do fator (aparece na proposta)', cls: 'span2' }
       ], prem.ecr, marcar, 3)));
 
+    prem.otimizacao = Object.assign({}, D.premissas.otimizacao, prem.otimizacao || {});
+    cont.appendChild(h('div.card', h('h3', 'Otimização da conta (página opcional da proposta)'),
+      h('p.ajuda-sec', 'Página "Como pagar o mínimo na conta de luz": para onde vai a energia, os melhores horários, o ganho de novos hábitos (mais consumo no horário de sol) ' +
+        'e o de guardar o excedente em baterias (sistema híbrido), com o Fio B e o ECR da proposta. A bateria só é recomendada quando o acréscimo volta dentro do prazo abaixo.'),
+      UI.grade([
+        { k: 'padrao', label: 'Nas novas propostas', type: 'select', options: [{ v: 'nao', t: 'Não incluir' }, { v: 'sim', t: 'Incluir a página' }] },
+        { k: 'ganho1', label: 'Novos hábitos — 1ª opção', type: 'pct', suffix: 'pontos a mais', help: 'Parcela a mais da geração usada na hora (padrão 15).' },
+        { k: 'ganho2', label: 'Novos hábitos — 2ª opção', type: 'pct', suffix: 'pontos a mais', help: 'Padrão 30. O consumo na hora fica limitado a 90% da geração.' },
+        { k: 'bateriaKwh', label: 'Módulo de bateria', type: 'number', suffix: 'kWh', help: 'LiFePO4 48 V: 5,12 kWh (100 Ah).' },
+        { k: 'bateriaPreco', label: 'Preço do módulo instalado', type: 'money', help: 'Ao cliente, com instalação e proteções.' },
+        { k: 'hibridoPorKw', label: 'Acréscimo do inversor híbrido', type: 'money', suffix: '/kW', help: 'Diferença para o inversor on-grid, ao cliente.' },
+        { k: 'maxModulos', label: 'Módulos no máximo', type: 'int', help: 'Na escolha automática do tamanho de melhor retorno.' },
+        { k: 'paybackMax', label: 'Recomendar a bateria se o acréscimo voltar em até', type: 'int', suffix: 'anos' }
+      ], prem.otimizacao, marcar, 3)));
+
     cont.appendChild(h('div.card', h('h3', 'Sistemas híbridos (baterias)'), UI.grade([
       { k: 'hibrido.dod', label: 'DoD padrão (se a bateria não informar)', type: 'pct' },
       { k: 'hibrido.eficiencia', label: 'Eficiência do ciclo bateria + inversor', type: 'pct', help: 'Usada quando a bateria não informa a sua. Híbrido com bateria no barramento CC: 92–97%.' },

@@ -4284,5 +4284,50 @@
     ok('instalação: redução prevista e economia do mês iguais às da proposta (2027 com o ECR)', !inst || (inst.reducaoPct === pct27 && Math.abs(inst.economiaMes - U.round(a27.economiaMes, 2)) < 1e-9), inst && { red: inst.reducaoPct, eco: inst.economiaMes });
   })();
 
+  // ---------------------------------------------------------------- otimização da conta (página opcional): horários, hábitos, bateria e sistema ideal
+  (function () {
+    const SH = C.SOL_HORAS;
+    perto('sol ao longo do dia: as 12 horas somam 100% da geração', SH.horas.reduce(function (a, x) { return a + x.parcela; }, 0), 1, 1e-12);
+    ok('sol ao longo do dia: pico entre 11h e 13h; melhor janela 10h–14h e boa 9h–15h', SH.horas.length === 12 && SH.horas[5].parcela === Math.max.apply(null, SH.horas.map(function (x) { return x.parcela; })) &&
+      SH.melhor[0] === 10 && SH.melhor[1] === 14 && SH.boa[0] === 9 && SH.boa[1] === 15);
+    const ctxO = ctxReferencia();
+    const pO = Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso', otimizacao: 'sim' });
+    const rO = C.calcular(pO, ctxO), o = rO.otimizacao;
+    ok('otimização: calculada quando escolhida e nula quando não', !!o && !C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso' }), ctxO).otimizacao);
+    const ref = rO.fin.anos[1];
+    ok('otimização: no ano de referência da proposta (2027, já com o ECR)', o.ano === 2027 && o.solucoes[0].contaCom === ref.contaCom && o.solucoes[0].investimento === rO.total);
+    perto('otimização: custo de passar pela rede por kWh = Fio B do ano + ECR', o.custoRedekWh, 0.08 * 0.75 + ref.ecrTarifa, 1e-9);
+    perto('otimização: custo de passar pela rede no mês = Fio B efetivo + ECR', o.custoRedeMes, ref.fioBMes + ref.ecrMes, 1e-9);
+    perto('otimização: gerada = usada na hora + injetada', o.geracaoMes, o.autoconsumoMes + o.injetadaMes, 1e-9);
+    const h1 = o.solucoes.find(function (x) { return x.id === 'habitos1'; }), h2 = o.solucoes.find(function (x) { return x.id === 'habitos2'; });
+    ok('otimização: novos hábitos (+15 e +30 pontos) baixam a conta sem investimento', h1 && h2 && Math.abs(h1.s - 0.65) < 1e-9 && Math.abs(h2.s - 0.8) < 1e-9 &&
+      h1.contaCom < o.solucoes[0].contaCom && h2.contaCom < h1.contaCom && h1.investimento === rO.total && h2.compensadaMes < o.solucoes[0].compensadaMes);
+    const bat = o.solucoes.find(function (x) { return x.id === 'bateria'; });
+    ok('otimização: bateria guarda o excedente — menos energia compensada e menos ECR', !!bat && bat.compensadaMes < o.solucoes[0].compensadaMes && bat.ecrMes < o.solucoes[0].ecrMes);
+    perto('otimização: acréscimo da bateria = módulos × preço + kW do inversor × acréscimo do híbrido', o.bateria.incremento, o.bateria.n * 9000 + o.bateria.kwInversor * 1000, 1e-9);
+    ok('otimização: com os preços padrão, a bateria não se paga e o ideal é on-grid + horário de sol', !o.bateriaVale && o.ideal === 'ongrid' &&
+      o.motivos.some(function (m) { return /hoje ela se justifica pela segurança/.test(m); }) && o.motivos.some(function (m) { return /pronto para baterias no futuro/.test(m); }));
+    perto('otimização: conta mínima possível = disponibilidade + COSIP do ano', o.piso, ref.custoDisp + ref.cosip, 1e-9);
+    const prB = U.clone(ctxO.premissas); prB.otimizacao = Object.assign({}, prB.otimizacao, { bateriaPreco: 300, hibridoPorKw: 0 });
+    const oB = C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso', otimizacao: 'sim', premissas: prB }), ctxO).otimizacao;
+    ok('otimização: bateria barata se paga e vira o sistema ideal (híbrido)', oB.bateriaVale && oB.ideal === 'hibrido' && oB.bateria.paybackInc <= 8 && oB.motivos.some(function (m) { return /vale a pena/.test(m); }));
+    const o10 = C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso', otimizacao: 'sim', otimBateriaKwh: '10' }), ctxO).otimizacao;
+    ok('otimização: bateria informada na proposta (10 kWh = 2 módulos de 5,12)', o10.bateria.n === 2 && Math.abs(o10.bateria.capNominal - 10.24) < 1e-9);
+    const oN = C.calcular(Object.assign(propostaReferencia(ctxO), { otimizacao: 'sim' }), ctxO).otimizacao;
+    ok('otimização sem o ECR: só o Fio B no custo da rede', oN.ecrkWh === 0 && oN.ano === 2026);
+    igual('otimização: novas propostas sem a página (padrão)', C.novaProposta(Object.assign(ctxReferencia(), { empresa: D.empresa })).otimizacao, 'nao');
+    const ctxPad = ctxReferencia(); ctxPad.premissas.otimizacao = Object.assign({}, ctxPad.premissas.otimizacao, { padrao: 'sim' });
+    igual('otimização: padrão "incluir" nas novas propostas', C.novaProposta(ctxPad).otimizacao, 'sim');
+    // documento
+    const logo = { w: 1400, h: 752 };
+    const tx = textoModelo(App.Documento.montar(pO, rO, ctxO, ctxO.clientes[0], logo)), t = tx.join('\n');
+    ok('proposta: página "Como pagar o mínimo na conta de luz" com a energia, os horários, as soluções e o sistema ideal', tx.indexOf('Como pagar o mínimo na conta de luz') >= 0 &&
+      tx.indexOf('Os melhores horários para usar energia') >= 0 && tx.indexOf('As soluções lado a lado em 2027') >= 0 && tx.indexOf('Sistema ideal para você: on-grid desta proposta + consumo no horário de sol') >= 0 &&
+      tx.indexOf('Custo de passar pela rede') >= 0 && tx.indexOf('12h') >= 0 && /Lavar e passar/.test(t) && /Conta mínima possível/.test(t) && tx.indexOf('★ ' + h2.nome) >= 0);
+    ok('proposta: linha da bateria com o investimento extra e o retorno do acréscimo', tx.some(function (x) { return /\(\+R\$ [\d.]+\)$/.test(x); }) && /acréscimo: não volta/.test(t));
+    const tS = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso' }), C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso' }), ctxO), ctxO, ctxO.clientes[0], logo)).join('\n');
+    ok('proposta sem a otimização: sem a página', !/Como pagar o mínimo|Sistema ideal para você/.test(tS));
+  })();
+
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
 })();
