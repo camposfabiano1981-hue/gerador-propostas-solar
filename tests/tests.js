@@ -4284,7 +4284,7 @@
     ok('instalação: redução prevista e economia do mês iguais às da proposta (2027 com o ECR)', !inst || (inst.reducaoPct === pct27 && Math.abs(inst.economiaMes - U.round(a27.economiaMes, 2)) < 1e-9), inst && { red: inst.reducaoPct, eco: inst.economiaMes });
   })();
 
-  // ---------------------------------------------------------------- otimização da conta (página opcional): horários, hábitos, bateria e sistema ideal
+  // ---------------------------------------------------------------- controle de injeção (página opcional): menor injeção, menor conta — sem sair da compensação
   (function () {
     const SH = C.SOL_HORAS;
     perto('sol ao longo do dia: as 12 horas somam 100% da geração', SH.horas.reduce(function (a, x) { return a + x.parcela; }, 0), 1, 1e-12);
@@ -4293,40 +4293,52 @@
     const ctxO = ctxReferencia();
     const pO = Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso', otimizacao: 'sim' });
     const rO = C.calcular(pO, ctxO), o = rO.otimizacao;
-    ok('otimização: calculada quando escolhida e nula quando não', !!o && !C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso' }), ctxO).otimizacao);
+    ok('controle de injeção: calculado quando escolhido e nulo quando não', !!o && !C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso' }), ctxO).otimizacao);
     const ref = rO.fin.anos[1];
-    ok('otimização: no ano de referência da proposta (2027, já com o ECR)', o.ano === 2027 && o.solucoes[0].contaCom === ref.contaCom && o.solucoes[0].investimento === rO.total);
-    perto('otimização: custo de passar pela rede por kWh = Fio B do ano + ECR', o.custoRedekWh, 0.08 * 0.75 + ref.ecrTarifa, 1e-9);
-    perto('otimização: custo de passar pela rede no mês = Fio B efetivo + ECR', o.custoRedeMes, ref.fioBMes + ref.ecrMes, 1e-9);
-    perto('otimização: gerada = usada na hora + injetada', o.geracaoMes, o.autoconsumoMes + o.injetadaMes, 1e-9);
-    const h1 = o.solucoes.find(function (x) { return x.id === 'habitos1'; }), h2 = o.solucoes.find(function (x) { return x.id === 'habitos2'; });
-    ok('otimização: novos hábitos (+15 e +30 pontos) baixam a conta sem investimento', h1 && h2 && Math.abs(h1.s - 0.65) < 1e-9 && Math.abs(h2.s - 0.8) < 1e-9 &&
-      h1.contaCom < o.solucoes[0].contaCom && h2.contaCom < h1.contaCom && h1.investimento === rO.total && h2.compensadaMes < o.solucoes[0].compensadaMes);
-    const bat = o.solucoes.find(function (x) { return x.id === 'bateria'; });
-    ok('otimização: bateria guarda o excedente — menos energia compensada e menos ECR', !!bat && bat.compensadaMes < o.solucoes[0].compensadaMes && bat.ecrMes < o.solucoes[0].ecrMes);
-    perto('otimização: acréscimo da bateria = módulos × preço + kW do inversor × acréscimo do híbrido', o.bateria.incremento, o.bateria.n * 9000 + o.bateria.kwInversor * 1000, 1e-9);
-    ok('otimização: com os preços padrão, a bateria não se paga e o ideal é on-grid + horário de sol', !o.bateriaVale && o.ideal === 'ongrid' &&
-      o.motivos.some(function (m) { return /hoje ela se justifica pela segurança/.test(m); }) && o.motivos.some(function (m) { return /pronto para baterias no futuro/.test(m); }));
-    perto('otimização: conta mínima possível = disponibilidade + COSIP do ano', o.piso, ref.custoDisp + ref.cosip, 1e-9);
+    const sol = function (id) { return o.solucoes.find(function (x) { return x.id === id; }); };
+    const base = sol('base');
+    ok('controle de injeção: no ano de referência (2027, com o ECR) e a linha da proposta igual aos números da proposta', o.ano === 2027 && base.contaCom === ref.contaCom &&
+      base.investimento === rO.total && Math.abs(base.injetadaMes - ref.injetada / 12) < 1e-9);
+    perto('custo da injeção por kWh = Fio B do ano + ECR', o.custoRedekWh, 0.08 * 0.75 + ref.ecrTarifa, 1e-9);
+    perto('custo da injeção no mês = Fio B efetivo + ECR', o.custoRedeMes, ref.fioBMes + ref.ecrMes, 1e-9);
+    perto('valor do kWh usado na hora = tarifa do ano', o.valor.uso, ref.tarifa, 1e-12);
+    perto('valor do kWh injetado = tarifa − Fio B − ECR', o.valor.injetado, ref.tarifa - o.custoRedekWh, 1e-12);
+    perto('valor do kWh guardado na bateria = tarifa × eficiência; desgaste = preço ÷ (kWh úteis × ciclos)', o.valor.bateria + o.valor.desgaste, ref.tarifa * 0.92 + 9000 / (5.12 * 0.9 * 6000), 1e-9);
+    const g = sol('gestao');
+    ok('gestão de cargas (25% da geração comandados): menos injeção e conta menor, com o kit no investimento', g && Math.abs(g.s - 0.75) < 1e-9 && g.injetadaMes < base.injetadaMes &&
+      g.contaCom < base.contaCom && g.investimento === rO.total + 1500 && g.extra === 1500 && g.paybackInc != null, g && { s: g.s, inj: g.injetadaMes, inv: g.investimento });
+    const oQ = C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso', otimizacao: 'sim', cargasComandaveis: '3' }), ctxO).otimizacao;
+    perto('cargas comandáveis informadas (3 kWh/dia)', oQ.solucoes.find(function (x) { return x.id === 'gestao'; }).s, 0.5 + 3 * (365 / 12) / oQ.geracaoMes, 1e-9);
+    const bt = sol('bateria'), gb = sol('gestaoBateria');
+    ok('bateria: guarda o excedente — injeção e ECR menores que na proposta', bt && bt.injetadaMes < base.injetadaMes && bt.ecrMes < base.ecrMes && bt.bateria.n >= 1);
+    perto('bateria: acréscimo = módulos × preço + kW do inversor × acréscimo do híbrido', bt.extra, bt.bateria.n * 9000 + bt.bateria.kwInversor * 1000, 1e-9);
+    ok('gestão + bateria: injeção menor que só com a gestão', gb && gb.injetadaMes < g.injetadaMes && gb.investimento === rO.total + 1500 + gb.bateria.incremento);
+    ok('menor injeção: a de menor injeção entre as soluções, perto de zero', o.menor.injetadaMes <= Math.min.apply(null, o.solucoes.map(function (x) { return x.injetadaMes; })) + 1e-9 && o.menor.injetadaMes < 0.2 * base.injetadaMes,
+      o.solucoes.map(function (x) { return x.id + ':' + Math.round(x.injetadaMes); }));
+    ok('melhor solução: a de maior VPL', o.solucoes.every(function (x) { return o.ideal.vpl >= x.vpl - 1; }) && o.idealId === o.ideal.id);
+    ok('motivos: valor do kWh, gestão, bateria e menor injeção (sem repetir os cartões)', /Cada kWh usado na hora abate/.test(o.motivos[0]) && /diminuir o gerador não ajuda/.test(o.motivos[0]) &&
+      o.motivos.some(function (m) { return /^Com a gestão de cargas/.test(m); }) && o.motivos.some(function (m) { return /^A bateria de/.test(m); }) && !o.motivos.some(function (m) { return /^Hoje,/.test(m); }));
     const prB = U.clone(ctxO.premissas); prB.otimizacao = Object.assign({}, prB.otimizacao, { bateriaPreco: 300, hibridoPorKw: 0 });
     const oB = C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso', otimizacao: 'sim', premissas: prB }), ctxO).otimizacao;
-    ok('otimização: bateria barata se paga e vira o sistema ideal (híbrido)', oB.bateriaVale && oB.ideal === 'hibrido' && oB.bateria.paybackInc <= 8 && oB.motivos.some(function (m) { return /vale a pena/.test(m); }));
+    ok('bateria barata: vale a pena e a melhor solução passa a ter bateria', oB.bateriaVale && !!oB.ideal.bateria && oB.motivos.some(function (m) { return /vale a pena/.test(m); }));
     const o10 = C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso', otimizacao: 'sim', otimBateriaKwh: '10' }), ctxO).otimizacao;
-    ok('otimização: bateria informada na proposta (10 kWh = 2 módulos de 5,12)', o10.bateria.n === 2 && Math.abs(o10.bateria.capNominal - 10.24) < 1e-9);
+    ok('bateria informada na proposta (10 kWh = 2 módulos de 5,12)', o10.solucoes.find(function (x) { return x.id === 'bateria'; }).bateria.n === 2 && o10.solucoes.find(function (x) { return x.id === 'gestaoBateria'; }).bateria.n === 2);
     const oN = C.calcular(Object.assign(propostaReferencia(ctxO), { otimizacao: 'sim' }), ctxO).otimizacao;
-    ok('otimização sem o ECR: só o Fio B no custo da rede', oN.ecrkWh === 0 && oN.ano === 2026);
-    igual('otimização: novas propostas sem a página (padrão)', C.novaProposta(Object.assign(ctxReferencia(), { empresa: D.empresa })).otimizacao, 'nao');
+    ok('sem o ECR: só o Fio B no custo da injeção', oN.ecrkWh === 0 && oN.ano === 2026);
+    const nova = C.novaProposta(Object.assign(ctxReferencia(), { empresa: D.empresa }));
+    ok('novas propostas sem a página (padrão) e sem cargas comandáveis', nova.otimizacao === 'nao' && nova.cargasComandaveis === '');
     const ctxPad = ctxReferencia(); ctxPad.premissas.otimizacao = Object.assign({}, ctxPad.premissas.otimizacao, { padrao: 'sim' });
-    igual('otimização: padrão "incluir" nas novas propostas', C.novaProposta(ctxPad).otimizacao, 'sim');
-    // documento
+    igual('controle de injeção: padrão "incluir" nas novas propostas', C.novaProposta(ctxPad).otimizacao, 'sim');
+    // documento: duas páginas — os números e a decisão; o dia a dia
     const logo = { w: 1400, h: 752 };
     const tx = textoModelo(App.Documento.montar(pO, rO, ctxO, ctxO.clientes[0], logo)), t = tx.join('\n');
-    ok('proposta: página "Como pagar o mínimo na conta de luz" com a energia, os horários, as soluções e o sistema ideal', tx.indexOf('Como pagar o mínimo na conta de luz') >= 0 &&
-      tx.indexOf('Os melhores horários para usar energia') >= 0 && tx.indexOf('As soluções lado a lado em 2027') >= 0 && tx.indexOf('Sistema ideal para você: on-grid desta proposta + consumo no horário de sol') >= 0 &&
-      tx.indexOf('Custo de passar pela rede') >= 0 && tx.indexOf('12h') >= 0 && /Lavar e passar/.test(t) && /Conta mínima possível/.test(t) && tx.indexOf('★ ' + h2.nome) >= 0);
-    ok('proposta: linha da bateria com o investimento extra e o retorno do acréscimo', tx.some(function (x) { return /\(\+R\$ [\d.]+\)$/.test(x); }) && /acréscimo: não volta/.test(t));
+    ok('proposta: "Menor injeção, menor conta de luz" com a injeção, o valor do kWh, as soluções e a melhor', tx.indexOf('Menor injeção, menor conta de luz') >= 0 && tx.indexOf('Injetada na rede') >= 0 &&
+      tx.indexOf('Custo da injeção') >= 0 && tx.indexOf('Quanto vale cada kWh em 2027') >= 0 && tx.indexOf('As soluções lado a lado em 2027') >= 0 && tx.indexOf('Injeção/mês') >= 0 &&
+      tx.indexOf('★ ' + o.ideal.nome) >= 0 && /A melhor solução para você: /.test(t) && /Conta mínima possível/.test(t) && / — menor injeção$/m.test(t));
+    ok('proposta: "Como diminuir a injeção no dia a dia" com os horários, as dicas e a gestão de cargas', tx.indexOf('Como diminuir a injeção no dia a dia') >= 0 &&
+      tx.indexOf('Os melhores horários para ligar as cargas') >= 0 && tx.indexOf('12h') >= 0 && /Lavar, passar e louça/.test(t) && tx.indexOf('Gestão de cargas: o sistema decide por você') >= 0);
     const tS = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso' }), C.calcular(Object.assign(propostaReferencia(ctxO), { ecrModo: 'incluso' }), ctxO), ctxO, ctxO.clientes[0], logo)).join('\n');
-    ok('proposta sem a otimização: sem a página', !/Como pagar o mínimo|Sistema ideal para você/.test(tS));
+    ok('proposta sem o controle de injeção: sem as páginas', !/Menor injeção, menor conta|Como diminuir a injeção|A melhor solução para você/.test(tS));
   })();
 
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };

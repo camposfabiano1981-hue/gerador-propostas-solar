@@ -647,10 +647,12 @@ window.App = window.App || {};
   })();
 
   /**
-   * Otimização da conta (seção opcional da proposta), no ano de referência dos destaques (C.anoReferencia), com o Fio B e o ECR da proposta:
-   * para onde vai a energia gerada, o custo da energia que passa pela rede (Fio B + ECR), o ganho de concentrar o consumo no horário de sol
-   * (simultaneidade maior) e o de guardar o excedente em baterias (híbrido: o excedente carrega o banco e abastece a casa à noite, em vez de
-   * ir para a rede), e o sistema ideal. r: resultado de C.calcular; extra: {kwInversor}.
+   * Controle de injeção (página opcional da proposta): a menor injeção na rede para a menor fatura, sem sair da compensação (SCEE).
+   * No ano de referência dos destaques (C.anoReferencia), com o Fio B e o ECR da proposta, compara a proposta sem controle, a gestão de
+   * cargas (consumo comandado no horário de sol: automação e hábitos), a bateria (híbrido: o excedente carrega o banco e abastece a casa à
+   * noite), a gestão com a bateria de melhor retorno e a menor injeção possível (gestão + bateria para todo o excedente). Cada kWh usado na
+   * hora abate a tarifa inteira; injetado, abate a tarifa menos o Fio B e o ECR — por isso trocar injeção por consumo reduz a conta, e
+   * diminuir o gerador não. A melhor solução é a de maior VPL. r: resultado de C.calcular; extra: {kwInversor}.
    */
   C.otimizacao = function (r, p, prem, extra) {
     const E = App.Energia;
@@ -661,11 +663,18 @@ window.App = window.App || {};
     const ref = C.anoReferencia(base) || base.anos[0];
     const k = ref.n - 1;
     const ent = cen.entFluxo;
+    const dias = 365 / 12;
     const s0 = Math.max(0, Math.min(1, U.numOr(ent.s, 0)));
-    const resumo = function (f, inv) {
+    const resumo = function (f, inv, extraInv) {
       const a = f.anos[k];
-      return { investimento: inv, contaCom: a.contaCom, contaSem: a.contaSem, economiaMes: a.economiaMes, reducao: C.reducaoConta(a), compensadaMes: a.compensadaMes,
-        fioBMes: a.fioBMes, ecrMes: a.ecrMes || 0, payback: f.paybackSimples, tir: f.tir, tirAcima: f.tirAcima, vpl: f.vpl, economiaTotal: f.economiaTotal };
+      return { investimento: inv, extra: extraInv || 0, injetadaMes: a.injetada / 12, compensadaMes: a.compensadaMes, contaCom: a.contaCom, contaSem: a.contaSem,
+        economiaMes: a.economiaMes, reducao: C.reducaoConta(a), fioBMes: a.fioBMes, ecrMes: a.ecrMes || 0, payback: f.paybackSimples, tir: f.tir, tirAcima: f.tirAcima,
+        vpl: f.vpl, economiaTotal: f.economiaTotal };
+    };
+    const indicadoresInc = function (f, fRef, inc) {
+      if (!(inc > 0)) return { paybackInc: null, vplInc: f.vpl - fRef.vpl, tirInc: null };
+      const ind = E.indicadores(inc, f.anos.map(function (a, i) { return a.liq - fRef.anos[i].liq; }), prem.tma);
+      return { paybackInc: ind.paybackSimples, vplInc: ind.vpl, tirInc: ind.tir };
     };
     const geracaoMes = ref.geracao / 12, injetadaMes = ref.injetada / 12;
     const o = {
@@ -675,69 +684,101 @@ window.App = window.App || {};
     };
     o.custoRedeMes = o.fioBMes + o.ecrMes;
     o.custoRedekWh = o.fioBkWh + o.ecrkWh;
-    o.solucoes.push(Object.assign({ id: 'base', nome: (r.armazenamentoAtivo ? 'Esta proposta' : 'On-grid (esta proposta)') + ' — ' + U.fmt(s0 * 100, 0) + '% na hora', s: s0 }, resumo(base, r.total)));
-    // hábitos: mais consumo no horário de sol (sem investimento)
-    const sMax = 0.9;
-    [U.numOr(ot.ganho1, 0.15), U.numOr(ot.ganho2, 0.30)].forEach(function (d, i) {
-      const s = Math.min(sMax, s0 + Math.max(0, d));
-      if (s <= s0 + 0.005 || o.solucoes.some(function (x) { return Math.abs(x.s - s) < 0.005 && x.id !== 'bateria'; })) return;
-      const f = E.fluxo(Object.assign({}, ent, { s: s }));
-      const sol = Object.assign({ id: 'habitos' + (i + 1), nome: 'Novos hábitos — ' + U.fmt(s * 100, 0) + '% na hora', s: s, kwhDia: (s - s0) * geracaoMes * 12 / 365 }, resumo(f, r.total));
-      // a 2ª opção só aparece se ainda reduzir a conta (senão, a 1ª já chegou ao mínimo)
-      const ant = o.solucoes[o.solucoes.length - 1];
-      if (i > 0 && /^habitos/.test(ant.id) && sol.contaCom >= ant.contaCom - 0.5) return;
-      o.solucoes.push(sol);
-    });
-    // baterias: híbrido que guarda o excedente do dia para a noite (só nas propostas sem armazenamento)
+    // quanto vale cada kWh no ano: usado na hora, injetado (tarifa − Fio B − ECR) e guardado na bateria (perdas do ciclo e desgaste)
+    const eta = U.numOr(hb.eficiencia, 0.92), dod = U.numOr(hb.dod, 0.9), mod = Math.max(0.5, U.numOr(ot.bateriaKwh, 5.12));
+    const ciclos = Math.max(1, U.numOr(ar.ciclosPadrao, 6000));
+    o.valor = { uso: ref.tarifa, injetado: Math.max(0, ref.tarifa - o.custoRedekWh), bateria: ref.tarifa * eta, desgaste: U.numOr(ot.bateriaPreco, 0) / (mod * dod * ciclos), eta: eta };
+    const linhaBase = Object.assign({ id: 'base', nome: 'Esta proposta, sem controle', s: s0 }, resumo(base, r.total));
+    o.solucoes.push(linhaBase);
+    // gestão de cargas: o consumo comandado no horário de sol (automação e hábitos) aumenta o consumo na hora
+    const qInf = U.num(p.cargasComandaveis);
+    const Q = qInf > 0 ? qInf : Math.max(0, U.numOr(ot.gestaoPontos, 0.25)) * geracaoMes / dias;
+    const sG = Math.min(0.9, s0 + (geracaoMes > 0 ? Q * dias / geracaoMes : 0));
+    const kitG = Math.max(0, U.numOr(ot.kitGestao, 0));
+    let fG = null, linhaG = null;
+    if (sG > s0 + 0.005) {
+      fG = E.fluxo(Object.assign({}, ent, { s: sG, investimento: r.total + kitG }));
+      linhaG = Object.assign({ id: 'gestao', nome: 'Gestão de cargas (' + U.fmt(sG * 100, 0) + '% usado na hora)', s: sG, kwhDia: Q }, resumo(fG, r.total + kitG, kitG), indicadoresInc(fG, base, kitG));
+      o.solucoes.push(linhaG);
+    }
+    o.gestao = { kwhDia: Q, informado: qInf > 0, s: sG, kit: kitG };
+    // bateria (só nas propostas sem armazenamento): o excedente do dia carrega o banco e abastece a casa à noite
     if (!r.armazenamentoAtivo && injetadaMes > 1) {
-      const mod = Math.max(0.5, U.numOr(ot.bateriaKwh, 5.12)), dod = U.numOr(hb.dod, 0.9), eta = U.numOr(hb.eficiencia, 0.92);
-      const injDia = injetadaMes * 12 / 365;
-      const pedido = U.num(p.otimBateriaKwh);
       const kwInv = Math.max(0, U.numOr(extra && extra.kwInversor, r.kwp));
-      const vida = Math.max(1, Math.min(U.numOr(ar.vidaCalendario, 15), U.numOr(ar.ciclosPadrao, 6000) / 365));
-      const simular = function (n) {
+      const vida = Math.max(1, Math.min(U.numOr(ar.vidaCalendario, 15), ciclos / 365));
+      const nLim = Math.max(1, parseInt(ot.maxModulos, 10) || 6);
+      const simular = function (n, s, invBase) {
         const capNom = n * mod, capUtil = capNom * dod;
         const inc = n * U.numOr(ot.bateriaPreco, 0) + kwInv * U.numOr(ot.hibridoPorKw, 0);
-        const fB = E.fluxo(Object.assign({}, ent, {
-          investimento: r.total + inc, estrategia: 'ponta',
-          consumoProprio: (ent.consumoProprio || 0) + U.numOr(hb.consumoProprioW, 40) * 24 * 365 / 12 / 1000,
+        const f = E.fluxo(Object.assign({}, ent, {
+          s: s, investimento: invBase + inc, estrategia: 'ponta',
+          consumoProprio: (ent.consumoProprio || 0) + U.numOr(hb.consumoProprioW, 40) * 24 * dias / 1000,
           arm: { capUtil: capUtil, potencia: kwInv, eta: eta, degradacao: ar.degradacao, vida: vida, custoTroca: n * U.numOr(ot.bateriaPreco, 0) * U.numOr(ar.trocaPct, 0.6), reserva: 0 }
         }));
-        const difs = fB.anos.map(function (a, i) { return a.liq - base.anos[i].liq; });
-        const ind = inc > 0 ? E.indicadores(inc, difs, prem.tma) : null;
-        return { n: n, capNominal: capNom, capUtil: capUtil, injDia: injDia, incremento: inc, kwInversor: kwInv, vida: vida, fin: fB,
-          paybackInc: ind ? ind.paybackSimples : null, vplInc: ind ? ind.vpl : null, tirInc: ind ? ind.tir : null, economiaExtraMes: fB.anos[k].economiaMes - base.anos[k].economiaMes };
+        return { n: n, capNominal: capNom, capUtil: capUtil, incremento: inc, kwInversor: kwInv, vida: vida, fin: f };
       };
-      // tamanho do banco: o informado na proposta ou o de melhor retorno (maior VPL do acréscimo) até guardar todo o excedente do dia
-      let b;
-      if (pedido > 0) b = simular(Math.max(1, Math.ceil(pedido / mod - 1e-9)));
-      else {
-        const nMax = Math.max(1, Math.min(Math.max(1, parseInt(ot.maxModulos, 10) || 4), Math.ceil(injDia / (mod * dod) - 1e-9)));
-        for (let n = 1; n <= nMax; n++) { const x = simular(n); if (!b || x.vplInc > b.vplInc + 0.5) b = x; }
+      // nº de módulos para guardar todo o excedente do dia (limitado nas premissas)
+      const nTudo = function (fRef) { const injDia = fRef.anos[k].injetada / 365; return Math.max(1, Math.min(nLim, Math.ceil(injDia / (mod * dod) - 1e-9))); };
+      const melhor = function (s, invBase, fRef) {
+        const nMax = nTudo(fRef);
+        const pedido = U.num(p.otimBateriaKwh);
+        if (pedido > 0) return simular(Math.max(1, Math.ceil(pedido / mod - 1e-9)), s, invBase);
+        let b = null;
+        for (let n = 1; n <= nMax; n++) { const x = simular(n, s, invBase); if (!b || x.fin.vpl > b.fin.vpl + 0.5) b = x; }
+        return b;
+      };
+      const linhaBat = function (id, nome, x, fRef, s, invBase) {
+        const l = Object.assign({ id: id, nome: nome, s: s, bateria: { n: x.n, capNominal: x.capNominal, capUtil: x.capUtil, incremento: x.incremento, kwInversor: x.kwInversor, vida: x.vida } },
+          resumo(x.fin, invBase + x.incremento, invBase + x.incremento - r.total), indicadoresInc(x.fin, fRef, x.incremento));
+        l.economiaExtraMes = x.fin.anos[k].economiaMes - fRef.anos[k].economiaMes;
+        return l;
+      };
+      const kwh = function (x) { return U.fmtSmart(x.capNominal, 2) + ' kWh'; };
+      const bS = melhor(s0, r.total, base);
+      o.solucoes.push(linhaBat('bateria', 'Bateria de ' + kwh(bS) + ' (híbrido)', bS, base, s0, r.total));
+      let bG = null;
+      if (fG) {
+        bG = melhor(sG, r.total + kitG, fG);
+        o.solucoes.push(linhaBat('gestaoBateria', 'Gestão de cargas + bateria de ' + kwh(bG), bG, fG, sG, r.total + kitG));
       }
-      o.bateria = b;
-      o.solucoes.push(Object.assign({ id: 'bateria', nome: 'Híbrido + bateria de ' + U.fmtSmart(b.capNominal, 2) + ' kWh', s: s0 }, resumo(b.fin, r.total + b.incremento)));
-      delete b.fin;
+      // a menor injeção possível: gestão (se houver) + bateria para todo o excedente do dia
+      const sM = fG ? sG : s0, invM = fG ? r.total + kitG : r.total, fM = fG || base;
+      const nM = nTudo(fM);
+      const ultima = o.solucoes[o.solucoes.length - 1];
+      if (!(ultima.bateria && ultima.bateria.n === nM)) {
+        const xM = simular(nM, sM, invM);
+        o.solucoes.push(linhaBat('minimo', (fG ? 'Gestão de cargas + bateria de ' : 'Bateria de ') + kwh(xM), xM, fM, sM, invM));
+      }
+      o.bateriaPronta = kwInv * U.numOr(ot.hibridoPorKw, 0);
     }
-    // o sistema ideal
-    const hab = o.solucoes.filter(function (x) { return /^habitos/.test(x.id); });
-    const melhorHab = hab[hab.length - 1];
-    const b = o.bateria;
-    const pbMax = U.numOr(ot.paybackMax, 8);
-    o.bateriaVale = !!(b && b.paybackInc != null && b.paybackInc <= Math.min(pbMax, b.vida) && b.vplInc > 0);
-    o.ideal = o.bateriaVale ? 'hibrido' : (r.armazenamentoAtivo ? 'proposta' : 'ongrid');
-    if (o.custoRedekWh > 0) o.motivos.push('Cada kWh que vai para a rede e volta como crédito paga até ' + U.brl(o.custoRedekWh) + ' em ' + o.ano + ' (Fio B' + (o.ecrkWh > 0 ? ' + ECR' : '') +
-      '): ' + U.brl(o.custoRedeMes) + ' por mês nesta proposta. O kWh usado na hora em que é gerado não paga nada.');
-    if (melhorHab && melhorHab.economiaMes - o.solucoes[0].economiaMes > 0.5) o.motivos.push('Concentrar o consumo no horário de sol, de ' + U.fmt(s0 * 100, 0) + '% para ' + U.fmt(melhorHab.s * 100, 0) +
-      '% da geração, economiza mais ' + U.brl(melhorHab.economiaMes - o.solucoes[0].economiaMes) + ' por mês, sem nenhum investimento.');
-    if (b) {
-      o.motivos.push(o.bateriaVale
-        ? 'A bateria de ' + U.fmtSmart(b.capNominal, 2) + ' kWh economiza mais ' + U.brl(b.economiaExtraMes) + ' por mês e o acréscimo de ' + U.brl(b.incremento) + ' volta em ' + U.anosMeses(b.paybackInc) + ': vale a pena.'
-        : 'A bateria de ' + U.fmtSmart(b.capNominal, 2) + ' kWh economizaria mais ' + U.brl(Math.max(0, b.economiaExtraMes)) + ' por mês, mas o acréscimo de ' + U.brl(b.incremento) + ' ' +
-          (b.paybackInc != null ? 'só volta em ' + U.anosMeses(b.paybackInc) : 'não volta dentro do horizonte') + ': hoje ela se justifica pela segurança na falta de energia, não pela economia.');
-      if (!o.bateriaVale) o.motivos.push('Para deixar o sistema pronto para baterias no futuro, escolha um inversor híbrido (acréscimo de cerca de ' + U.brl(b.kwInversor * U.numOr(ot.hibridoPorKw, 0)) + ').');
+    // a melhor solução (maior VPL; empate: menor investimento) e a de menor injeção
+    const melhorSol = o.solucoes.reduce(function (m, x) { return !m || x.vpl > m.vpl + 1 || (Math.abs(x.vpl - m.vpl) <= 1 && x.investimento < m.investimento) ? x : m; }, null);
+    const menorInj = o.solucoes.reduce(function (m, x) { return !m || x.injetadaMes < m.injetadaMes - 0.5 ? x : m; }, null);
+    o.idealId = melhorSol.id; o.ideal = melhorSol;
+    o.menorId = menorInj.id; o.menor = menorInj;
+    // os motivos, em linguagem do cliente
+    const brl = U.brl, kwhMes = function (v) { return U.fmt(v, 0) + ' kWh/mês'; };
+    o.motivos.push('Cada kWh usado na hora abate ' + brl(o.valor.uso) + ' da conta; injetado, abate ' + brl(o.valor.injetado) + '. Trocar injeção por consumo na hora economiza ' +
+      brl(o.custoRedekWh) + ' por kWh — e diminuir o gerador não ajuda, porque a energia injetada ainda abate ' + brl(o.valor.injetado) + '.');
+    if (linhaG) o.motivos.push('Com a gestão de cargas (cerca de ' + U.fmt(Q, 1) + ' kWh por dia ligados no horário de sol), a injeção cai para ' + kwhMes(linhaG.injetadaMes) +
+      ' e a conta para ' + brl(linhaG.contaCom) + (kitG > 0 ? '; o kit de ' + brl(kitG) + ' volta em ' + (linhaG.paybackInc != null ? U.anosMeses(linhaG.paybackInc) : 'mais de ' + base.horizonte + ' anos') + '.' : ', sem investimento.'));
+    const lb = o.solucoes.filter(function (x) { return x.bateria; });
+    const bRef = lb.find(function (x) { return x.id === 'gestaoBateria'; }) || lb.find(function (x) { return x.id === 'bateria'; });
+    if (bRef) {
+      o.bateria = Object.assign({}, bRef.bateria, { paybackInc: bRef.paybackInc, vplInc: bRef.vplInc, economiaExtraMes: bRef.economiaExtraMes });
+      o.bateriaVale = bRef.vplInc > 0;
+      const comG = bRef.id === 'gestaoBateria' ? ', somada à gestão de cargas,' : '';
+      o.motivos.push(bRef.economiaExtraMes < 0.5
+        ? 'A bateria de ' + U.fmtSmart(bRef.bateria.capNominal, 2) + ' kWh' + comG + ' leva a injeção para ' + kwhMes(bRef.injetadaMes) + ', mas não reduz mais a conta, que já chega ao mínimo: ' +
+          'hoje ela se justifica pela segurança na falta de energia, não pela economia.'
+        : 'A bateria de ' + U.fmtSmart(bRef.bateria.capNominal, 2) + ' kWh' + comG + ' leva a injeção para ' + kwhMes(bRef.injetadaMes) +
+          ' e economiza mais ' + brl(bRef.economiaExtraMes) + ' por mês; o acréscimo de ' + brl(bRef.bateria.incremento) + ' ' +
+          (o.bateriaVale ? 'volta em ' + U.anosMeses(bRef.paybackInc) + ': vale a pena.'
+            : (bRef.paybackInc != null ? 'só volta em ' + U.anosMeses(bRef.paybackInc) : 'não volta dentro do horizonte') + ': hoje a bateria se justifica pela segurança na falta de energia, não pela economia.'));
     }
-    if (o.piso != null) o.motivos.push('A conta mínima possível é o custo de disponibilidade mais a iluminação pública: cerca de ' + U.brl(o.piso) + ' por mês em ' + o.ano + '.');
+    if (menorInj.id !== melhorSol.id) o.motivos.push('Menor injeção possível: ' + menorInj.nome.charAt(0).toLowerCase() + menorInj.nome.slice(1) + ' — ' + kwhMes(menorInj.injetadaMes) +
+      ' na rede e conta de ' + brl(menorInj.contaCom) + ', com ' + brl(menorInj.investimento - r.total) + ' a mais de investimento.');
+    if (o.bateria && !o.bateriaVale && o.bateriaPronta > 0) o.motivos.push('Para acrescentar baterias no futuro, escolha um inversor híbrido (cerca de ' + brl(o.bateriaPronta) + ' a mais).');
     return o;
   };
 
@@ -1838,6 +1879,7 @@ window.App = window.App || {};
       ecrModo: (ctx.premissas.ecr && ctx.premissas.ecr.padrao) || 'nao',
       otimizacao: ctx.premissas.otimizacao && ctx.premissas.otimizacao.padrao === 'sim' ? 'sim' : 'nao',
       otimBateriaKwh: '',
+      cargasComandaveis: '',
       cosip: '',
       hsp: '',
       simultaneidade: ctx.premissas.simultaneidade,

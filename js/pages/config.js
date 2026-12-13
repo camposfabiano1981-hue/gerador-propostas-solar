@@ -295,18 +295,17 @@
       ], prem.ecr, marcar, 3)));
 
     prem.otimizacao = Object.assign({}, D.premissas.otimizacao, prem.otimizacao || {});
-    cont.appendChild(h('div.card', h('h3', 'Otimização da conta (página opcional da proposta)'),
-      h('p.ajuda-sec', 'Página "Como pagar o mínimo na conta de luz": para onde vai a energia, os melhores horários, o ganho de novos hábitos (mais consumo no horário de sol) ' +
-        'e o de guardar o excedente em baterias (sistema híbrido), com o Fio B e o ECR da proposta. A bateria só é recomendada quando o acréscimo volta dentro do prazo abaixo.'),
+    cont.appendChild(h('div.card', h('h3', 'Controle de injeção (página opcional da proposta)'),
+      h('p.ajuda-sec', 'Página "Menor injeção, menor conta de luz": a injeção na rede e o seu custo (Fio B e ECR), o valor de cada kWh, a gestão de cargas no horário de sol, ' +
+        'a bateria do tamanho de melhor retorno e a menor injeção possível, sem sair da compensação. A melhor solução é a de maior VPL.'),
       UI.grade([
         { k: 'padrao', label: 'Nas novas propostas', type: 'select', options: [{ v: 'nao', t: 'Não incluir' }, { v: 'sim', t: 'Incluir a página' }] },
-        { k: 'ganho1', label: 'Novos hábitos — 1ª opção', type: 'pct', suffix: 'pontos a mais', help: 'Parcela a mais da geração usada na hora (padrão 15).' },
-        { k: 'ganho2', label: 'Novos hábitos — 2ª opção', type: 'pct', suffix: 'pontos a mais', help: 'Padrão 30. O consumo na hora fica limitado a 90% da geração.' },
+        { k: 'gestaoPontos', label: 'Cargas comandáveis (padrão)', type: 'pct', suffix: '% da geração', help: 'Usado quando a proposta não informa as cargas comandáveis (kWh/dia).' },
+        { k: 'kitGestao', label: 'Kit de gestão de cargas', type: 'money', help: 'Medidor inteligente + relés, instalado, ao cliente.' },
         { k: 'bateriaKwh', label: 'Módulo de bateria', type: 'number', suffix: 'kWh', help: 'LiFePO4 48 V: 5,12 kWh (100 Ah).' },
         { k: 'bateriaPreco', label: 'Preço do módulo instalado', type: 'money', help: 'Ao cliente, com instalação e proteções.' },
         { k: 'hibridoPorKw', label: 'Acréscimo do inversor híbrido', type: 'money', suffix: '/kW', help: 'Diferença para o inversor on-grid, ao cliente.' },
-        { k: 'maxModulos', label: 'Módulos no máximo', type: 'int', help: 'Na escolha automática do tamanho de melhor retorno.' },
-        { k: 'paybackMax', label: 'Recomendar a bateria se o acréscimo voltar em até', type: 'int', suffix: 'anos' }
+        { k: 'maxModulos', label: 'Módulos de bateria no máximo', type: 'int', help: 'Limite da bateria para a menor injeção possível.' }
       ], prem.otimizacao, marcar, 3)));
 
     cont.appendChild(h('div.card', h('h3', 'Sistemas híbridos (baterias)'), UI.grade([
