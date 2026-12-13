@@ -745,7 +745,7 @@
           kw('azul.demandaForaPonta', 'Demanda fora de ponta'),
           { secao: 'Lei 14.300/2022' },
           { k: 'tusdFioB', label: 'TUSD Fio B', type: 'number', prefix: 'R$', suffix: '/kWh', help: 'Componente da TUSD usado no cronograma do Fio B.' },
-          { k: 'tarifaSCEE', label: 'Tarifa SCEE (ECR)', type: 'number', prefix: 'R$', suffix: '/kWh', help: 'TUSD + TE sem a parcela de energia, da resolução homologatória. Base do ECR; em branco, estimada pelas premissas.' },
+          { k: 'tarifaSCEE', label: 'Tarifa SCEE do grupo B (ECR)', type: 'number', prefix: 'R$', suffix: '/kWh', help: 'TUSD + TE SCEE da resolução homologatória (linha SCEE da B1), com tributos. Base do ECR no grupo B; em branco, estimada pelas premissas.' },
           { k: 'obs', label: 'Observações', type: 'textarea', cls: 'span2' }
         ];
       }

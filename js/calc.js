@@ -741,7 +741,7 @@ window.App = window.App || {};
     const modoEcr = og ? 'nao' : (p.ecrModo === 'incluso' || p.ecrModo === 'comparativo' ? p.ecrModo : 'nao');
     r.ecr = modoEcr === 'nao' ? null : {
       modo: modoEcr, fator: Math.max(0, U.numOr(prem.ecr.fator, 0)), inicio: parseInt(prem.ecr.inicio, 10) || 2027,
-      tarifaSCEE: pos(p.tarifaSCEE) || (conc && pos(conc.tarifaSCEE)) || 0, parcelaSCEE: Math.max(0, U.numOr(prem.ecr.parcelaSCEE, 0)), fonte: prem.ecr.fonte || ''
+      tarifaSCEE: pos(p.tarifaSCEE) || (r.grupo === 'B' && conc && pos(conc.tarifaSCEE)) || 0, parcelaSCEE: Math.max(0, U.numOr(prem.ecr.parcelaSCEE, 0)), fonte: prem.ecr.fonte || ''
     };
     if (r.ecr && !(r.ecr.fator > 0)) alerta('aviso', 'ECR escolhido na proposta, mas com fator zero: informe o fator em Premissas financeiras.');
     else if (r.ecr && !(r.ecr.tarifaSCEE > 0)) alerta('info', 'ECR: tarifa SCEE estimada em ' + U.fmtSmart(r.ecr.parcelaSCEE * 100, 1) + '% da tarifa. Informe a tarifa SCEE da resolução da ANEEL (TUSD + TE sem a parcela de energia) na proposta ou no cadastro da concessionária.');

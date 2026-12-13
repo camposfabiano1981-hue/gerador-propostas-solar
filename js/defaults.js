@@ -560,14 +560,19 @@ window.App = window.App || {};
 
   D.concessionarias = [
     {
+      // REH ANEEL 3.582/2026 (vigência de 24/04/2026 a 07/04/2027), dados abertos da ANEEL; com tributos = sem tributos ÷ (1 − 17% ICMS − 6% PIS/COFINS)
       id: 'energisa-ms', nome: 'Energisa MS', uf: 'MS',
-      tarifas: { B1: 0.9762, B2: 0.72, B3: 0.98 },
-      branca: { ponta: '', intermediario: '', foraPonta: '' },
-      verde: { ponta: '', foraPonta: '', demanda: '' },
-      azul: { ponta: '', foraPonta: '', demandaPonta: '', demandaForaPonta: '' },
+      tarifas: { B1: 1.2813, B2: 1.2813, B3: 1.2813 },
+      branca: { ponta: 2.3499, intermediario: 1.5587, foraPonta: 1.0066 },
+      verde: { ponta: 3.0929, foraPonta: 0.6299, demanda: 46.48 },
+      azul: { ponta: 0.8691, foraPonta: 0.6299, demandaPonta: 91.58, demandaForaPonta: 46.48 },
       horarioPonta: '',
-      tusdFioB: 0.32,
-      obs: 'Tarifas finais com impostos (R$/kWh e R$/kW). Confira sempre com a fatura do cliente e a resolução homologatória vigente.'
+      tusdFioB: 0.4495,
+      tarifaSCEE: 0.9088,
+      vigencia: '2026-04-24',
+      obs: 'REH ANEEL 3.582/2026 (vigência de 24/04/2026 a 07/04/2027). Sem tributos: B1, B2 e B3 R$ 0,98660/kWh (TUSD 0,66201 + TE 0,32459); ' +
+        'TUSD Fio B R$ 0,34613/kWh; tarifa SCEE R$ 0,69981/kWh (TUSD 0,66201 + TE 0,03780); grupo A (A4) e branca da mesma resolução. ' +
+        'Valores do cadastro com tributos: ÷ (1 − 17% de ICMS − 6% de PIS/COFINS, média; a alíquota efetiva muda todo mês). Confira sempre com a fatura do cliente.'
     }
   ];
 

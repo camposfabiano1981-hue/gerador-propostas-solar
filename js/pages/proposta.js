@@ -1027,6 +1027,8 @@
         p.premissas.ecr = Object.assign({}, D.premissas.ecr, (S.config().premissas || {}).ecr || {}, p.premissas.ecr || {});
         const concE = ctx.concessionarias.find(function (x) { return x.id === p.concessionariaId; }) || {};
         const comEcr = p.ecrModo !== 'nao';
+        // a tarifa SCEE do cadastro é a da B1 (grupo B)
+        const sceeConc = grupoA() ? 0 : U.numOr(concE.tarifaSCEE, 0);
         c.appendChild(h('h4.secao-form', 'ECR — Encargo Complementar de Recursos'));
         c.appendChild(h('p.ajuda-sec', 'Lei 15.269/2025 e REN ANEEL 1.176/2026: a partir de 2027, parte do desconto da energia compensada (GD II e GD III) passa a ser cobrada de quem gera. ' +
           'Incide só sobre a energia compensada; os créditos não o abatem. Clientes GD I (pedido até 07/01/2023) não pagam, salvo em distribuidoras com mercado abaixo de 700 GWh/ano.'));
@@ -1040,8 +1042,8 @@
           comEcr ? { k: 'premissas.ecr.fator', label: 'Fator ECR', type: 'pct', help: 'Parcela do benefício cobrada. Prévia da ANEEL para 2027: 52,4%.' } : null,
           comEcr ? { k: 'premissas.ecr.inicio', label: 'Cobrança a partir de', type: 'int', suffix: '(ano)' } : null,
           comEcr ? { k: 'tarifaSCEE', label: 'Tarifa SCEE (TUSD + TE sem energia)', type: 'number', prefix: 'R$', suffix: '/kWh',
-            placeholder: concE.tarifaSCEE ? String(concE.tarifaSCEE).replace('.', ',') : '',
-            help: concE.tarifaSCEE ? 'Em branco = a do cadastro da concessionária.' : 'Em branco = ' + U.fmtSmart(U.numOr(p.premissas.ecr.parcelaSCEE, 0) * 100, 1) + '% da tarifa (estimativa).' } : null
+            placeholder: sceeConc > 0 ? String(sceeConc).replace('.', ',') : '',
+            help: sceeConc > 0 ? 'Em branco = a do cadastro da concessionária.' : 'Em branco = ' + U.fmtSmart(U.numOr(p.premissas.ecr.parcelaSCEE, 0) * 100, 1) + '% da tarifa (estimativa' + (grupoA() ? '; no grupo A, informe a da resolução' : '') + ').' } : null
         ], p, mudou, 4));
       }
       c.appendChild(h('h4.secao-form', 'Opções de pagamento exibidas na proposta'));

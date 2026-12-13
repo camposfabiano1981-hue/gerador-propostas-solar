@@ -7,7 +7,7 @@ window.App = window.App || {};
   const U = App.U;
   const D = App.DEFAULTS;
   const PREFIX = 'gsp.';
-  const VERSAO = 16;
+  const VERSAO = 17;
   // equipamentos cadastrados a partir do datasheet (sem catálogo de fábrica desde a versão 7)
   const TIPOS_DATASHEET = ['modulo', 'inversor', 'micro', 'hibrido', 'bateria'];
   const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'recibos', 'leads', 'campanhas', 'quadros', 'comandos'];
@@ -161,8 +161,58 @@ window.App = window.App || {};
         if (novos.length) { novos.forEach(function (e) { eqs.push(U.clone(e)); }); gravar('col.equipamentos', eqs); }
       }
     }
+    // tarifas de 2026 da Energisa MS (REH ANEEL 3.582/2026): só no cadastro que ainda tem os valores de fábrica anteriores
+    if (v < 17) atualizarEnergisa2026();
     gravar('v', VERSAO);
   };
+
+  /**
+   * Versão 17: a Energisa MS do cadastro de fábrica (B1 0,9762, B2 0,72, B3 0,98 e Fio B 0,32) recebe as tarifas de 2026, a tarifa SCEE
+   * e, quando vazias, as tarifas branca, verde e azul. Cadastro editado pelo usuário fica como está. A data de alteração é renovada para a
+   * sincronização levar o novo cadastro aos outros aparelhos. As propostas já feitas com as tarifas do cadastro (campos em branco)
+   * recebem as tarifas antigas nos seus campos, para continuarem com os números que o cliente recebeu; só as novas usam as de 2026.
+   */
+  const OBS_ENERGISA_ANTIGA = 'Tarifas finais com impostos (R$/kWh e R$/kW). Confira sempre com a fatura do cliente e a resolução homologatória vigente.';
+  function atualizarEnergisa2026() {
+    const lista = ler('col.concessionarias', null);
+    const novo = (D.concessionarias || []).find(function (x) { return x.id === 'energisa-ms'; });
+    if (!Array.isArray(lista) || !novo) return;
+    const c = lista.find(function (x) { return x && x.id === 'energisa-ms'; });
+    if (!c) return;
+    const igual = function (a, b) { return Math.abs(U.num(a) - b) < 1e-9; };
+    const t = c.tarifas || {};
+    if (!(igual(t.B1, 0.9762) && igual(t.B2, 0.72) && igual(t.B3, 0.98) && igual(c.tusdFioB, 0.32))) return;
+    const vazio = function (o) { return !o || Object.keys(o).every(function (k) { return o[k] === '' || o[k] == null; }); };
+    c.tarifas = U.clone(novo.tarifas);
+    c.tusdFioB = novo.tusdFioB;
+    if (!(U.num(c.tarifaSCEE) > 0)) c.tarifaSCEE = novo.tarifaSCEE;
+    ['branca', 'verde', 'azul'].forEach(function (k) { if (vazio(c[k])) c[k] = U.clone(novo[k]); });
+    c.vigencia = novo.vigencia;
+    if (!c.obs || c.obs === OBS_ENERGISA_ANTIGA) c.obs = novo.obs;
+    const agora = new Date().toISOString();
+    c.atualizadoEm = agora;
+    gravar('col.concessionarias', lista);
+    // propostas existentes: fixa as tarifas antigas onde o campo estava em branco (usava o cadastro)
+    const props = ler('col.propostas', null);
+    if (!Array.isArray(props)) return;
+    const locs = ler('col.localidades', null) || [];
+    const ANTIGAS = { B1: 0.9762, B2: 0.72, B3: 0.98 };
+    const branco = function (x) { return x == null || String(x).trim() === ''; };
+    let mudou = false;
+    props.forEach(function (p) {
+      if (!p || p.tipoSistema === 'offgrid') return;
+      const loc = locs.find(function (l) { return l && l.id === p.localidadeId; });
+      const concId = p.concessionariaId || (loc && loc.concessionariaId);
+      if (concId !== 'energisa-ms') return;
+      let alterou = false;
+      const cls = (D.CLASSES || []).find(function (x) { return x.id === p.classe; }) || (D.CLASSES || [])[0];
+      if ((!p.modalidade || p.modalidade === 'conv') && branco(p.tarifa) && cls && ANTIGAS[cls.tarifa]) { p.tarifa = ANTIGAS[cls.tarifa]; alterou = true; }
+      if (branco(p.tusdFioB)) { p.tusdFioB = 0.32; alterou = true; }
+      if (alterou) { p.atualizadoEm = agora; mudou = true; }
+    });
+    if (mudou) gravar('col.propostas', props);
+  }
+  Store._atualizarEnergisa2026 = atualizarEnergisa2026;
 
   /**
    * Versão 8: cada material indica onde é usado (proposta solar, propostas avulsas ou as duas). Os criados pelo usuário e já

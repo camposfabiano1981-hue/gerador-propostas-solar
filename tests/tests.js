@@ -681,7 +681,7 @@
       const depois = S.list('equipamentos');
       const pa = S.get('propostas', 'pa');
       const rAuto = C.calcular(U.clone(pa), C.contexto());
-      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '16');
+      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '17');
       ok('migração v7: inversor usado fica inativo e arquivado', depois.some(function (e) { return e.id === 'inv-sofar-4' && e.ativo === false && e.arquivado; }));
       igual('migração v7: proposta automática fixa o inversor que já usava', pa.inversorId, invAuto.inversor.id);
       ok('migração v7: resultado da proposta automática inalterado', rAuto.nInversores === invAuto.nInversores && Math.abs(rAuto.total - invAuto.total) < 1e-6);
@@ -740,7 +740,7 @@
       S.migrar(15);
       const eqs = S.list('equipamentos');
       ok('migração v16: acrescenta os materiais de refrigeração que faltam e mantém o preço já editado', D.materiaisRefrigeracao.every(function (e) { return eqs.some(function (x) { return x.id === e.id; }); }) &&
-        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '16');
+        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '17');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -858,8 +858,8 @@
       const uso = function (id) { return S.get('equipamentos', id).uso; };
       ok('migração v8: uso gravado (avulsa, ambas, solar)', uso('u-tomada') === 'avulsa' && uso('u-disjuntor') === 'ambas' && uso('mat-mc4') === 'solar');
       ok('migração v8: material das avulsas deixa de entrar automaticamente na solar', S.get('equipamentos', 'u-tomada').autoIncluir === false);
-      igual('migração v8 → v16: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
-        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '16 ok');
+      igual('migração v8 → v17: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
+        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '17 ok');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -2570,7 +2570,7 @@
       const g1 = S.get('instalacoes', 'mi1'), g2 = S.get('instalacoes', 'mi2'), g3 = S.get('instalacoes', 'mi3');
       ok('migração v14: obra antiga com todas as etapas concluídas continua concluída (data da última etapa)', I.status(g1) === 'concluida' && g1.conclusao.data === '2026-09-15' && g1.conclusao.legado && I.dataConclusao(g1) === '2026-09-15', g1.conclusao);
       ok('migração v14: obra em andamento e conclusão pelo botão ficam como estavam', !g2.conclusao && I.status(g2) === 'andamento' && g3.conclusao.data === '2026-10-01' && !g3.conclusao.legado);
-      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '16');
+      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '17');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -4172,6 +4172,82 @@
       txC.indexOf('Sem o ECR (esta proposta)') >= 0 && txC.indexOf('Com o ECR (estimativa)') >= 0 && /não incluem o ECR; abaixo, o efeito estimado/.test(tC) && /Os valores desta proposta não incluem o ECR \(Lei 15\.269/.test(tC));
     const tN = textoModelo(App.Documento.montar(propostaReferencia(ctxE), base, ctxE, ctxE.clientes[0], logo)).join('\n');
     ok('proposta sem o ECR: nenhuma menção ao encargo', !/ECR|Encargo Complementar/.test(tN));
+  })();
+
+  // ---------------------------------------------------------------- tarifas de 2026 da Energisa MS (REH ANEEL 3.582/2026) e migração v17
+  (function () {
+    const S = App.Store;
+    const em = D.concessionarias.find(function (c) { return c.id === 'energisa-ms'; });
+    const div = 1 - 0.17 - 0.06;
+    perto('Energisa MS 2026: B1 com tributos = (TUSD 662,01 + TE 324,59 R$/MWh) ÷ (1 − 17% ICMS − 6% PIS/COFINS)', em.tarifas.B1, (0.66201 + 0.32459) / div, 1e-4);
+    ok('Energisa MS 2026: B2 e B3 iguais à B1 na REH 3.582/2026', em.tarifas.B2 === em.tarifas.B1 && em.tarifas.B3 === em.tarifas.B1);
+    perto('Energisa MS 2026: TUSD Fio B (R$ 346,13/MWh) com tributos', em.tusdFioB, 0.3461256 / div, 1e-4);
+    perto('Energisa MS 2026: tarifa SCEE da B1 (TUSD 662,01 + TE 37,80) com tributos', em.tarifaSCEE, (0.66201 + 0.0378) / div, 1e-4);
+    perto('Energisa MS 2026: branca fora de ponta', em.branca.foraPonta, (0.4658 + 0.30925) / div, 1e-4);
+    perto('Energisa MS 2026: verde A4 — energia na ponta', em.verde.ponta, (1.89203 + 0.48948) / div, 1e-4);
+    perto('Energisa MS 2026: verde A4 — demanda', em.verde.demanda, 35.79 / div, 0.005);
+    perto('Energisa MS 2026: azul A4 — demanda na ponta', em.azul.demandaPonta, 70.52 / div, 0.005);
+    ok('Energisa MS 2026: observação com a resolução, os valores sem tributos e a premissa dos tributos', /REH ANEEL 3\.582\/2026/.test(em.obs) && /0,98660/.test(em.obs) && /17% de ICMS/.test(em.obs) && /6% de PIS\/COFINS/.test(em.obs));
+    const chaves = ['col.concessionarias', 'col.propostas', 'col.localidades', 'v'];
+    const guardado = {};
+    chaves.forEach(function (k) { guardado[k] = localStorage.getItem('gsp.' + k); });
+    try {
+      localStorage.setItem('gsp.col.propostas', JSON.stringify([]));
+      const vazioA = { ponta: '', foraPonta: '', demandaPonta: '', demandaForaPonta: '' };
+      const antiga = { id: 'energisa-ms', nome: 'Energisa MS', uf: 'MS', tarifas: { B1: 0.9762, B2: 0.72, B3: 0.98 }, branca: { ponta: '', intermediario: '', foraPonta: '' },
+        verde: { ponta: '', foraPonta: '', demanda: '' }, azul: vazioA, horarioPonta: '', tusdFioB: 0.32,
+        obs: 'Tarifas finais com impostos (R$/kWh e R$/kW). Confira sempre com a fatura do cliente e a resolução homologatória vigente.', atualizadoEm: '2025-01-01T00:00:00.000Z' };
+      const outra = { id: 'outra', nome: 'Outra', uf: 'MS', tarifas: { B1: 0.9762, B2: 0.72, B3: 0.98 }, tusdFioB: 0.32, atualizadoEm: '2025-01-01T00:00:00.000Z' };
+      localStorage.setItem('gsp.col.concessionarias', JSON.stringify([antiga, outra]));
+      S.migrar(16);
+      const m = S.get('concessionarias', 'energisa-ms');
+      ok('migração v17: Energisa MS de fábrica recebe as tarifas de 2026, a SCEE, a branca, a verde e a azul', m.tarifas.B1 === em.tarifas.B1 && m.tusdFioB === em.tusdFioB &&
+        m.tarifaSCEE === em.tarifaSCEE && m.branca.ponta === em.branca.ponta && m.verde.demanda === em.verde.demanda && m.azul.demandaPonta === em.azul.demandaPonta && m.obs === em.obs, m);
+      ok('migração v17: data de alteração renovada (a nuvem leva aos outros aparelhos) e versão da base', m.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '17');
+      ok('migração v17: outras concessionárias não mudam', S.get('concessionarias', 'outra').tarifas.B1 === 0.9762 && S.get('concessionarias', 'outra').atualizadoEm === '2025-01-01T00:00:00.000Z');
+      const editada = Object.assign(U.clone(antiga), { tarifas: { B1: '1,10', B2: 0.72, B3: 0.98 } });
+      localStorage.setItem('gsp.col.concessionarias', JSON.stringify([editada]));
+      S.migrar(16);
+      const e = S.get('concessionarias', 'energisa-ms');
+      ok('migração v17: cadastro editado pelo usuário fica como está', e.tarifas.B1 === '1,10' && e.tusdFioB === 0.32 && !e.tarifaSCEE && e.atualizadoEm === '2025-01-01T00:00:00.000Z');
+      // propostas já feitas com o cadastro de fábrica: continuam com os números que o cliente recebeu
+      const ctxM = ctxReferencia();
+      const locM = Object.assign(U.clone(ctxM.localidades[0]), { id: 'loc-em', concessionariaId: 'energisa-ms' });
+      const pBranco = Object.assign(propostaReferencia(ctxM), { id: 'pm1', concessionariaId: 'energisa-ms', localidadeId: 'loc-em', tarifa: '', tusdFioB: '' });
+      const pDigitada = Object.assign(propostaReferencia(ctxM), { id: 'pm2', concessionariaId: 'energisa-ms', localidadeId: 'loc-em', tarifa: '1,05', tusdFioB: '0,30', atualizadoEm: '2025-01-01T00:00:00.000Z' });
+      const pPelaCidade = Object.assign(propostaReferencia(ctxM), { id: 'pm3', concessionariaId: '', localidadeId: 'loc-em', classe: 'Comercial B3', tarifa: '', tusdFioB: '' });
+      const pOutra = Object.assign(propostaReferencia(ctxM), { id: 'pm4', concessionariaId: 'outra', localidadeId: 'loc-em', tarifa: '', tusdFioB: '', atualizadoEm: '2025-01-01T00:00:00.000Z' });
+      localStorage.setItem('gsp.col.localidades', JSON.stringify([locM]));
+      localStorage.setItem('gsp.col.concessionarias', JSON.stringify([antiga, outra]));
+      localStorage.setItem('gsp.col.propostas', JSON.stringify([pBranco, pDigitada, pPelaCidade, pOutra]));
+      const ctxAntes = Object.assign(ctxReferencia(), { concessionarias: [antiga, outra], localidades: [locM] });
+      const rAntes = C.calcular(U.clone(pBranco), ctxAntes);
+      S.migrar(16);
+      const q1 = S.get('propostas', 'pm1'), q2 = S.get('propostas', 'pm2'), q3 = S.get('propostas', 'pm3'), q4 = S.get('propostas', 'pm4');
+      ok('migração v17: proposta com a tarifa em branco recebe as tarifas antigas (B1 0,9762 e Fio B 0,32)', q1.tarifa === 0.9762 && q1.tusdFioB === 0.32 && q1.atualizadoEm > '2026-01-01');
+      const ctxDepois = Object.assign(ctxReferencia(), { concessionarias: S.list('concessionarias'), localidades: [locM] });
+      const rDepois = C.calcular(U.clone(q1), ctxDepois);
+      ok('migração v17: a proposta já feita continua com os mesmos números', Math.abs(rDepois.fin.vpl - rAntes.fin.vpl) < 1e-6 && Math.abs(rDepois.fin.anos[0].contaSem - rAntes.fin.anos[0].contaSem) < 1e-9);
+      const rNova = C.calcular(Object.assign(U.clone(pBranco), { tarifa: '', tusdFioB: '' }), ctxDepois);
+      perto('migração v17: proposta nova usa a tarifa de 2026', rNova.tarifa, em.tarifas.B1, 1e-9);
+      ok('migração v17: tarifa digitada na proposta fica como está', q2.tarifa === '1,05' && q2.tusdFioB === '0,30' && q2.atualizadoEm === '2025-01-01T00:00:00.000Z');
+      ok('migração v17: concessionária pela cidade e classe B3 (0,98)', q3.tarifa === 0.98 && q3.tusdFioB === 0.32);
+      ok('migração v17: propostas de outra concessionária não mudam', q4.tarifa === '' && q4.tusdFioB === '' && q4.atualizadoEm === '2025-01-01T00:00:00.000Z');
+      const comVerde = Object.assign(U.clone(antiga), { verde: { ponta: 2.9, foraPonta: 0.6, demanda: 45 }, tarifaSCEE: 0.85, obs: 'Minha observação' });
+      localStorage.setItem('gsp.col.concessionarias', JSON.stringify([comVerde]));
+      S.migrar(16);
+      const v = S.get('concessionarias', 'energisa-ms');
+      ok('migração v17: mantém a verde, a tarifa SCEE e a observação já preenchidas', v.tarifas.B1 === em.tarifas.B1 && v.verde.ponta === 2.9 && v.tarifaSCEE === 0.85 && v.obs === 'Minha observação' && v.azul.demandaPonta === em.azul.demandaPonta);
+    } finally {
+      chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
+    }
+    // a tarifa SCEE do cadastro é a da B1: não vale para o grupo A
+    const ctxA = ctxReferencia(); ctxA.concessionarias[0].tarifaSCEE = 0.55;
+    const rA = C.calcular(Object.assign(propostaReferencia(ctxA), { ligacao: 'tri', modalidade: 'verde', consumoPonta: 1500, consumoForaPonta: 13500, demandaContratada: 60,
+      tarifaPonta: 2.6, tarifaForaPonta: 0.52, tarifaDemanda: 38, inversorId: '', nModulos: 40, valorTotal: 120000, ecrModo: 'incluso' }), ctxA);
+    ok('ECR no grupo A: não usa a tarifa SCEE da B1 do cadastro (estimativa ou valor da proposta)', rA.ecr && rA.ecr.tarifaSCEE === 0 && rA.alertas.some(function (x) { return /tarifa SCEE estimada/.test(x.msg); }));
+    const rB = C.calcular(Object.assign(propostaReferencia(ctxA), { ecrModo: 'incluso' }), ctxA);
+    ok('ECR no grupo B: usa a tarifa SCEE do cadastro', rB.ecr && rB.ecr.tarifaSCEE === 0.55);
   })();
 
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
