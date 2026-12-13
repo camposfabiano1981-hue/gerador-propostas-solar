@@ -142,6 +142,11 @@ window.App = window.App || {};
       { ano: 2026, pct: 0.60 }, { ano: 2027, pct: 0.75 }, { ano: 2028, pct: 0.90 }
     ],
     fioBDepois: 1.0,
+    // ECR — Encargo Complementar de Recursos (Lei 15.269/2025, art. 7º; REN ANEEL 1.176/2026): a parte do benefício tarifário do SCEE
+    // que a CDE deixa de custear passa a ser cobrada do consumidor-gerador (GD II e GD III) sobre a energia compensada; os créditos não o abatem.
+    // ECR (R$/kWh) = fator × (tarifa SCEE − Fio B já pago); tarifa SCEE = TUSD + TE sem a parcela de energia (em branco: parcelaSCEE × tarifa).
+    // padrao: escolha das novas propostas — 'nao' (não incluir), 'incluso' (nos cálculos) ou 'comparativo' (só a página com o efeito)
+    ecr: { padrao: 'nao', fator: 0.524, inicio: 2027, parcelaSCEE: 0.70, fonte: 'prévia da ANEEL para 2027 (NT 192/2026)' },
     hibrido: {
       dod: 0.90,
       // eficiência do ciclo bateria + inversor (híbrido com bateria no barramento CC: 92–97%)

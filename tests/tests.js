@@ -4103,5 +4103,76 @@
     ok('comandos: todos os modelos montam e resolvem sem oscilação', CC.MODELOS.every(function (m) { const x = modelo(m.id); for (let i = 0; i < 5; i++) x.passo(1); return !x.S.log.some(function (l) { return /não estabilizou/.test(l.m); }); }));
   })();
 
+  // ---------------------------------------------------------------- ECR — Encargo Complementar de Recursos (Lei 15.269/2025, REN ANEEL 1.176/2026)
+  (function () {
+    const cfg = { fator: 0.524, inicio: 2027, parcelaSCEE: 0.7 };
+    perto('ECR: zero antes do início da cobrança', E.ecrTarifa(cfg, 2026, 0.9762, 0.32, 0.6, 1), 0, 1e-12);
+    perto('ECR: fator × (70% da tarifa − Fio B pago) em 2027', E.ecrTarifa(cfg, 2027, 0.9762, 0.32, 0.75, 1), 0.524 * (0.7 * 0.9762 - 0.32 * 0.75), 1e-12);
+    perto('ECR: tarifa SCEE informada substitui a estimativa e acompanha o reajuste', E.ecrTarifa(Object.assign({ tarifaSCEE: 0.6 }, cfg), 2028, 0.9762, 0.32, 0.9, 1.1), 0.524 * (0.6 - 0.288) * 1.1, 1e-12);
+    perto('ECR: benefício nunca negativo', E.ecrTarifa(Object.assign({ tarifaSCEE: 0.1 }, cfg), 2029, 1, 0.32, 1, 1), 0, 1e-12);
+    perto('ECR: sem fator, sem encargo', E.ecrTarifa({ fator: 0, inicio: 2027, parcelaSCEE: 0.7 }, 2030, 1, 0.3, 1, 1), 0, 1e-12);
+    const tUm = { grupo: 'B', modalidade: 'conv', conv: 1, ponta: 1, inter: 1, fp: 1, referencia: 1 };
+    const cE = E.conta(tUm, { p: 0, i: 0, fp: 0 }, null, { cosip: 10, disp: 50, compensada: 185, fioBTarifa: 0.2, ecrTarifa: 0.1 }, D.premissas);
+    perto('ECR na conta: soma-se ao mínimo (fora da regra do maior valor) e os créditos não o abatem', cE.total, 50 + 18.5 + 10, 1e-9);
+    ok('ECR na conta: o mínimo continua valendo', cE.minimo && Math.abs(cE.ecr - 18.5) < 1e-9);
+
+    const ctxE = ctxReferencia();
+    const base = C.calcular(propostaReferencia(ctxE), ctxE);
+    const rNao = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'nao' }), ctxE);
+    ok('ECR: propostas antigas (sem a escolha) e "não incluir" ficam iguais, sem o encargo', !base.fin.ecr && !rNao.fin.ecr && base.ecr === null &&
+      Math.abs(base.fin.vpl - rNao.fin.vpl) < 1e-6 && base.fin.anos.every(function (a) { return !a.ecrMes; }));
+    const rInc = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso' }), ctxE);
+    const fI = rInc.fin, a26 = fI.anos[0], a27 = fI.anos[1];
+    ok('ECR incluso: proposta de 2026 só paga a partir de 2027', a26.ano === 2026 && a26.ecrMes === 0 && a27.ano === 2027 && a27.ecrMes > 0);
+    perto('ECR incluso: R$/kWh de 2027 = 52,4% × (70% × tarifa − 75% do Fio B), reajustado', a27.ecrTarifa, 0.524 * (0.7 * 0.9762 - 0.08 * 0.75) * 1.05, 1e-9);
+    perto('ECR incluso: ECR do mês = energia compensada × R$/kWh', a27.ecrMes, a27.compensadaMes * a27.ecrTarifa, 1e-9);
+    perto('ECR incluso: conta com o sistema = conta sem o ECR + ECR', a27.contaCom, base.fin.anos[1].contaCom + a27.ecrMes, 1e-9);
+    ok('ECR incluso: payback maior e TIR e VPL menores que sem o ECR', fI.ecr && fI.ecr.modo === 'incluso' && fI.paybackSimples > base.fin.paybackSimples && fI.tir < base.fin.tir && fI.vpl < base.fin.vpl);
+    perto('ECR incluso: o resumo "sem" repete o cálculo sem o encargo', fI.ecr.sem.vpl, base.fin.vpl, 1e-6);
+    perto('ECR incluso: economia em 25 anos cai exatamente o ECR pago', fI.ecr.sem.economiaTotal - fI.economiaTotal, fI.ecr.total, 1e-6);
+    ok('ECR incluso: primeiro ano com o encargo identificado', fI.ecr.primeiro.ano === 2027 && fI.ecr.fator === 0.524 && fI.ecr.inicio === 2027);
+    ok('ECR: aviso de tarifa SCEE estimada', rInc.alertas.some(function (x) { return x.nivel === 'info' && /ECR: tarifa SCEE estimada em 70% da tarifa/.test(x.msg); }));
+    const rCmp = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo' }), ctxE);
+    ok('ECR só no comparativo: valores da proposta sem o encargo e o efeito no resumo', rCmp.fin.ecr && rCmp.fin.ecr.modo === 'comparativo' &&
+      Math.abs(rCmp.fin.vpl - base.fin.vpl) < 1e-6 && rCmp.fin.anos.every(function (a) { return !a.ecrMes; }) && Math.abs(rCmp.fin.ecr.com.vpl - fI.vpl) < 1e-6);
+    const ctxC = ctxReferencia(); ctxC.concessionarias[0].tarifaSCEE = 0.55;
+    const rConc = C.calcular(Object.assign(propostaReferencia(ctxC), { ecrModo: 'incluso' }), ctxC);
+    perto('ECR: tarifa SCEE do cadastro da concessionária', rConc.fin.anos[1].ecrTarifa, 0.524 * (0.55 - 0.06) * 1.05, 1e-9);
+    ok('ECR: com a tarifa SCEE informada, sem o aviso de estimativa', !rConc.alertas.some(function (x) { return /tarifa SCEE estimada/.test(x.msg); }));
+    const rProp = C.calcular(Object.assign(propostaReferencia(ctxC), { ecrModo: 'incluso', tarifaSCEE: '0,5' }), ctxC);
+    perto('ECR: tarifa SCEE da proposta prevalece sobre o cadastro', rProp.fin.anos[1].ecrTarifa, 0.524 * (0.5 - 0.06) * 1.05, 1e-9);
+    const prF = U.clone(ctxE.premissas); prF.ecr = Object.assign({}, prF.ecr, { fator: 0.444 });
+    const rF = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso', premissas: prF }), ctxE);
+    perto('ECR: fator da proposta (44,4%)', rF.fin.anos[1].ecrTarifa / fI.anos[1].ecrTarifa, 0.444 / 0.524, 1e-9);
+    const prZ = U.clone(ctxE.premissas); prZ.ecr = Object.assign({}, prZ.ecr, { fator: 0 });
+    const rZ = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso', premissas: prZ }), ctxE);
+    ok('ECR: fator zero não cobra e avisa', !rZ.fin.ecr && rZ.alertas.some(function (x) { return /ECR escolhido na proposta, mas com fator zero/.test(x.msg); }));
+    const prVelho = U.clone(ctxE.premissas); delete prVelho.ecr;
+    ok('ECR: premissas gravadas antes do ECR recebem o padrão', C.premissas({ premissas: prVelho }, ctxE).ecr.fator === 0.524);
+    igual('ECR: novas propostas seguem o padrão das premissas (não incluir)', C.novaProposta(Object.assign(ctxReferencia(), { empresa: D.empresa })).ecrModo, 'nao');
+    const ctxPad = ctxReferencia(); ctxPad.premissas.ecr.padrao = 'incluso';
+    igual('ECR: padrão "incluir" nas novas propostas', C.novaProposta(ctxPad).ecrModo, 'incluso');
+    // grupo A (verde) com o ECR: calcula sem erros e cobra sobre a energia compensada
+    const rVe = C.calcular(Object.assign(propostaReferencia(ctxE), { ligacao: 'tri', modalidade: 'verde', consumoPonta: 1500, consumoForaPonta: 13500, demandaContratada: 60,
+      tarifaPonta: 2.6, tarifaForaPonta: 0.52, tarifaDemanda: 38, inversorId: '', nModulos: 40, valorTotal: 120000, ecrModo: 'incluso' }), ctxE);
+    ok('ECR no grupo A: encargo sobre a energia compensada', rVe.fin.ecr && rVe.fin.anos[1].ecrMes > 0 && Math.abs(rVe.fin.anos[1].ecrMes - rVe.fin.anos[1].compensadaMes * rVe.fin.anos[1].ecrTarifa) < 1e-6);
+
+    // documento da proposta
+    const logo = { w: 1400, h: 752 };
+    const txI = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso' }), rInc, ctxE, ctxE.clientes[0], logo));
+    const tI = txI.join('\n');
+    ok('proposta com o ECR incluso: coluna ECR na projeção da conta', txI.indexOf('ECR') >= 0 && txI.indexOf('encargo') >= 0 && /mais o ECR e a COSIP/.test(tI));
+    ok('proposta com o ECR incluso: página "O ECR na sua conta" com a conta do encargo e o comparativo', txI.indexOf('O ECR na sua conta') >= 0 && txI.indexOf('Sem o ECR') >= 0 &&
+      txI.indexOf('Com o ECR (esta proposta)') >= 0 && txI.indexOf('52,4%') >= 0 && /ECR pago em 25 anos/.test(tI) && /Os valores desta proposta já incluem o ECR/.test(tI));
+    ok('proposta com o ECR incluso: considerações com o fator e a ressalva', /O ECR \(Lei 15\.269\/2025 e REN ANEEL 1\.176\/2026\) foi calculado com o fator de 52,4%/.test(tI) &&
+      /não o preço, os equipamentos nem as garantias desta proposta/.test(tI) && /Lei 14\.300\/2022 e do ECR \(Lei 15\.269\/2025\)/.test(tI));
+    const txC = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo' }), rCmp, ctxE, ctxE.clientes[0], logo));
+    const tC = txC.join('\n');
+    ok('proposta só com o comparativo: sem a coluna ECR e com a página do efeito', txC.indexOf('encargo') < 0 && txC.indexOf('E o ECR? O efeito do novo encargo') >= 0 &&
+      txC.indexOf('Sem o ECR (esta proposta)') >= 0 && txC.indexOf('Com o ECR (estimativa)') >= 0 && /não incluem o ECR; abaixo, o efeito estimado/.test(tC) && /Os valores desta proposta não incluem o ECR \(Lei 15\.269/.test(tC));
+    const tN = textoModelo(App.Documento.montar(propostaReferencia(ctxE), base, ctxE, ctxE.clientes[0], logo)).join('\n');
+    ok('proposta sem o ECR: nenhuma menção ao encargo', !/ECR|Encargo Complementar/.test(tN));
+  })();
+
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
 })();

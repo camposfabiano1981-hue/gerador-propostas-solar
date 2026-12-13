@@ -706,7 +706,7 @@
       titulo: 'Concessionárias e tarifas',
       subtitulo: 'Tarifas finais com impostos (R$/kWh) por classe e TUSD Fio B usada no cálculo da Lei 14.300/2022.',
       rotuloNovo: '+ Nova concessionária',
-      novo: function () { return { nome: '', uf: '', tarifas: { B1: '', B2: '', B3: '' }, tusdFioB: '', obs: '' }; },
+      novo: function () { return { nome: '', uf: '', tarifas: { B1: '', B2: '', B3: '' }, tusdFioB: '', tarifaSCEE: '', obs: '' }; },
       colunas: [
         { t: 'Concessionária', v: function (c) { return h('strong', c.nome); } },
         { t: 'UF', v: function (c) { return c.uf; } },
@@ -745,6 +745,7 @@
           kw('azul.demandaForaPonta', 'Demanda fora de ponta'),
           { secao: 'Lei 14.300/2022' },
           { k: 'tusdFioB', label: 'TUSD Fio B', type: 'number', prefix: 'R$', suffix: '/kWh', help: 'Componente da TUSD usado no cronograma do Fio B.' },
+          { k: 'tarifaSCEE', label: 'Tarifa SCEE (ECR)', type: 'number', prefix: 'R$', suffix: '/kWh', help: 'TUSD + TE sem a parcela de energia, da resolução homologatória. Base do ECR; em branco, estimada pelas premissas.' },
           { k: 'obs', label: 'Observações', type: 'textarea', cls: 'span2' }
         ];
       }

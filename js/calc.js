@@ -626,7 +626,7 @@ window.App = window.App || {};
       prem: o.prem, anoBase: o.anoBase, investimento: o.investimento,
       tarifas: { grupo: 'B', modalidade: 'conv', conv: o.tarifa, ponta: o.tarifa, inter: o.tarifa, fp: o.tarifa, referencia: o.tarifa },
       consumo: { p: 0, i: 0, fp: o.consumoMedio }, demanda: null, disp: o.disp, cosip: o.cosip, tusd: o.tusd,
-      s: o.simultaneidade, geracaoAnual1: o.geracaoAnual1, estrategia: null
+      s: o.simultaneidade, geracaoAnual1: o.geracaoAnual1, estrategia: null, ecr: o.ecr || null
     });
   };
 
@@ -676,6 +676,7 @@ window.App = window.App || {};
     prem.armazenamento = Object.assign({}, D.premissas.armazenamento, prem.armazenamento || {});
     prem.offgrid = Object.assign({}, D.premissas.offgrid, prem.offgrid || {});
     prem.preco = Object.assign({}, D.premissas.preco, prem.preco || {});
+    prem.ecr = Object.assign({}, D.premissas.ecr, prem.ecr || {});
     return prem;
   };
 
@@ -736,6 +737,14 @@ window.App = window.App || {};
     r.tarifa = r.tarifas.referencia;
     r.tarifaInformada = !!pos(p.tarifa);
     r.tusdFioB = pos(p.tusdFioB) || (conc && pos(conc.tusdFioB)) || 0;
+    // ECR (Lei 15.269/2025): escolha da proposta — não incluir, incluir nos cálculos ou só mostrar o comparativo
+    const modoEcr = og ? 'nao' : (p.ecrModo === 'incluso' || p.ecrModo === 'comparativo' ? p.ecrModo : 'nao');
+    r.ecr = modoEcr === 'nao' ? null : {
+      modo: modoEcr, fator: Math.max(0, U.numOr(prem.ecr.fator, 0)), inicio: parseInt(prem.ecr.inicio, 10) || 2027,
+      tarifaSCEE: pos(p.tarifaSCEE) || (conc && pos(conc.tarifaSCEE)) || 0, parcelaSCEE: Math.max(0, U.numOr(prem.ecr.parcelaSCEE, 0)), fonte: prem.ecr.fonte || ''
+    };
+    if (r.ecr && !(r.ecr.fator > 0)) alerta('aviso', 'ECR escolhido na proposta, mas com fator zero: informe o fator em Premissas financeiras.');
+    else if (r.ecr && !(r.ecr.tarifaSCEE > 0)) alerta('info', 'ECR: tarifa SCEE estimada em ' + U.fmtSmart(r.ecr.parcelaSCEE * 100, 1) + '% da tarifa. Informe a tarifa SCEE da resolução da ANEEL (TUSD + TE sem a parcela de energia) na proposta ou no cadastro da concessionária.');
     const cosipP = U.num(p.cosip);
     r.cosip = isFinite(cosipP) && String(p.cosip).trim() !== '' ? cosipP : (loc && isFinite(U.num(loc.cosip)) ? U.num(loc.cosip) : 0);
     r.hsp = pos(p.hsp) || (loc && pos(loc.hsp)) || 0;
@@ -1255,7 +1264,7 @@ window.App = window.App || {};
       const custoHora = U.numOr(c.custoHoraFalta, 0), horasFalta = U.numOr(c.horasFaltaAno, 0);
       cen.fin = E.fluxo({
         prem: r.degradacaoDatasheet ? Object.assign({}, prem, { degradacao: r.degradacaoModulos }) : prem, anoBase: anoBase, investimento: cen.investimento, tarifas: r.tarifas, consumo: cp, demanda: r.demanda,
-        disp: r.disponibilidade, cosip: r.cosip, tusd: r.tusdFioB, s: r.simultaneidade,
+        disp: r.disponibilidade, cosip: r.cosip, tusd: r.tusdFioB, s: r.simultaneidade, ecr: r.ecr,
         geracaoAnual1: cen.incluirFV ? r.geracaoAnual : 0,
         estrategia: def.armazenamento ? def.id : null,
         arm: cen.n > 0 ? {
@@ -1483,7 +1492,7 @@ window.App = window.App || {};
     // Financeiro do cenário escolhido
     r.fin = escolhido ? escolhido.fin : C.financeiro({
       prem: prem, anoBase: anoBase, investimento: 0, geracaoAnual1: 0, consumoMedio: r.consumoMedio,
-      disp: r.disponibilidade, tarifa: r.tarifa || 0, tusd: r.tusdFioB, cosip: r.cosip, simultaneidade: r.simultaneidade
+      disp: r.disponibilidade, tarifa: r.tarifa || 0, tusd: r.tusdFioB, cosip: r.cosip, simultaneidade: r.simultaneidade, ecr: r.ecr
     });
     r.trocaBateria = null;
     if (escolhido && escolhido.fin) {
@@ -1499,10 +1508,12 @@ window.App = window.App || {};
     r.modulosMesmaConta = null;
     if (tipo === 'ongrid' && r.grupo === 'B' && escolhido && escolhido.fin && r.nModulos > 1 && wp > 0 && tarifasOk) {
       const a1 = escolhido.fin.anos[0];
+      const pct1 = C.pctFioB(anoBase, prem);
+      const ecr1 = r.ecr && r.ecr.modo === 'incluso' ? E.ecrTarifa(r.ecr, anoBase, r.tarifas.referencia || r.tarifas.fp, r.tusdFioB, pct1, 1) : 0;
       const contaCom = function (n) {
         const gm = n * wp / 1000 * r.hsp * 365 * prem.pr / 12;
         const ap = E.aplicar(r.tarifas, cp, r.demanda, { G: gm, s: r.simultaneidade }, null);
-        return E.conta(r.tarifas, ap.c, ap.d, { cosip: r.cosip, disp: r.disponibilidade, compensada: ap.compensada, fioBTarifa: r.tusdFioB * C.pctFioB(anoBase, prem), regra: prem.regraDisponibilidade }, prem).total;
+        return E.conta(r.tarifas, ap.c, ap.d, { cosip: r.cosip, disp: r.disponibilidade, compensada: ap.compensada, fioBTarifa: r.tusdFioB * pct1, regra: prem.regraDisponibilidade, ecrTarifa: ecr1 }, prem).total;
       };
       let nMin = r.nModulos;
       while (nMin > 1 && contaCom(nMin - 1) <= a1.contaCom + 0.5) nMin--;
@@ -1695,6 +1706,8 @@ window.App = window.App || {};
       tarifaDemandaPonta: '',
       tarifaDemandaFP: '',
       tusdFioB: '',
+      tarifaSCEE: '',
+      ecrModo: (ctx.premissas.ecr && ctx.premissas.ecr.padrao) || 'nao',
       cosip: '',
       hsp: '',
       simultaneidade: ctx.premissas.simultaneidade,

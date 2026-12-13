@@ -129,7 +129,8 @@ window.App = window.App || {};
   /**
    * Conta mensal média.
    * c: {p, i, fp} kWh faturáveis (já descontada a energia compensada); d: demanda;
-   * ex: {cosip, disp (kWh, só grupo B), compensada (kWh), fioBTarifa (R$/kWh = TUSD Fio B × % do ano), regra}
+   * ex: {cosip, disp (kWh, só grupo B), compensada (kWh), fioBTarifa (R$/kWh = TUSD Fio B × % do ano), regra,
+ *      ecrTarifa (R$/kWh do ECR sobre a energia compensada — fora da regra do maior valor e não abatido pelos créditos)}
    *
    * Grupo B no SCEE (REN ANEEL 1.000/2021, art. 655-I, § 1º, na redação das REN 1.059/2023 e 1.098/2024):
    * a parcela de energia é o MAIOR valor entre o custo de disponibilidade (art. 291) e a energia não compensada
@@ -174,10 +175,11 @@ window.App = window.App || {};
       demanda = xp.custo + xf.custo; ultrap = xp.ultrapassagem + xf.ultrapassagem; faturada = { p: xp.faturada, fp: xf.faturada };
     }
     const cosip = ex.cosip || 0;
+    const ecr = comp * (ex.ecrTarifa || 0);
     return {
       energia: energia, kwhFaturado: kwh, demanda: demanda, ultrapassagem: ultrap, demandaFaturada: faturada,
       fioB: fioB, fioBCalculado: fioBCalc, energiaNaoCompensada: energiaNaoComp, custoDisponibilidade: custoDisp, minimo: minimo,
-      cosip: cosip, total: energia + demanda + ultrap + fioB + cosip
+      cosip: cosip, ecr: ecr, total: energia + demanda + ultrap + fioB + ecr + cosip
     };
   };
 
@@ -323,14 +325,48 @@ window.App = window.App || {};
   /* ------------------------------------------------------------ fluxo de caixa */
 
   /**
+   * ECR (Encargo Complementar de Recursos — Lei 15.269/2025, REN ANEEL 1.176/2026), em R$ por kWh compensado no ano.
+   * ecr: {fator, inicio, tarifaSCEE (R$/kWh: TUSD + TE sem a parcela de energia), parcelaSCEE (fração da tarifa, quando a tarifa SCEE
+   * não é informada)}; tarifaRef: tarifa de referência (R$/kWh); tusd: TUSD Fio B; pct: % do Fio B pago no ano; fT: reajuste acumulado.
+   * O benefício do SCEE é a tarifa compensável menos o Fio B que o consumidor já paga; o ECR é o fator × esse benefício.
+   */
+  E.ecrTarifa = function (ecr, ano, tarifaRef, tusd, pct, fT) {
+    if (!ecr || !(ecr.fator > 0) || ano < (ecr.inicio || 2027)) return 0;
+    const tSCEE = ecr.tarifaSCEE > 0 ? ecr.tarifaSCEE : (ecr.parcelaSCEE || 0) * (tarifaRef || 0);
+    return ecr.fator * Math.max(0, tSCEE - (tusd || 0) * (pct || 0)) * (fT || 1);
+  };
+
+  /**
    * Fluxo de caixa anual de um cenário.
    * o: {prem, anoBase, investimento, tarifas, consumo {p,i,fp}, demanda, disp, cosip, tusd, s, geracaoAnual1,
    *     estrategia: null|'backup'|'ponta'|'picos', arm: {capUtil, potencia, eta, degradacao, vida, custoTroca,
    *     reducaoKW, duracao, posto, readequar, reserva (kWh úteis guardados para o backup)}, beneficioBackup (R$/ano),
    *     consumoProprio (kWh/mês do inversor híbrido, só na conta com sistema),
-   *     fatores (12 fatores mensais de geração) e consumoFatores (consumo do mês ÷ média) para as contas mensais do ano 1}
+   *     fatores (12 fatores mensais de geração) e consumoFatores (consumo do mês ÷ média) para as contas mensais do ano 1,
+   *     ecr: null | {modo: 'incluso'|'comparativo', fator, inicio, tarifaSCEE, parcelaSCEE, fonte}}
+   * Com o ECR, o fluxo é calculado com e sem o encargo: 'incluso' devolve o fluxo com ECR e 'comparativo' o fluxo sem ECR; os dois
+   * resumos ficam em .ecr para a comparação na proposta.
    */
   E.fluxo = function (o) {
+    const cfg = o.ecr && (o.ecr.modo === 'incluso' || o.ecr.modo === 'comparativo') && o.ecr.fator > 0 ? o.ecr : null;
+    if (!cfg) return fluxoBase(o, null);
+    const com = fluxoBase(o, cfg);
+    const anosEcr = com.anos.filter(function (a) { return a.ecrMes > 0; });
+    if (!anosEcr.length) return com;
+    const sem = fluxoBase(o, null);
+    const resumo = function (x) {
+      return { economiaMes1: x.economiaMes1, economiaAno1: x.economiaAno1, economiaTotal: x.economiaTotal, paybackSimples: x.paybackSimples,
+        paybackDescontado: x.paybackDescontado, vpl: x.vpl, tir: x.tir, tirAcima: x.tirAcima, anos: x.anos };
+    };
+    const principal = cfg.modo === 'comparativo' ? sem : com;
+    principal.ecr = {
+      modo: cfg.modo, fator: cfg.fator, inicio: cfg.inicio || 2027, fonte: cfg.fonte || '', tarifaSCEE: cfg.tarifaSCEE || 0, parcelaSCEE: cfg.parcelaSCEE || 0,
+      primeiro: anosEcr[0], total: com.anos.reduce(function (s0, a) { return s0 + a.ecr; }, 0), com: resumo(com), sem: resumo(sem)
+    };
+    return principal;
+  };
+
+  function fluxoBase(o, ecrCfg) {
     const prem = o.prem;
     const ar = prem.armazenamento;
     const H = Math.max(1, parseInt(prem.horizonte, 10) || 25);
@@ -382,19 +418,21 @@ window.App = window.App || {};
         }
       }
       const ap = E.aplicar(t, cCom, o.demanda, gm > 0 ? { G: gm, s: o.s } : null, armMes);
-      const exCom = { cosip: cosip, disp: o.disp, fioBTarifa: tusd * pct, regra: prem.regraDisponibilidade };
+      const ecrTarifa = E.ecrTarifa(ecrCfg, ano, t0.referencia || t0.fp, o.tusd, pct, fT);
+      const exCom = { cosip: cosip, disp: o.disp, fioBTarifa: tusd * pct, regra: prem.regraDisponibilidade, ecrTarifa: ecrTarifa };
       const com = E.conta(t, ap.c, ap.d, Object.assign({ compensada: ap.compensada }, exCom), prem);
       if (n === 1 && Array.isArray(o.fatores) && o.fatores.length === 12) contasMes1 = contasMensais(t, o, c0, cExtra, armMes, ger, exCom, prem);
-      const fioBMes = com.fioB;
+      const fioBMes = com.fioB, ecrMes = com.ecr;
       const economiaMes = sem.total - com.total;
       const backup = o.estrategia === 'backup' ? (o.beneficioBackup || 0) : 0;
-      const bruta = (sem.total - (com.total - fioBMes)) * 12 + backup;
-      const liq = bruta - fioBMes * 12 - extra;
+      const bruta = (sem.total - (com.total - fioBMes - ecrMes)) * 12 + backup;
+      const liq = bruta - fioBMes * 12 - ecrMes * 12 - extra;
       if (n === 1) { kwhDesloc1 = ap.descarga * 12; red1 = reducaoKW; }
       acum += liq; somaLiq += liq; somaGer += ger;
       anos.push({
         n: n, ano: ano, geracao: ger, tarifa: t.referencia, cosip: cosip, pctFioB: pct, injetada: ap.injetada * 12, compensada: ap.compensada * 12,
         fioB: fioBMes * 12, fioBMes: fioBMes, fioBCalcMes: com.fioBCalculado, faturada: com.kwhFaturado,
+        ecr: ecrMes * 12, ecrMes: ecrMes, ecrTarifa: ecrTarifa, compensadaMes: ap.compensada,
         custoDisp: com.custoDisponibilidade, energiaGD: com.energiaNaoCompensada + com.fioBCalculado, minimo: com.minimo,
         contaSem: sem.total, contaMin: com.energia, demandaCom: com.demanda + com.ultrapassagem, demandaSem: sem.demanda + sem.ultrapassagem,
         contaCom: com.total, economiaMes: economiaMes, beneficioBackup: backup, descarga: ap.descarga * 12, reducaoKW: reducaoKW,
@@ -421,7 +459,7 @@ window.App = window.App || {};
       contasMes1: contasMes1,
       projecao: anos.filter(function (a) { return a.n <= 6 || a.n % 5 === 0; })
     };
-  };
+  }
 
   /* ------------------------------------------------------------ recomendação */
 

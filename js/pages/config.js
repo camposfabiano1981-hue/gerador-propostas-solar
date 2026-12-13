@@ -279,6 +279,21 @@
     cont.appendChild(h('div.card', h('h3', 'Cronograma do Fio B — Lei 14.300/2022'), fioBEd,
       UI.grade([{ k: 'fioBDepois', label: 'Percentual após o último ano da tabela', type: 'pct' }], prem, marcar, 3)));
 
+    prem.ecr = Object.assign({}, D.premissas.ecr, prem.ecr || {});
+    cont.appendChild(h('div.card', h('h3', 'ECR — Encargo Complementar de Recursos (Lei 15.269/2025)'),
+      h('p.ajuda-sec', 'REN ANEEL 1.176/2026: a partir de 2027, a parte do desconto da energia compensada que a CDE deixa de pagar é cobrada do consumidor-gerador (GD II e GD III). ' +
+        'ECR (R$/kWh) = fator × (tarifa SCEE − Fio B já pago), sobre a energia compensada; os créditos não o abatem. Cada proposta escolhe se inclui o ECR; aqui fica o padrão das novas propostas.'),
+      UI.grade([
+        { k: 'padrao', label: 'Nas novas propostas', type: 'select', cls: 'span2', options: [
+          { v: 'nao', t: 'Não incluir' },
+          { v: 'incluso', t: 'Incluir nos cálculos' },
+          { v: 'comparativo', t: 'Só mostrar o comparativo' }] },
+        { k: 'fator', label: 'Fator ECR', type: 'pct', help: 'Prévia da ANEEL para 2027: 52,4% (NT 192/2026). Confira o fator vigente.' },
+        { k: 'inicio', label: 'Cobrança a partir de', type: 'int', suffix: '(ano)' },
+        { k: 'parcelaSCEE', label: 'Tarifa SCEE estimada', type: 'pct', suffix: '% da tarifa', help: 'Usada quando a concessionária ou a proposta não informam a tarifa SCEE (TUSD + TE sem a parcela de energia).' },
+        { k: 'fonte', label: 'Fonte do fator (aparece na proposta)', cls: 'span2' }
+      ], prem.ecr, marcar, 3)));
+
     cont.appendChild(h('div.card', h('h3', 'Sistemas híbridos (baterias)'), UI.grade([
       { k: 'hibrido.dod', label: 'DoD padrão (se a bateria não informar)', type: 'pct' },
       { k: 'hibrido.eficiencia', label: 'Eficiência do ciclo bateria + inversor', type: 'pct', help: 'Usada quando a bateria não informa a sua. Híbrido com bateria no barramento CC: 92–97%.' },

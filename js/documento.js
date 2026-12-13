@@ -724,8 +724,12 @@ window.App = window.App || {};
     }
 
     /* ---------- QUANTO VOCÊ ECONOMIZA */
+    // ECR (Lei 15.269/2025): 'incluso' = os valores já trazem o encargo; 'comparativo' = valores sem o ECR e uma página com o efeito
+    const ecrD = temFV && !og && f.ecr ? f.ecr : null;
+    const ecrIncl = !!(ecrD && ecrD.modo === 'incluso');
+    const pctTxt = function (v) { return U.fmtSmart(v * 100, 1) + '%'; };
     if (!og) {
-    abrir('Quanto você economiza', 'Valores estimados com a tarifa atual, reajuste de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano' + (temFV ? ' e as regras da Lei 14.300/2022.' : '.'), true);
+    abrir('Quanto você economiza', 'Valores estimados com a tarifa atual, reajuste de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano' + (temFV ? ' e as regras da Lei 14.300/2022' + (ecrIncl ? ' e do ECR (Lei 15.269/2025).' : '.') : '.'), true);
     const caixa = function (rot, valor, sub, fundo, cor, w) {
       return TC([T(rot, { after: 20 }, { color: cor, sz: 17 }), T(valor, { after: 20 }, { b: true, color: cor, sz: 30 }), T(sub, null, { color: cor, sz: 16 })],
         { w: w, fill: fundo, borda: { sz: 4, cor: fundo }, mar: { t: 140, b: 140, l: 200, r: 120 } });
@@ -744,7 +748,7 @@ window.App = window.App || {};
     infos.push(['Por que a conta não zera?', grupoA
       ? 'No grupo A, a demanda contratada continua sendo cobrada, assim como a energia que não é compensada e a iluminação pública (COSIP).'
       : 'Mesmo gerando toda a energia, a ' + (conc || 'concessionária') + ' cobra um valor mínimo pela conexão (o custo de disponibilidade: ' + U.fmt(disp, 0) + ' kWh na ligação ' +
-        C.LIG_ADJ[r.ligacao] + ') e a prefeitura cobra a iluminação pública. É isso que sobra na conta.']);
+        C.LIG_ADJ[r.ligacao] + ') e a prefeitura cobra a iluminação pública. É isso que sobra na conta' + (ecrIncl ? ', mais o ECR a partir de ' + ecrD.inicio + ' (veja adiante).' : '.')]);
     if (temFV) infos.push(['O que é o Fio B?', 'É a parte da tarifa que paga o uso da rede. Pela Lei 14.300/2022, ela passa a ser cobrada aos poucos sobre a energia que vai para a rede e volta como crédito (' +
       C.fioBTexto(r.anoBase, prem, ', ') + '). Já está incluída nos números desta proposta.']);
     b.push(P([], { after: 120 }));
@@ -761,8 +765,8 @@ window.App = window.App || {};
       : (grupoA
         ? 'Valores mensais médios, com impostos e a COSIP. No grupo A, a conta com o sistema soma a energia, a demanda e o Fio B, que sobe aos poucos pela Lei 14.300/2022:'
         : 'Valores mensais médios, com impostos. ' + (regraMaior
-          ? 'Com o sistema, a conta é o maior valor entre o mínimo (disponibilidade) e a energia + Fio B (o que vale está em negrito; os dois não se somam), mais a COSIP:'
-          : 'Com o sistema, a conta soma o mínimo (disponibilidade), o Fio B (que sobe aos poucos pela Lei 14.300/2022) e a COSIP:')),
+          ? 'Com o sistema, a conta é o maior valor entre o mínimo (disponibilidade) e a energia + Fio B (o que vale está em negrito; os dois não se somam), mais ' + (ecrIncl ? 'o ECR e ' : '') + 'a COSIP:'
+          : 'Com o sistema, a conta soma o mínimo (disponibilidade), o Fio B (que sobe aos poucos pela Lei 14.300/2022)' + (ecrIncl ? ', o ECR' : '') + ' e a COSIP:')),
     { keepNext: true, after: 100 }, { color: GRAFITE, sz: 18 }));
     const ESMAECIDO = '94A3B8';
     const colsT = [{ t: 'Ano', sub: ' ', w: 760, cor: AZUL, jc: 'left', v: function (a) { return [String(a.ano), { b: true, color: AZUL }]; } }];
@@ -781,6 +785,12 @@ window.App = window.App || {};
       partes.push({ t: tou ? 'Energia' : 'Mínimo', sub: tou ? 'com o sistema' : 'disponibilidade', v: function (a) { return [reais(a.contaMin), { color: '475569' }]; } },
         { t: 'Fio B', sub: 'em R$', v: function (a) { return [reais(a.fioBMes), { color: '475569' }]; } },
         { t: 'COSIP', sub: 'iluminação pública', v: function (a) { return [reais(a.cosip), { color: '475569' }]; } });
+    }
+    if (ecrIncl && partes.length) {
+      const iCosip = partes.findIndex(function (c) { return c.t === 'COSIP'; });
+      partes.splice(iCosip < 0 ? partes.length : iCosip, 0, { t: 'ECR', sub: 'encargo', v: function (a) {
+        return [a.ecrMes > 0.5 ? reais(a.ecrMes) : '—', { b: a.ecrMes > 0.5, color: a.ecrMes > 0.5 ? 'B45309' : ESMAECIDO }];
+      } });
     }
     const wParte = partes.length ? Math.floor((9360 - 760 - 760 - 1340 - 1400 - 1600) / partes.length) : 0;
     partes.forEach(function (c) { colsT.push(Object.assign({ w: wParte, cor: '3B82F6' }, c)); });
@@ -807,6 +817,49 @@ window.App = window.App || {};
     linhasT.push(TR([TC(P([R('Somando os ' + f.anos.length + ' anos, a economia na conta de luz chega a ', { color: BRANCO, sz: 20 }), R(valorCurto(somaEco), { b: true, color: BRANCO, sz: 24 })], { jc: 'center' }),
       { w: 9360, span: colsT.length, fill: '15803D', borda: { sz: 4, cor: '15803D' }, mar: { t: 90, b: 90, l: 160, r: 160 } })], false, { naoQuebrar: true }));
     b.push(TBL(LCT, linhasT));
+    if (ecrD) {
+      // página do ECR: o que é, a conta do encargo no primeiro ano em que ele vale e a comparação sem × com
+      const p1 = ecrD.primeiro, s1 = ecrD.sem.anos[p1.n - 1], c1 = ecrD.com.anos[p1.n - 1];
+      const benef1 = ecrD.fator > 0 ? p1.ecrTarifa / ecrD.fator : 0;
+      b.push(T(ecrIncl ? 'O ECR na sua conta' : 'E o ECR? O efeito do novo encargo', { keepNext: true, quebra: true, before: 0, after: 100 }, { b: true, color: AZUL, sz: 24 }));
+      b.push(T('O Encargo Complementar de Recursos (ECR) foi criado pela Lei 15.269/2025 e regulamentado pela ANEEL (REN 1.176/2026). Com o teto dos subsídios da CDE, ' +
+        'a parte do desconto da energia compensada que a CDE deixa de pagar passa a ser cobrada de quem gera (GD II e GD III), a partir de ' + ecrD.inicio + '. O ECR incide só sobre ' +
+        'a energia que vai para a rede e volta como crédito: a energia usada no momento da geração não paga o encargo, e os créditos não abatem o ECR.' +
+        (ecrIncl ? ' Os valores desta proposta já incluem o ECR.' : ' Os valores desta proposta não incluem o ECR; abaixo, o efeito estimado se ele for cobrado.'),
+      { after: 120 }, { color: GRAFITE, sz: 18 }));
+      const passo = function (rot, valor, sub2, tom) { return { rot: rot, valor: valor, sub: sub2, tom: tom, sz: 26 }; };
+      b.push(grade([
+        passo('Energia compensada', U.fmt(p1.compensadaMes, 0) + ' kWh/mês', 'o que vai para a rede e volta como crédito'),
+        passo('Benefício por kWh', U.brl(benef1), 'desconto do SCEE em ' + p1.ano + ', já descontado o Fio B pago (' + U.fmtSmart(p1.pctFioB * 100, 0) + '%)'),
+        passo('Fator ECR', pctTxt(ecrD.fator), 'parcela do benefício cobrada' + (ecrD.fonte ? ' (' + ecrD.fonte.replace(/\s*\(.*\)\s*$/, '') + ')' : ''), 'ouro'),
+        passo('ECR por mês em ' + p1.ano, reais(p1.ecrMes), pctTxt(ecrD.fator) + ' × ' + U.brl(benef1) + ' × ' + U.fmt(p1.compensadaMes, 0) + ' kWh', 'ouro')
+      ], 4, cartao));
+      b.push(P([], { after: 160 }));
+      const tirTx = function (x) { return x.tir != null ? U.fmt(x.tir * 100, 1) + '% a.a.' : (x.tirAcima ? '> 1.000% a.a.' : '—'); };
+      const pb = function (v) { return v != null ? U.anosMeses(v) : 'mais de ' + H + ' anos'; };
+      const S = ecrD.sem, K = ecrD.com;
+      // em destaque, a coluna com os valores desta proposta
+      const cel = function (v, desta, cor) { return desta ? { t: v, b: true, color: cor } : { t: v }; };
+      const lin = function (rot, vs, vc, cor) { return [rot, cel(vs, !ecrIncl, cor), cel(vc, ecrIncl, cor)]; };
+      const linE = [
+        lin('Conta com energia solar em ' + p1.ano + ' (por mês)', reais(s1.contaCom), reais(c1.contaCom)),
+        lin('Você economiza por mês em ' + p1.ano, reais(s1.economiaMes), reais(c1.economiaMes), '15803D'),
+        lin('Economia em ' + H + ' anos', valorCurto(S.economiaTotal), valorCurto(K.economiaTotal), '15803D'),
+        lin('O investimento volta em', pb(S.paybackSimples), pb(K.paybackSimples)),
+        lin('Rentabilidade (TIR)', tirTx(S), tirTx(K)),
+        lin('VPL em ' + H + ' anos', valorCurto(S.vpl), valorCurto(K.vpl)),
+        ['ECR pago em ' + H + ' anos', '—', { t: valorCurto(ecrD.total), b: true, color: 'B45309' }]
+      ];
+      b.push(tabela([{ t: 'Comparativo', w: 3960 },
+        { t: ecrIncl ? 'Sem o ECR' : 'Sem o ECR (esta proposta)', w: 2700, jc: 'right', fill: ecrIncl ? '64748B' : '2563EB' },
+        { t: ecrIncl ? 'Com o ECR (esta proposta)' : 'Com o ECR (estimativa)', w: 2700, jc: 'right', fill: ecrIncl ? '2563EB' : '64748B' }], linE, { sz: 19 }));
+      b.push(T('Fator de ' + pctTxt(ecrD.fator) + (ecrD.fonte ? ' — ' + ecrD.fonte : '') + '. O fator depende do orçamento da CDE e pode ser revisto pela ANEEL; ' +
+        'nesta proposta ele foi mantido constante nos anos seguintes. ' +
+        (ecrD.tarifaSCEE > 0 ? 'Tarifa SCEE de ' + U.brl(ecrD.tarifaSCEE) + '/kWh (TUSD + TE sem a parcela de energia), reajustada com a tarifa. '
+          : 'Tarifa SCEE estimada em ' + pctTxt(ecrD.parcelaSCEE) + ' da tarifa (TUSD + TE sem a parcela de energia). ') +
+        'Valores com impostos; o tratamento tributário do ECR ainda não foi definido. Usar a energia no horário de sol, ou guardá-la em baterias, reduz o ECR.',
+      { before: 80, after: 40 }, { color: CINZA, sz: 16 }));
+    }
     }
 
     /* ---------- O QUE ESTÁ INCLUSO */
@@ -865,7 +918,12 @@ window.App = window.App || {};
       cons.push('A manutenção é simples: limpar os módulos a cada 6 a 12 meses e manter as baterias em local ventilado, protegido do sol e da chuva.');
       cons.push(comPassos ? 'Os prazos de cada etapa estão no passo a passo desta proposta.' : 'Após a aprovação, combinamos com você as datas de cada etapa.');
     } else {
-    cons.push('A economia considera o consumo informado, a tarifa atual da ' + (conc || 'concessionária') + ', reajuste de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano' + (temFV ? ' e a cobrança gradual do Fio B prevista na Lei 14.300/2022.' : '.'));
+    cons.push('A economia considera o consumo informado, a tarifa atual da ' + (conc || 'concessionária') + ', reajuste de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano' + (temFV ? ' e a cobrança gradual do Fio B prevista na Lei 14.300/2022' + (ecrIncl ? ', além do ECR' : '') + '.' : '.'));
+    if (ecrD) cons.push(ecrIncl
+      ? 'O ECR (Lei 15.269/2025 e REN ANEEL 1.176/2026) foi calculado com o fator de ' + pctTxt(ecrD.fator) + (ecrD.fonte ? ', ' + ecrD.fonte : '') +
+        '. O fator é definido e revisado pela ANEEL; mudanças nele alteram a economia estimada, mas não o preço, os equipamentos nem as garantias desta proposta.'
+      : 'Os valores desta proposta não incluem o ECR (Lei 15.269/2025 e REN ANEEL 1.176/2026); o efeito estimado, com o fator de ' + pctTxt(ecrD.fator) +
+        ', está na seção "Quanto você economiza". A cobrança e o fator são definidos pela ANEEL e não alteram o preço, os equipamentos nem as garantias desta proposta.');
     if (temFV) cons.push('A manutenção é simples: recomendamos limpar os módulos a cada 6 a 12 meses, principalmente na época seca.');
     cons.push((comPassos ? 'Os prazos de cada etapa estão no passo a passo desta proposta' : 'Após a aprovação, combinamos com você as datas de cada etapa') +
       '; a ligação do sistema depende da aprovação da ' + (conc || 'concessionária') + '.');

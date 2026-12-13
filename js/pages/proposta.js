@@ -143,7 +143,7 @@
       sujo = true;
       const reDesenho = {
         tipoSistema: ['sistema', 'hibrido', 'cenarios', 'materiais', 'ident', 'local', 'consumo', 'financeiro'], topologia: ['sistema', 'materiais'],
-        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'],
+        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'],
         localidadeId: ['local'], concessionariaId: ['local'], classe: ['local'],
         modalidade: ['local', 'consumo', 'cenarios'], bessComFV: ['sistema', 'cenarios', 'materiais'],
         consumoModo: ['consumo'], clienteId: ['cliente'], precoModo: ['materiais'], kitManual: ['materiais'], data: ['ident'],
@@ -1021,6 +1021,29 @@
           }
         }, 'Aplicar premissas padrão')) }
       ], p, mudou, 4));
+      if (!ehOg()) {
+        // ECR (Lei 15.269/2025): escolha de cada proposta; as propostas antigas ficam sem o encargo
+        if (!p.ecrModo) p.ecrModo = 'nao';
+        p.premissas.ecr = Object.assign({}, D.premissas.ecr, (S.config().premissas || {}).ecr || {}, p.premissas.ecr || {});
+        const concE = ctx.concessionarias.find(function (x) { return x.id === p.concessionariaId; }) || {};
+        const comEcr = p.ecrModo !== 'nao';
+        c.appendChild(h('h4.secao-form', 'ECR — Encargo Complementar de Recursos'));
+        c.appendChild(h('p.ajuda-sec', 'Lei 15.269/2025 e REN ANEEL 1.176/2026: a partir de 2027, parte do desconto da energia compensada (GD II e GD III) passa a ser cobrada de quem gera. ' +
+          'Incide só sobre a energia compensada; os créditos não o abatem. Clientes GD I (pedido até 07/01/2023) não pagam, salvo em distribuidoras com mercado abaixo de 700 GWh/ano.'));
+        c.appendChild(UI.grade([
+          { k: 'ecrModo', label: 'ECR nesta proposta', type: 'select', cls: 'span2', options: [
+            { v: 'nao', t: 'Não incluir' },
+            { v: 'incluso', t: 'Incluir nos cálculos' },
+            { v: 'comparativo', t: 'Só mostrar o comparativo' }],
+            help: p.ecrModo === 'incluso' ? 'Conta, economia, payback e TIR com o ECR, e uma página explicando o encargo.'
+              : (p.ecrModo === 'comparativo' ? 'Valores sem o ECR e uma página com o efeito estimado do encargo.' : 'A proposta não menciona o ECR.') },
+          comEcr ? { k: 'premissas.ecr.fator', label: 'Fator ECR', type: 'pct', help: 'Parcela do benefício cobrada. Prévia da ANEEL para 2027: 52,4%.' } : null,
+          comEcr ? { k: 'premissas.ecr.inicio', label: 'Cobrança a partir de', type: 'int', suffix: '(ano)' } : null,
+          comEcr ? { k: 'tarifaSCEE', label: 'Tarifa SCEE (TUSD + TE sem energia)', type: 'number', prefix: 'R$', suffix: '/kWh',
+            placeholder: concE.tarifaSCEE ? String(concE.tarifaSCEE).replace('.', ',') : '',
+            help: concE.tarifaSCEE ? 'Em branco = a do cadastro da concessionária.' : 'Em branco = ' + U.fmtSmart(U.numOr(p.premissas.ecr.parcelaSCEE, 0) * 100, 1) + '% da tarifa (estimativa).' } : null
+        ], p, mudou, 4));
+      }
       c.appendChild(h('h4.secao-form', 'Opções de pagamento exibidas na proposta'));
       infos.pagamentos = h('div.lista-pagamentos');
       c.appendChild(infos.pagamentos);
@@ -1396,6 +1419,9 @@
           kpi('Payback desc.', r.total > 0 ? U.anosMeses(f.paybackDescontado) : '—'),
           kpi('TIR', valorTir(f)),
           kpi('VPL ' + f.horizonte + ' anos', U.brl(f.vpl))),
+        f.ecr ? h('div.ecr-resumo', h('strong', f.ecr.modo === 'incluso' ? 'ECR incluído nos valores' : 'ECR só no comparativo'),
+          h('span', U.brl(f.ecr.primeiro.ecrMes) + '/mês em ' + f.ecr.primeiro.ano + ' · fator ' + U.fmtSmart(f.ecr.fator * 100, 1) + '%'),
+          h('span', 'Payback ' + (r.total > 0 ? U.anosMeses(f.ecr.sem.paybackSimples) + ' sem → ' + U.anosMeses(f.ecr.com.paybackSimples) + ' com o ECR' : '—'))) : null,
         temFV ? mini : null
       ];
       blocos.forEach(function (b) { if (b) resumo.appendChild(b); });
