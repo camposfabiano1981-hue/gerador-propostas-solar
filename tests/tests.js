@@ -4535,6 +4535,50 @@
     }
   })();
 
+  // ---------------------------------------------------------------- créditos: quanto vai para cada horário, a sobra e o destino dela; bateria na ponta e no intermediário
+  (function () {
+    const em = D.concessionarias.find(function (c) { return c.id === 'energisa-ms'; });
+    const tHC = E.tarifasHoraCerta(em, 'B1'), fP = 247.51 / 425.72;
+    const a1 = E.aplicar(tHC, { p: 60, i: 42, fp: 100 }, null, { G: 180, s: 0 }, null);
+    ok('créditos por horário: 100 no fora de ponta e 80 na ponta (abatem 80 × 0,581); a soma é a energia compensada', Math.abs(a1.creditoPostos.fp - 100) < 1e-9 &&
+      Math.abs(a1.creditoPostos.p - 80) < 1e-9 && a1.creditoPostos.i === 0 && Math.abs(a1.compPostos.p - 80 * fP) < 1e-9 &&
+      Math.abs(a1.creditoPostos.fp + a1.creditoPostos.p + a1.creditoPostos.i - a1.compensada) < 1e-9, a1.creditoPostos);
+    const a2 = E.aplicar(tHC, { p: 60, i: 42, fp: 100 }, null, { G: 300, s: 0 }, null);
+    ok('créditos por horário com o limite: usa 202 (o consumo da rede) e sobram 98', Math.abs(a2.creditoPostos.fp + a2.creditoPostos.p + a2.creditoPostos.i - 202) < 1e-9 &&
+      Math.abs(a2.creditoSobra - 98) < 1e-9);
+    const aB = E.aplicar(tHC, { p: 60, i: 42, fp: 400 }, null, { G: 600, s: 0.5 }, { eta: 0.92, descPonta: 60, descInter: 30, descNoite: 0 });
+    ok('bateria na Hora Certa: cobre a ponta e depois o intermediário', aB.c.p < 1e-9 && Math.abs(aB.descarga - 90) < 1e-9 && aB.compPostos.i <= 12 + 1e-9);
+    // destino da sobra: sistema maior que o consumo (650 kWh/mês)
+    const ctx = ctxReferencia();
+    ctx.concessionarias = [Object.assign(U.clone(em), { id: 'c1' })];
+    const pB = function (x) { return Object.assign(propostaReferencia(ctx), { nModulos: 20 }, x); };
+    const rA = C.calcular(pB({}), ctx);
+    ok('sobra de créditos todo mês: aviso para destinar a outra unidade ou reduzir o sistema', rA.creditosSobra && rA.creditosSobra.kwh > 100 &&
+      rA.alertas.some(function (a) { return a.nivel === 'aviso' && /Sobram [\d.]+ kWh de crédito por mês em 2026/.test(a.msg) && /tendem a expirar/.test(a.msg); }), rA.creditosSobra);
+    const rO = C.calcular(pB({ destinoCreditos: 'outra', outraConsumo: 400, outraLigacao: 'bi', outraTarifa: 1.2813 }), ctx);
+    const o1 = rO.fin.anos[0], sob = o1.creditoSobraMes;
+    const valor = 1.2813 - rO.tusdFioB * C.pctFioB(2026, rO.premissas || ctx.premissas);
+    ok('destino outra unidade: abate até o consumo dela acima do mínimo (400 − 50) na tarifa convencional, com o Fio B', Math.abs(o1.creditoOutraMes - Math.min(sob, 350)) < 1e-9 &&
+      Math.abs(o1.economiaOutraMes - o1.creditoOutraMes * valor) < 1e-6 && o1.economiaOutraMes > 0, { sob: sob, outra: o1.creditoOutraMes, eco: o1.economiaOutraMes });
+    ok('destino outra unidade: a economia dela entra no fluxo e melhora o retorno', Math.abs(o1.liq - (o1.economiaMes * 12 + o1.economiaOutraMes * 12 + o1.beneficioBackup - o1.extra)) < 1e-6 &&
+      rO.fin.vpl > rA.fin.vpl && Math.abs(o1.contaCom - rA.fin.anos[0].contaCom) < 1e-9);
+    ok('destino outra unidade pequena: aviso de que o restante acumula', rO.alertas.some(function (a) { return /A outra unidade usa [\d.]+ kWh dos [\d.]+ kWh de crédito que sobram/.test(a.msg); }) ||
+      o1.creditoOutraMes >= sob - 1);
+    const logo = { w: 1400, h: 752 };
+    const tA = textoModelo(App.Documento.montar(pB({}), rA, ctx, ctx.clientes[0], logo)).join('\n');
+    ok('proposta: aviso da sobra na página de economia', /Créditos que sobram: [\d.]+ kWh por mês em 2026\. Eles acumulam nesta unidade por até 60 meses/.test(tA));
+    const tO = textoModelo(App.Documento.montar(pB({ destinoCreditos: 'outra', outraConsumo: 400, outraLigacao: 'bi', outraTarifa: 1.2813 }), rO, ctx, ctx.clientes[0], logo)).join('\n');
+    ok('proposta: a sobra indo para a outra unidade, com a economia lá', /Eles vão para a outra unidade do titular e abatem [\d.]+ kWh lá \(\+ R\$ [\d.]+ por mês[^)]*\)\. Em 25 anos, são mais R\$ [\d.,]+( mil| milhão| milhões)? de economia lá, já somados no retorno do investimento/.test(tO));
+    // Hora Certa: a tabela "Para onde vão os seus créditos"
+    const pY = Object.assign(propostaReferencia(ctx), { horaCerta: 'ano', horaCertaAno: 2031 });
+    const rY = C.calcular(pY, ctx), aY = rY.fin.anos.find(function (x) { return x.ano === 2031; });
+    const tx = textoModelo(App.Documento.montar(pY, rY, ctx, ctx.clientes[0], logo)), t = tx.join('\n');
+    const kq = function (v) { return U.fmt(v || 0, 0) + ' kWh'; };
+    ok('proposta: "Para onde vão os seus créditos" com o crédito e o abatimento de cada horário', tx.indexOf('Para onde vão os seus créditos (por mês, em 2031)') >= 0 &&
+      tx.indexOf('– na ponta') >= 0 && tx.indexOf(kq(aY.creditoPostos.p)) >= 0 && tx.indexOf(kq(aY.compPostos.p)) >= 0 && tx.indexOf(kq(aY.injetadaMes)) >= 0 &&
+      /O total de créditos usado no mês não passa do consumo da rede/.test(t), tx.filter(function (x) { return /– n|Sobra|Créditos gerados/.test(x); }).slice(0, 8));
+  })();
+
   // ---------------------------------------------------------------- revisão do motor: Fio B reajustado, ECR consistente com o Fio B cobrado, ECR por kWh na Hora Certa
   (function () {
     ok('premissa: a TUSD Fio B é reajustada com a tarifa (padrão)', D.premissas.reajustarTusd === true);

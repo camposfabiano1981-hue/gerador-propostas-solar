@@ -824,6 +824,17 @@ window.App = window.App || {};
     linhasT.push(TR([TC(P([R('Somando os ' + f.anos.length + ' anos, a economia na conta de luz chega a ', { color: BRANCO, sz: 20 }), R(valorCurto(somaEco), { b: true, color: BRANCO, sz: 24 })], { jc: 'center' }),
       { w: 9360, span: colsT.length, fill: '15803D', borda: { sz: 4, cor: '15803D' }, mar: { t: 90, b: 90, l: 160, r: 160 } })], false, { naoQuebrar: true }));
     b.push(TBL(LCT, linhasT));
+    const crS = r.creditosSobra;
+    if (temFV && crS) {
+      const ecoOutra25 = f.anos.reduce(function (s0, a) { return s0 + (a.economiaOutraMes || 0) * 12; }, 0);
+      b.push(T(crS.outra > 0.5
+        ? 'Créditos que sobram: ' + U.fmt(crS.kwh, 0) + ' kWh por mês em ' + crS.ano + '. Eles vão para a outra unidade do titular e abatem ' + U.fmt(crS.outra, 0) + ' kWh lá (+ ' +
+          reais(crS.economiaOutra) + ' por mês' + (crS.kwh - crS.outra > 0.5 ? '; o restante, ' + U.fmt(crS.kwh - crS.outra, 0) + ' kWh, acumula' : '') + '). Em ' + f.anos.length +
+          ' anos, são mais ' + valorCurto(ecoOutra25) + ' de economia lá, já somados no retorno do investimento; a tabela acima mostra só a conta desta unidade.'
+        : 'Créditos que sobram: ' + U.fmt(crS.kwh, 0) + ' kWh por mês em ' + crS.ano + (crS.horaCerta ? ' (na Hora Certa, o crédito usado no mês não passa do consumo da rede)' : '') +
+          '. Eles acumulam nesta unidade por até 60 meses e, como sobram todo mês, tendem a expirar; podem ir para outra unidade do mesmo titular.',
+      { before: 50, after: 0 }, { color: crS.outra > 0.5 ? '15803D' : 'B45309', sz: 15 }));
+    }
     if (hcD && hcD.desde != null) b.push(T('Anos em roxo: Tarifa Hora Certa (a partir de ' + hcD.desde + ')' +
       (hcD.plana && hcD.plana.ate != null ? '; até ' + hcD.plana.ate + ', a tarifa plana temporária nos anos em que ela sai mais barata' : '') + ' — veja adiante.', { before: 40, after: 0 }, { color: '7C3AED', sz: 15 }));
     if (ecrD) {
@@ -906,6 +917,7 @@ window.App = window.App || {};
       b.push(T((hcD.horario ? hcD.horario + '. ' : '') + 'Tarifas de hoje, com impostos' + (refConv > 0 ? '; convencional: ' + U.brl(refConv) + '/kWh' : '') + '. Os horários e valores são definidos pela distribuidora.',
         { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
       const teR = tH.teEnergia || tH.te;
+      let comTabelaCreditos = false;
       if (hcD.desde != null && (teR || tH.fioBPostos)) {
         b.push(subtitulo('Os seus créditos na Hora Certa', 140));
         const rI = teR ? teR.fp / teR.i : null, rP = teR ? teR.fp / teR.p : null;
@@ -922,11 +934,37 @@ window.App = window.App || {};
           (tH.teEnergia ? 'da TE Energia' : 'da tarifa de energia (TE)') + ' dos postos (REN ANEEL 1.000/2021, art. 655-G), até o total consumido da rede no mês. O Fio B' +
           (ecrD ? ' e o ECR' : '') + ' são cobrados pelo valor de cada posto (' + U.fmt(pctAno * 100, 0) + '% do Fio B em ' + anoFB + '), e o mínimo da conta é o custo de ' +
           'disponibilidade pela tarifa convencional.', { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
+        // para onde vão os créditos do sistema no ano do comparativo (mês médio): quanto vai para cada horário, quanto abate e o que sobra
+        const aCr = f.anos.find(function (x) { return x.ano === anoFB; });
+        if (aCr && aCr.creditoPostos && aCr.injetadaMes > 0.5) {
+          comTabelaCreditos = true;
+          const kq = function (v) { return U.fmt(v || 0, 0) + ' kWh'; };
+          const vale = function (ab, cr) { return cr > 0.5 ? U.fmt(ab / cr, 3).replace(/,000$/, '') + ' kWh' : '—'; };
+          const cpp = aCr.creditoPostos, ab = aCr.compPostos, so = aCr.creditoSobraMes || 0, outraK = aCr.creditoOutraMes || 0;
+          const linCr = [
+            [{ t: 'Créditos gerados no mês (energia injetada)', b: true }, { t: kq(aCr.injetadaMes), b: true }, '', ''],
+            ['– no fora de ponta', kq(cpp.fp), kq(ab.fp), vale(ab.fp, cpp.fp)],
+            ['– na ponta', kq(cpp.p), { t: kq(ab.p), b: true }, vale(ab.p, cpp.p)],
+            ['– no intermediário', kq(cpp.i), kq(ab.i), vale(ab.i, cpp.i)],
+            [{ t: 'Sobra', b: true }, { t: kq(so), b: true }, outraK > 0.5 ? { t: kq(outraK), b: true, color: '15803D' } : '',
+              so > 0.5 ? (outraK > 0.5 ? { t: 'outra unidade', color: '15803D' } : { t: 'acumula', color: 'B45309' }) : '—']
+          ];
+          b.push(subtitulo('Para onde vão os seus créditos (por mês, em ' + anoFB + ')', 120));
+          b.push(tabela([{ t: 'Créditos', w: 3760 }, { t: 'Crédito usado', w: 1900, jc: 'right' }, { t: 'Abate no consumo', w: 1900, jc: 'right' }, { t: 'Vale', w: 1800, jc: 'right' }], linCr, { sz: 16 }));
+          b.push(T((so > 0.5 ? (outraK > 0.5
+              ? 'A sobra vai para a outra unidade do titular, na tarifa convencional (1 kWh de crédito abate 1 kWh): ' + kq(outraK) + ' por mês, + ' + reais(aCr.economiaOutraMes) + ' de economia lá' +
+                (so - outraK > 0.5 ? '; o restante (' + kq(so - outraK) + ') acumula' : '') + '. '
+              : 'A sobra acumula nesta unidade por até 60 meses (Lei 14.300/2022, art. 13); se sobra todo mês, tende a expirar — pode ir para outra unidade do mesmo titular. ')
+            : 'Todos os créditos são usados nesta unidade. ') +
+            'O total de créditos usado no mês não passa do consumo da rede (REN 1.000/2021, art. 655-I, § 2º, II).', { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
+        }
       }
       if (cpH) {
         // o que a Hora Certa muda: a mesma conta na convencional (se continuasse) e na Hora Certa (a que vale), com a diferença e o porquê
         const cv = cpH.conv, hh = cpH.hc, fbE = ecrD ? 'Fio B + ECR' : 'Fio B';
-        b.push(subtitulo('O que a Hora Certa muda na sua conta em ' + cpH.ano, 140));
+        // com a tabela dos créditos na página, o comparativo começa na seguinte (não quebra no meio)
+        b.push(comTabelaCreditos ? T('O que a Hora Certa muda na sua conta em ' + cpH.ano, { keepNext: true, quebra: true, before: 0, after: 100 }, { b: true, color: AZUL, sz: 24 })
+          : subtitulo('O que a Hora Certa muda na sua conta em ' + cpH.ano, 140));
         const pbT = function (v) { return v != null ? U.anosMeses(v) : 'mais de ' + H + ' anos'; };
         const muda = function (d) { return d > 0.5 ? 'sobe ' + reais(d) : (d < -0.5 ? 'cai ' + reais(-d) : 'fica igual'); };
         // diferença Hora Certa − convencional: vermelho quando fica pior para o cliente

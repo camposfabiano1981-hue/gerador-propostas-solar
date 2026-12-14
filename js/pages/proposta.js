@@ -145,7 +145,7 @@
       sujo = true;
       const reDesenho = {
         tipoSistema: ['sistema', 'hibrido', 'cenarios', 'materiais', 'ident', 'local', 'consumo', 'financeiro'], topologia: ['sistema', 'materiais'],
-        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'], otimizacao: ['financeiro'], horaCerta: ['consumo'],
+        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'], otimizacao: ['financeiro'], destinoCreditos: ['financeiro'], horaCerta: ['consumo'],
         localidadeId: ['local'], concessionariaId: ['local'], classe: ['local', 'consumo'],
         modalidade: ['local', 'consumo', 'cenarios'], bessComFV: ['sistema', 'cenarios', 'materiais'],
         consumoModo: ['consumo'], clienteId: ['cliente'], precoModo: ['materiais'], kitManual: ['materiais'], data: ['ident'],
@@ -1068,6 +1068,26 @@
             placeholder: sceeConc > 0 ? String(sceeConc).replace('.', ',') : '',
             help: sceeConc > 0 ? 'Em branco = a do cadastro da concessionária.' : 'Em branco = ' + U.fmtSmart(U.numOr(p.premissas.ecr.parcelaSCEE, 0) * 100, 1) + '% da tarifa (estimativa' + (grupoA() ? '; no grupo A, informe a da resolução' : '') + ').' } : null
         ], p, mudou, 4));
+        // créditos que sobram: acumulam nesta unidade (60 meses) ou vão para outra unidade do mesmo titular, na tarifa convencional dela
+        if (!grupoA()) {
+          if (!p.destinoCreditos) p.destinoCreditos = 'acumular';
+          const outra = p.destinoCreditos === 'outra';
+          const tarB1 = concE.tarifas && U.numOr(concE.tarifas.B1, 0);
+          c.appendChild(h('h4.secao-form', 'Créditos que sobram'));
+          c.appendChild(h('p.ajuda-sec', 'O crédito abate primeiro o consumo desta unidade — na Hora Certa, fora de ponta, ponta (1 kWh vale ≈ 0,58) e intermediário, ' +
+            'e o total usado no mês não passa do consumo da rede. O que sobra acumula por até 60 meses ou vai para outra unidade do mesmo titular na mesma distribuidora ' +
+            '(REN 1.000/2021, art. 655-G): na tarifa convencional dela, 1 kWh de crédito abate 1 kWh, com o Fio B' + (comEcr ? ' e o ECR' : '') + ' da compensação.'));
+          c.appendChild(UI.grade([
+            { k: 'destinoCreditos', label: 'Destino da sobra', type: 'select', cls: 'span2', options: [
+              { v: 'acumular', t: 'Acumular nesta unidade' }, { v: 'outra', t: 'Outra unidade do mesmo titular' }],
+              help: outra ? 'A economia na outra unidade entra no retorno do investimento.' : 'Sobra que se repete todo mês tende a expirar.' },
+            outra ? { k: 'outraConsumo', label: 'Consumo da outra unidade', type: 'number', suffix: 'kWh/mês' } : null,
+            outra ? { k: 'outraLigacao', label: 'Ligação dela', type: 'select', options: [{ v: 'mono', t: 'Monofásica' }, { v: 'bi', t: 'Bifásica' }, { v: 'tri', t: 'Trifásica' }],
+              help: 'O mínimo (disponibilidade) dela não é abatido.' } : null,
+            outra ? { k: 'outraTarifa', label: 'Tarifa dela (convencional)', type: 'number', prefix: 'R$', suffix: '/kWh', placeholder: tarB1 > 0 ? String(tarB1).replace('.', ',') : '',
+              help: 'Com impostos. Em branco = a B1 da concessionária.' } : null
+          ], p, mudou, 4));
+        }
         // controle de injeção (página opcional): a menor injeção na rede para a menor fatura — gestão de cargas, bateria e a melhor solução
         if (!p.otimizacao) p.otimizacao = 'nao';
         p.premissas.otimizacao = Object.assign({}, D.premissas.otimizacao, (S.config().premissas || {}).otimizacao || {}, p.premissas.otimizacao || {});
@@ -1475,6 +1495,13 @@
             pl ? h('span', 'Tarifa plana temporária (+' + U.fmtSmart(pl.fator * 100, 1) + '%)' + (pl.ate != null ? ' até ' + pl.ate : '') +
               (pl.ateSem != null ? (pl.ate != null ? '; sem o sistema, até ' : ' sem o sistema até ') + pl.ateSem : '') + ': o cálculo usa a conta mais barata') : null,
             cp ? h('span', 'Conta com o sistema em ' + cp.ano + ': ' + U.brl(cp.hc.contaCom) + ' (convencional: ' + U.brl(cp.conv.contaCom) + ')') : null,
+            (function () {
+              const a = cp && r.fin && r.fin.anos ? r.fin.anos.find(function (x) { return x.ano === cp.ano; }) : null;
+              if (!a || !a.creditoPostos) return null;
+              const k = function (v) { return U.fmt(v || 0, 0); };
+              return h('span', 'Créditos em ' + cp.ano + ': ' + k(a.creditoPostos.fp) + ' kWh no fora de ponta, ' + k(a.creditoPostos.p) + ' na ponta (abatem ' + k(a.compPostos.p) + '), ' +
+                k(a.creditoPostos.i) + ' no intermediário; sobram ' + k(a.creditoSobraMes) + ' kWh/mês' + (a.creditoOutraMes > 0.5 ? ' (' + k(a.creditoOutraMes) + ' vão para a outra unidade)' : ''));
+            })(),
             cp ? h('span', 'Payback ' + U.anosMeses(cp.fin.conv.payback) + ' na convencional → ' + U.anosMeses(cp.fin.hc.payback) + ' com a Hora Certa') : null);
         })(r.horaCerta) : null,
         r.otimizacao ? (function (ot) {

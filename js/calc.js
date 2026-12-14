@@ -1409,6 +1409,13 @@ window.App = window.App || {};
     const anoBase = U.anoDe(p.data);
     r.anoBase = anoBase;
     // Tarifa Hora Certa: a partir de que ano a conta muda para a tarifa por horário (o fluxo troca as tarifas nesse ano)
+    // créditos que sobram: acumulam nesta unidade ou vão para outra unidade do mesmo titular (convencional, mesma distribuidora)
+    r.destinoCreditos = null;
+    if (p.destinoCreditos === 'outra' && r.grupo === 'B' && !r.offgridAtivo && pos(p.outraConsumo)) {
+      const ligO = p.outraLigacao === 'mono' || p.outraLigacao === 'tri' ? p.outraLigacao : 'bi';
+      r.destinoCreditos = { consumo: pos(p.outraConsumo), ligacao: ligO, disp: U.numOr(prem.disponibilidade && prem.disponibilidade[ligO], 0),
+        tarifa: pos(p.outraTarifa) || (conc && conc.tarifas && pos(conc.tarifas.B1)) || r.tarifa || 0 };
+    }
     const hcx = C.horaCerta(p, r, prem, conc, classe, anoBase);
     r.horaCerta = hcx && hcx.aplicavel ? hcx : null;
     if (hcx && !hcx.aplicavel && hcx.info) alerta('info', hcx.info);
@@ -1536,7 +1543,7 @@ window.App = window.App || {};
       const custoHora = U.numOr(c.custoHoraFalta, 0), horasFalta = U.numOr(c.horasFaltaAno, 0);
       const entFluxo = {
         prem: r.degradacaoDatasheet ? Object.assign({}, prem, { degradacao: r.degradacaoModulos }) : prem, anoBase: anoBase, investimento: cen.investimento, tarifas: r.tarifas, consumo: cp, demanda: r.demanda,
-        disp: r.disponibilidade, cosip: r.cosip, tusd: r.tusdFioB, s: r.simultaneidade, ecr: r.ecr, horaCerta: r.horaCerta,
+        disp: r.disponibilidade, cosip: r.cosip, tusd: r.tusdFioB, s: r.simultaneidade, ecr: r.ecr, horaCerta: r.horaCerta, destinoCreditos: r.destinoCreditos,
         geracaoAnual1: cen.incluirFV ? r.geracaoAnual : 0,
         estrategia: def.armazenamento ? def.id : null,
         arm: cen.n > 0 ? {
@@ -1768,6 +1775,24 @@ window.App = window.App || {};
       prem: prem, anoBase: anoBase, investimento: 0, geracaoAnual1: 0, consumoMedio: r.consumoMedio,
       disp: r.disponibilidade, tarifa: r.tarifa || 0, tusd: r.tusdFioB, cosip: r.cosip, simultaneidade: r.simultaneidade, ecr: r.ecr, horaCerta: r.horaCerta
     });
+    // créditos que sobram todo mês (média do ano): sem destino, acumulam e tendem a expirar em 60 meses
+    r.creditosSobra = null;
+    if (r.fin && r.fin.anos) {
+      const aS = r.fin.anos.find(function (a) { return a.injetadaMes > 0 && a.creditoSobraMes > Math.max(5, 0.05 * a.injetadaMes); });
+      if (aS) {
+        r.creditosSobra = { ano: aS.ano, kwh: aS.creditoSobraMes, outra: aS.creditoOutraMes || 0, economiaOutra: aS.economiaOutraMes || 0, horaCerta: !!aS.horaCerta };
+        const kw = function (v) { return U.fmt(v, 0) + ' kWh'; };
+        if (!r.destinoCreditos) {
+          alerta('aviso', 'Sobram ' + kw(aS.creditoSobraMes) + ' de crédito por mês em ' + aS.ano + ' (média do ano)' +
+            (aS.horaCerta ? ', porque na Hora Certa o crédito usado no mês não passa do consumo da rede' : '') +
+            ': acumulam nesta unidade por até 60 meses e, como sobram todo mês, tendem a expirar. Destine a sobra a outra unidade do mesmo titular ' +
+            '(Financeiro › Créditos que sobram) ou reduza o sistema.');
+        } else if (aS.creditoOutraMes < aS.creditoSobraMes - 1) {
+          alerta('info', 'A outra unidade usa ' + kw(aS.creditoOutraMes) + ' dos ' + kw(aS.creditoSobraMes) + ' de crédito que sobram por mês em ' + aS.ano +
+            ' (o consumo dela acima do mínimo); o restante acumula e tende a expirar.');
+        }
+      }
+    }
     // Hora Certa: o mesmo cenário na tarifa convencional, para o comparativo do 1º ano na tarifa por horário
     if (r.horaCerta && escolhido && escolhido.entFluxo && r.fin && r.fin.anos) {
       const aHC = r.fin.anos.find(function (a) { return a.horaCerta && !a.plana; }) || r.fin.anos.find(function (a) { return a.horaCerta; });
@@ -2004,6 +2029,10 @@ window.App = window.App || {};
       horaCerta: (ctx.premissas.horaCerta && ctx.premissas.horaCerta.padrao) || 'auto',
       horaCertaAno: '',
       horaCertaConexao: '',
+      destinoCreditos: 'acumular',
+      outraConsumo: '',
+      outraLigacao: 'bi',
+      outraTarifa: '',
       horaCertaPonta: '',
       horaCertaInter: '',
       cosip: '',

@@ -242,16 +242,18 @@ window.App = window.App || {};
    * do posto de origem e a do posto de destino (1 kWh injetado fora de ponta abate TE Energia fp ÷ TE Energia ponta ≈ 0,58 kWh na ponta);
    * sem a TE Energia, usa a TE do posto e, sem ela, a tarifa. Limite 2 (art. 655-I, § 2º, II): os kWh compensados, contados no posto de
    * origem, não passam do consumo da rede no ciclo — `comp.lim`, fixado na primeira chamada do mês. `cred`: kWh fora de ponta ou {fp, i, p}.
-   * Altera `c`, acumula em `comp` os kWh compensados em cada posto (no destino) e devolve os kWh de crédito que sobram.
+   * Altera `c`, acumula em `comp` os kWh compensados em cada posto (no destino) e, em `comp.orig`, os kWh de crédito gastos para isso
+   * (contados na origem: na ponta, 1 kWh abatido gasta 1 ÷ 0,581 kWh de crédito), e devolve os kWh de crédito que sobram.
    */
   function compensar(t, c, cred, comp) {
     comp = comp || { fp: 0, i: 0, p: 0 };
     if (!(comp.lim >= 0)) comp.lim = c.p + c.i + c.fp;
+    if (!comp.orig) comp.orig = { fp: 0, i: 0, p: 0 };
     const cr = typeof cred === 'number' ? { fp: cred, i: 0, p: 0 } : { fp: cred.fp || 0, i: cred.i || 0, p: cred.p || 0 };
     if (t.modalidade === 'conv') {
       // um só posto: 1 kWh de crédito abate 1 kWh
       const tot = cr.fp + cr.i + cr.p, x = Math.max(0, Math.min(tot, c.fp, comp.lim));
-      c.fp -= x; comp.fp += x; comp.lim -= x;
+      c.fp -= x; comp.fp += x; comp.orig.fp += x; comp.lim -= x;
       return tot - x;
     }
     const te = t.teEnergia || t.te;
@@ -260,7 +262,7 @@ window.App = window.App || {};
     // 1) no próprio posto
     ORDEM.forEach(function (k) {
       const x = Math.max(0, Math.min(cr[k], c[k], comp.lim));
-      c[k] -= x; cr[k] -= x; comp[k] += x; comp.lim -= x;
+      c[k] -= x; cr[k] -= x; comp[k] += x; comp.orig[k] += x; comp.lim -= x;
     });
     // 2) o excedente: fora de ponta, ponta e intermediário, convertido entre os postos
     ORDEM.forEach(function (d) {
@@ -268,7 +270,7 @@ window.App = window.App || {};
         if (o === d || !(cr[o] > 1e-12) || !(c[d] > 1e-12) || !(comp.lim > 1e-12)) return;
         const f = peso[o] / peso[d];
         const x = Math.min(c[d], cr[o] * f, comp.lim * f);
-        c[d] -= x; cr[o] -= x / f; comp[d] += x; comp.lim -= x / f;
+        c[d] -= x; cr[o] -= x / f; comp[d] += x; comp.orig[d] += x / f; comp.lim -= x / f;
       });
     });
     return cr.fp + cr.i + cr.p;
@@ -307,7 +309,7 @@ window.App = window.App || {};
         const G = ger * f[m] / somaF;
         const ap = E.aplicar(t, c, o.demanda, G > 0 ? { G: G, s: o.s } : null, arm);
         const antes = banco;
-        const cps = Object.assign({}, ap.compPostos);
+        const cps = Object.assign({}, ap.compPostos, { orig: Object.assign({}, ap.compPostos.orig) });
         banco = compensar(t, ap.c, banco, cps);
         const usado = antes - banco;
         banco += ap.creditoSobra;
@@ -336,12 +338,15 @@ window.App = window.App || {};
     if (arm) {
       const dP = Math.min(arm.descPonta || 0, c.p);
       c.p -= dP;
+      // tarifa horária: o que sobra do banco depois da ponta cobre o intermediário (mais caro que a noite)
+      const dI = Math.min(arm.descInter || 0, c.i);
+      c.i -= dI;
       // sem tarifa horária, a descarga noturna só faz sentido com excedente solar armazenado
       const dN = Math.min(arm.descNoite || 0, c.fp, inj.fp * arm.eta);
       c.fp -= dN;
       const dF = Math.min(arm.descForaPonta || 0, c.fp);
       c.fp -= dF;
-      descarga = dP + dN + dF;
+      descarga = dP + dI + dN + dF;
       carga = descarga / arm.eta;
       const cs = Math.min(carga, inj.fp);
       inj.fp -= cs;
@@ -349,7 +354,7 @@ window.App = window.App || {};
       c.fp += cargaRede;
     }
     // Limite 2: o consumo da rede no mês (depois do autoconsumo e da bateria)
-    const compPostos = { fp: 0, i: 0, p: 0, lim: c.p + c.i + c.fp };
+    const compPostos = { fp: 0, i: 0, p: 0, lim: c.p + c.i + c.fp, orig: { fp: 0, i: 0, p: 0 } };
     const injTot = inj.fp + inj.i + inj.p;
     const cred = compensar(t, c, inj, compPostos);
     let d = d0 ? Object.assign({}, d0) : null;
@@ -363,7 +368,8 @@ window.App = window.App || {};
         if (red.fp) { d.medFP = Math.max(0, d.medFP - red.fp); if (arm.readequar) d.contrFP = Math.max(d.medFP, d.contrFP - red.fp); }
       }
     }
-    return { c: c, d: d, injetada: injTot, compensada: injTot - cred, compPostos: compPostos, autoconsumo: sc, descarga: descarga, carga: carga, cargaRede: cargaRede, creditoSobra: cred };
+    return { c: c, d: d, injetada: injTot, compensada: injTot - cred, compPostos: compPostos, creditoPostos: compPostos.orig, autoconsumo: sc, descarga: descarga,
+      carga: carga, cargaRede: cargaRede, creditoSobra: cred };
   };
 
   /* ------------------------------------------------------------ indicadores */
@@ -527,10 +533,13 @@ window.App = window.App || {};
             if (tt.modalidade === 'conv') {
               armMes = { eta: eta, descNoite: capCiclo * eta * 365 / 12 };
             } else {
-              const lim = Math.min(capCiclo * eta, o.arm.potencia * ar.duracaoPonta) * diasUteis / 12;
-              armMes = { eta: eta, descPonta: lim };
-              // Hora Certa com geração solar: o que sobra no banco depois da ponta abastece a noite (fora de ponta)
-              if (tt.modalidade === 'horacerta' && gm > 0) armMes.descNoite = Math.max(0, capCiclo * eta * 365 / 12 - lim);
+              // por dia útil: a ponta primeiro; o que sobra do banco vai para o intermediário (1 h antes e 1 h depois da ponta)
+              const dia = capCiclo * eta, pDia = Math.min(dia, o.arm.potencia * ar.duracaoPonta);
+              const iDia = Math.min(Math.max(0, dia - pDia), o.arm.potencia * 2);
+              const lim = pDia * diasUteis / 12;
+              armMes = { eta: eta, descPonta: lim, descInter: iDia * diasUteis / 12 };
+              // Hora Certa com geração solar: o que ainda sobra no banco abastece a noite (fora de ponta), inclusive nos fins de semana
+              if (tt.modalidade === 'horacerta' && gm > 0) armMes.descNoite = Math.max(0, dia * 365 / 12 - lim - armMes.descInter);
             }
           } else if (o.estrategia === 'picos' && tt.grupo === 'A') {
             const dur = o.arm.duracao || ar.duracaoPonta;
@@ -575,7 +584,16 @@ window.App = window.App || {};
       if (exCom.ecrPostos) ecrTarifa = ap.compensada > 0 ? ecrMes / ap.compensada : exCom.ecrPostos.fp;
       const economiaMes = sem.total - com.total;
       const backup = o.estrategia === 'backup' ? (o.beneficioBackup || 0) : 0;
-      const bruta = (sem.total - (com.total - fioBMes - ecrMes)) * 12 + backup;
+      // créditos que sobram no mês: acumulam na própria unidade (validade de 60 meses) ou abatem outra unidade do mesmo titular, na tarifa
+      // convencional (1 kWh de crédito = 1 kWh, REN 1.000/2021, art. 655-G, §§ 3º e 7º), acima do mínimo dela e com o Fio B e o ECR da compensação
+      const dc = o.destinoCreditos;
+      let creditoOutraMes = 0, economiaOutraMes = 0;
+      if (dc && ap.creditoSobra > 1e-9) {
+        creditoOutraMes = Math.min(ap.creditoSobra, Math.max(0, (dc.consumo || 0) - (dc.disp || 0)));
+        const ecrOutra = E.ecrTarifa(ecrCfg, ano, dc.tarifa || 0, o.tusd, pct, fT, fTusd);
+        economiaOutraMes = creditoOutraMes * Math.max(0, (dc.tarifa || 0) * fT - tusd * pct - ecrOutra);
+      }
+      const bruta = (sem.total - (com.total - fioBMes - ecrMes)) * 12 + backup + economiaOutraMes * 12;
       const liq = bruta - fioBMes * 12 - ecrMes * 12 - extra;
       if (n === 1) { kwhDesloc1 = ap.descarga * 12; red1 = reducaoKW; }
       acum += liq; somaLiq += liq; somaGer += ger;
@@ -583,6 +601,7 @@ window.App = window.App || {};
         n: n, ano: ano, geracao: ger, tarifa: t.referencia, cosip: cosip, pctFioB: pct, injetada: ap.injetada * 12, compensada: ap.compensada * 12,
         fioB: fioBMes * 12, fioBMes: fioBMes, fioBCalcMes: com.fioBCalculado, faturada: com.kwhFaturado,
         ecr: ecrMes * 12, ecrMes: ecrMes, ecrTarifa: ecrTarifa, compensadaMes: ap.compensada, compPostos: ap.compPostos,
+        injetadaMes: ap.injetada, creditoPostos: ap.creditoPostos, creditoSobraMes: ap.creditoSobra, creditoOutraMes: creditoOutraMes, economiaOutraMes: economiaOutraMes,
         horaCerta: emHC, horaCertaSem: semHC, plana: plana, planaSem: planaSem, tarifaPonta: t.ponta, tarifaInter: t.inter, tarifaFP: t.fp, consumoPostos: c0,
         custoDisp: com.custoDisponibilidade, energiaGD: com.energiaNaoCompensada + com.fioBCalculado, minimo: com.minimo,
         contaSem: sem.total, contaMin: com.energia, demandaCom: com.demanda + com.ultrapassagem, demandaSem: sem.demanda + sem.ultrapassagem,
