@@ -716,6 +716,7 @@ window.App = window.App || {};
     if (t.faltando.length) return { aplicavel: false, info: 'Tarifa Hora Certa: cadastre ' + t.faltando.join(', ') + ' da concessionária (Cadastros › Concessionárias) para considerá-la.' };
     return {
       aplicavel: true, modo: modo, desde: desde, desdeSem: desdeSem, motivo: motivo, t: t, perfil: { p: pPonta, i: pInter },
+      perfilInformado: (isFinite(fP) && String(p.horaCertaPonta).trim() !== '') || (isFinite(fI) && String(p.horaCertaInter).trim() !== ''),
       consumo: App.Energia.consumoHoraCerta(r.consumoMedio, pPonta, pInter), horario: (conc && conc.horarioPonta) || '',
       conexao: conexao, novaGD: novaGD, corte: String(hcP.corteNovasGD || ''),
       enquadramento: { rede: rede, injecao: inj, autoconsumo: autoc, etapa: etCom, medida: medCom, etapaSem: etSem },
@@ -1415,6 +1416,13 @@ window.App = window.App || {};
       : 'Tarifa Hora Certa: ' + r.horaCerta.motivo) + ', com ' + U.fmtSmart(r.horaCerta.perfil.p * 100, 1) +
       '% do consumo na ponta e ' + U.fmtSmart(r.horaCerta.perfil.i * 100, 1) + '% no intermediário' +
       (r.horaCerta.t.teEnergia ? '' : (r.horaCerta.t.te ? ' — sem a TE Energia por posto, os créditos são convertidos pela TE' : ' — sem a TE por posto, os créditos são convertidos pela tarifa')) + '.');
+    // perfil fora do comum: a ANEEL mediu de 9% a 11% na ponta (NT 18/2026) e menos de 3% das unidades passam de 20%
+    if (r.horaCerta && r.horaCerta.perfil.p > 0.2 + 1e-9) {
+      const pf = r.horaCerta.perfil;
+      alerta('aviso', 'Hora Certa com ' + U.fmtSmart(pf.p * 100, 1) + '% do consumo na ponta e ' + U.fmtSmart(pf.i * 100, 1) + '% no intermediário (' +
+        (r.horaCerta.perfilInformado ? 'informado na proposta' : 'padrão das Configurações') + '): bem acima do que a ANEEL mediu — média de 9% a 11% na ponta, e menos de 3% das ' +
+        'unidades passam de 20%. Confira com o cliente: esse perfil encarece muito a conta na Hora Certa, com e sem o sistema.');
+    }
     const sol = r.kwp > 0 ? r.geracaoAnual : 0;
     const injMes = sol / 12 * (1 - r.simultaneidade);
     const cp = r.consumoPostos;

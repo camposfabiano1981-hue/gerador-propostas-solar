@@ -4460,6 +4460,11 @@
     ok('nova conexão: conta sem o sistema continua a convencional até a etapa (economia justa)', rG.horaCerta.novaGD && rG.fin.anos[0].horaCerta && !rG.fin.anos[0].horaCertaSem &&
       Math.abs(rG.fin.anos[0].contaSem - rGc.fin.anos[0].contaSem) < 1e-9 && rG.fin.anos[4].horaCertaSem);
     ok('alerta com o motivo e o perfil', rA.alertas.some(function (a) { return /Tarifa Hora Certa: com o sistema, a energia puxada da rede/.test(a.msg) && /10,3% do consumo na ponta/.test(a.msg); }));
+    const rAlto = C.calcular(pBase({ horaCerta: 'sempre', horaCertaPonta: 0.63, horaCertaInter: 0.19 }), ctxHC);
+    ok('perfil acima de 20% na ponta: aviso para conferir com o cliente (o padrão não avisa)', rAlto.alertas.some(function (a) {
+      return a.nivel === 'aviso' && /Hora Certa com 63% do consumo na ponta e 19% no intermediário \(informado na proposta\)/.test(a.msg) && /menos de 3% das unidades passam de 20%/.test(a.msg); }) &&
+      !rA.alertas.some(function (a) { return /bem acima do que a ANEEL mediu/.test(a.msg); }) &&
+      !C.calcular(pBase({ horaCerta: 'sempre', horaCertaPonta: 0.2 }), ctxHC).alertas.some(function (a) { return /bem acima do que a ANEEL mediu/.test(a.msg); }));
     // tarifa plana temporária: nos anos da janela, a conta mais barata entre a Hora Certa e a convencional + 5,2%
     const pPl = pBase({ horaCerta: 'auto', consumoMedio: 2000, data: '2026-12-14' });
     const rPl = C.calcular(pPl, ctxHC);
