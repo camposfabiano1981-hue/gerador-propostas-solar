@@ -633,12 +633,23 @@ window.App = window.App || {};
     return anos[0];
   };
 
+  /** Data ISO (aaaa-mm-dd) mais n dias. */
+  function somarDias(iso, n) {
+    const p = String(iso || '').slice(0, 10).split('-').map(function (x) { return parseInt(x, 10); });
+    if (p.length !== 3 || p.some(function (x) { return !isFinite(x); })) return '';
+    return new Date(Date.UTC(p[0], p[1] - 1, p[2] + (n || 0))).toISOString().slice(0, 10);
+  }
+  C._somarDias = somarDias;
+
   /**
-   * Tarifa Hora Certa (ANEEL, 11/12/2026) na proposta do grupo B convencional: a partir de que ano a conta passa para a tarifa por horário,
-   * por quê, as tarifas e os componentes por posto da concessionária (classe da proposta) e o consumo dividido pelos postos (perfil informado
-   * ou o padrão da classe). Modos da proposta: 'auto' (regras da ANEEL — nova conexão de GD após o corte entra já, sem opção de saída; as
-   * demais pelas etapas de consumo médio), 'sempre' (desde o 1º ano), 'ano' (a partir do ano informado) e 'nao'.
-   * Devolve null quando não se aplica; `info` explica (ex.: consumo abaixo da última etapa = adesão voluntária).
+   * Tarifa Hora Certa (ANEEL, 11/12/2026; NT Conjuntas 14 e 18/2026) na proposta do grupo B convencional: a partir de que ano a conta passa
+   * para a tarifa por horário, com e sem o sistema, por quê, as tarifas e os componentes por posto da concessionária (classe da proposta) e o
+   * consumo dividido pelos postos (perfil informado ou o médio da classe). Modos: 'auto' (regras da ANEEL), 'sempre', 'ano' e 'nao'.
+   * Regras ('auto'): a geração conectada a partir do corte (05/04/2027) entra já, sem opção de saída nem tarifa plana; a conectada antes entra
+   * pela etapa (abril de 2028, 2029 e 2031) cuja média mensal do ano de referência — a energia puxada da rede, sem o autoconsumo, ou a injetada,
+   * o que for maior — alcança o limite (1.800, 1.000 e 500 kWh); sem o sistema, pela média de consumo. Quem entra por etapa pode ficar na tarifa
+   * plana temporária (`plana` acima da convencional) por `planaAnos` anos: o fluxo usa a conta mais barata nesses anos.
+   * Devolve null quando não se aplica; `info` explica (ex.: consumo abaixo da última etapa, com e sem o sistema = adesão voluntária).
    */
   C.horaCerta = function (p, r, prem, conc, classe, anoBase) {
     const modo = p.horaCerta === 'auto' || p.horaCerta === 'sempre' || p.horaCerta === 'ano' ? p.horaCerta : 'nao';
@@ -649,33 +660,66 @@ window.App = window.App || {};
     const fP = U.num(p.horaCertaPonta), fI = U.num(p.horaCertaInter);
     const pPonta = isFinite(fP) && String(p.horaCertaPonta).trim() !== '' ? fP : U.numOr(perfil.p, 0.1);
     const pInter = isFinite(fI) && String(p.horaCertaInter).trim() !== '' ? fI : U.numOr(perfil.i, 0.07);
-    // etapa de consumo: a 1ª etapa em que o consumo médio entra (sem ela, adesão voluntária)
-    const etapas = [[hcP.ano1, hcP.kwh1], [hcP.ano2, hcP.kwh2], [hcP.ano3, hcP.kwh3]]
-      .map(function (e) { return { ano: parseInt(e[0], 10), kwh: U.num(e[1]) }; }).filter(function (e) { return e.ano > 0 && e.kwh > 0; })
-      .sort(function (a, b) { return a.ano - b.ano; });
-    const et = etapas.find(function (e) { return r.consumoMedio >= e.kwh; });
-    const anoEtapa = et ? Math.max(anoBase, et.ano) : null;
-    // desde: com o sistema; desdeSem: sem o sistema (a comparação da economia)
-    let desde = null, desdeSem = null, motivo = '';
+    const kwhTxt = function (v) { return U.fmt(v, 0) + ' kWh/mês'; };
+    // etapas: ano de entrada (abril), limite de consumo e ano de referência da média
+    const etapas = [[hcP.ano1, hcP.kwh1, hcP.ref1], [hcP.ano2, hcP.kwh2, hcP.ref2], [hcP.ano3, hcP.kwh3, hcP.ref3]]
+      .map(function (e) { const ano = parseInt(e[0], 10); return { ano: ano, kwh: U.num(e[1]), ref: parseInt(e[2], 10) || ano - 2 }; })
+      .filter(function (e) { return e.ano > 0 && e.kwh > 0; }).sort(function (a, b) { return a.ano - b.ano; });
+    const minKwh = etapas.length ? Math.min.apply(null, etapas.map(function (e) { return e.kwh; })) : 0;
+    // sem o sistema: a média de consumo (tudo vem da rede)
+    const etSem = etapas.find(function (e) { return r.consumoMedio >= e.kwh; }) || null;
+    // conexão prevista: a informada na proposta ou a data da proposta mais o prazo padrão
+    const conexao = /^\d{4}-\d{2}-\d{2}/.test(String(p.horaCertaConexao || '')) ? String(p.horaCertaConexao).slice(0, 10)
+      : somarDias(p.data || U.todayISO(), Math.max(0, parseInt(hcP.diasConexao, 10) || 0));
+    const anoCon = U.anoDe(conexao), mesCon = Math.max(0, Math.min(11, (parseInt(conexao.slice(5, 7), 10) || 1) - 1));
+    // com o sistema: média mensal da energia puxada da rede (sem o autoconsumo, que acontece de dia) e da injetada
+    const G = r.kwp > 0 ? (r.geracaoAnual || 0) / 12 : 0;
+    const autoc = Math.min(U.numOr(r.simultaneidade, 0) * G, r.consumoMedio * Math.max(0, 1 - pPonta - pInter));
+    const rede = Math.max(0, r.consumoMedio - autoc), inj = Math.max(0, G - autoc);
+    const medida = function (e) {
+      const m0 = anoCon < e.ref ? 0 : (anoCon > e.ref ? 12 : mesCon); // meses do ano de referência ainda sem o sistema
+      const c = (m0 * r.consumoMedio + (12 - m0) * rede) / 12, i = (12 - m0) * inj / 12;
+      return { consumo: c, injecao: i, valor: Math.max(c, i), semSistema: m0 >= 12 };
+    };
+    const pl = { fator: Math.max(0, U.numOr(hcP.plana, 0)), anos: Math.max(0, parseInt(hcP.planaAnos, 10) || 0) };
+    const comPlana = pl.fator > 0 && pl.anos > 0;
+    let desde = null, desdeSem = null, motivo = '', novaGD = false, etCom = null, medCom = null, planaAte = null, planaAteSem = null;
     if (modo === 'sempre') { desde = desdeSem = anoBase; motivo = 'desde o início'; }
     else if (modo === 'ano') { desde = desdeSem = parseInt(p.horaCertaAno, 10) || anoBase; motivo = 'a partir de ' + desde + ' (informado na proposta)'; }
     else {
+      if (etSem) { desdeSem = Math.max(anoBase, etSem.ano); if (comPlana) planaAteSem = etSem.ano + pl.anos - 1; }
       const corte = String(hcP.corteNovasGD || '');
-      if (corte && String(p.data || '') >= corte) {
-        // a nova conexão de GD entra já, sem opção de saída; sem o sistema, o cliente só entraria pela etapa de consumo
-        desde = anoBase; desdeSem = anoEtapa;
-        motivo = 'nova conexão de geração distribuída após ' + U.dataBR(corte) + ': entra na Hora Certa sem opção de saída';
+      if (corte && conexao >= corte) {
+        novaGD = true;
+        desde = Math.max(anoBase, anoCon);
+        motivo = 'conexão do sistema prevista para ' + U.dataBR(conexao) + ', a partir de ' + U.dataBR(corte) + ': a nova geração distribuída entra na Hora Certa ' +
+          'na ligação, sem opção de saída nem tarifa plana';
       } else {
-        if (!et) return { aplicavel: false, info: 'Tarifa Hora Certa: consumo médio abaixo de ' + U.fmt(Math.min.apply(null, etapas.map(function (e) { return e.kwh; })), 0) + ' kWh/mês — adesão voluntária, não considerada.' };
-        desde = desdeSem = anoEtapa;
-        motivo = 'consumo médio a partir de ' + U.fmt(et.kwh, 0) + ' kWh/mês: etapa de abril de ' + et.ano;
+        etCom = etapas.find(function (e) { return medida(e).valor >= e.kwh; }) || null;
+        if (etCom) {
+          medCom = medida(etCom);
+          desde = Math.max(anoBase, etCom.ano);
+          if (comPlana) planaAte = etCom.ano + pl.anos - 1;
+          motivo = (medCom.semSistema ? 'consumo médio de ' + kwhTxt(r.consumoMedio) + ' em ' + etCom.ref + ', antes do sistema'
+            : (medCom.injecao > medCom.consumo ? 'energia injetada' : 'energia puxada da rede') + ' de ' + kwhTxt(medCom.valor) + ' em ' + etCom.ref + ' (média com o sistema)') +
+            ', a partir de ' + kwhTxt(etCom.kwh) + ': etapa de abril de ' + etCom.ano;
+        } else if (etSem) {
+          const mm = medida(etapas[etapas.length - 1]);
+          motivo = 'com o sistema, a energia puxada da rede (' + kwhTxt(mm.consumo) + ') e a injetada (' + kwhTxt(mm.injecao) + ') ficam abaixo de ' + kwhTxt(minKwh) +
+            ': a conta continua na tarifa convencional; sem o sistema, entraria na Hora Certa em abril de ' + etSem.ano;
+        } else {
+          return { aplicavel: false, info: 'Tarifa Hora Certa: consumo e injeção abaixo de ' + kwhTxt(minKwh) + ', com e sem o sistema — adesão voluntária, não considerada.' };
+        }
       }
     }
     const t = App.Energia.tarifasHoraCerta(conc, classe ? classe.tarifa : 'B1');
     if (t.faltando.length) return { aplicavel: false, info: 'Tarifa Hora Certa: cadastre ' + t.faltando.join(', ') + ' da concessionária (Cadastros › Concessionárias) para considerá-la.' };
     return {
       aplicavel: true, modo: modo, desde: desde, desdeSem: desdeSem, motivo: motivo, t: t, perfil: { p: pPonta, i: pInter },
-      consumo: App.Energia.consumoHoraCerta(r.consumoMedio, pPonta, pInter), horario: (conc && conc.horarioPonta) || ''
+      consumo: App.Energia.consumoHoraCerta(r.consumoMedio, pPonta, pInter), horario: (conc && conc.horarioPonta) || '',
+      conexao: conexao, novaGD: novaGD, corte: String(hcP.corteNovasGD || ''),
+      enquadramento: { rede: rede, injecao: inj, autoconsumo: autoc, etapa: etCom, medida: medCom, etapaSem: etSem },
+      plana: modo === 'auto' && comPlana && (planaAte != null || planaAteSem != null) ? { fator: pl.fator, anos: pl.anos, ate: planaAte, ateSem: planaAteSem } : null
     };
   };
 
@@ -1367,8 +1411,10 @@ window.App = window.App || {};
     const hcx = C.horaCerta(p, r, prem, conc, classe, anoBase);
     r.horaCerta = hcx && hcx.aplicavel ? hcx : null;
     if (hcx && !hcx.aplicavel && hcx.info) alerta('info', hcx.info);
-    if (r.horaCerta) alerta('info', 'Tarifa Hora Certa a partir de ' + r.horaCerta.desde + ' (' + r.horaCerta.motivo + '), com ' + U.fmt(r.horaCerta.perfil.p * 100, 0) +
-      '% do consumo na ponta e ' + U.fmt(r.horaCerta.perfil.i * 100, 0) + '% no intermediário' + (r.horaCerta.t.te ? '' : ' — sem a TE por posto, os créditos são convertidos pela tarifa') + '.');
+    if (r.horaCerta) alerta('info', (r.horaCerta.desde != null ? 'Tarifa Hora Certa a partir de ' + r.horaCerta.desde + ' (' + r.horaCerta.motivo + ')'
+      : 'Tarifa Hora Certa: ' + r.horaCerta.motivo) + ', com ' + U.fmtSmart(r.horaCerta.perfil.p * 100, 1) +
+      '% do consumo na ponta e ' + U.fmtSmart(r.horaCerta.perfil.i * 100, 1) + '% no intermediário' +
+      (r.horaCerta.t.teEnergia ? '' : (r.horaCerta.t.te ? ' — sem a TE Energia por posto, os créditos são convertidos pela TE' : ' — sem a TE por posto, os créditos são convertidos pela tarifa')) + '.');
     const sol = r.kwp > 0 ? r.geracaoAnual : 0;
     const injMes = sol / 12 * (1 - r.simultaneidade);
     const cp = r.consumoPostos;
@@ -1716,7 +1762,7 @@ window.App = window.App || {};
     });
     // Hora Certa: o mesmo cenário na tarifa convencional, para o comparativo do 1º ano na tarifa por horário
     if (r.horaCerta && escolhido && escolhido.entFluxo && r.fin && r.fin.anos) {
-      const aHC = r.fin.anos.find(function (a) { return a.horaCerta; });
+      const aHC = r.fin.anos.find(function (a) { return a.horaCerta && !a.plana; }) || r.fin.anos.find(function (a) { return a.horaCerta; });
       if (aHC) {
         const conv = E.fluxo(Object.assign({}, escolhido.entFluxo, { horaCerta: null }));
         const aCv = conv.anos[aHC.n - 1];
@@ -1738,7 +1784,7 @@ window.App = window.App || {};
 
     // on-grid no grupo B: menor nº de módulos que dá a mesma conta no ano 1 (acima dele prevalece o custo de disponibilidade)
     r.modulosMesmaConta = null;
-    if (tipo === 'ongrid' && r.grupo === 'B' && escolhido && escolhido.fin && r.nModulos > 1 && wp > 0 && tarifasOk && !(r.horaCerta && r.horaCerta.desde <= anoBase)) {
+    if (tipo === 'ongrid' && r.grupo === 'B' && escolhido && escolhido.fin && r.nModulos > 1 && wp > 0 && tarifasOk && !(r.horaCerta && r.horaCerta.desde != null && r.horaCerta.desde <= anoBase)) {
       const a1 = escolhido.fin.anos[0];
       const pct1 = C.pctFioB(anoBase, prem);
       const ecr1 = r.ecr && r.ecr.modo === 'incluso' ? E.ecrTarifa(r.ecr, anoBase, r.tarifas.referencia || r.tarifas.fp, r.tusdFioB, pct1, 1) : 0;
@@ -1949,6 +1995,7 @@ window.App = window.App || {};
       cargasComandaveis: '',
       horaCerta: (ctx.premissas.horaCerta && ctx.premissas.horaCerta.padrao) || 'auto',
       horaCertaAno: '',
+      horaCertaConexao: '',
       horaCertaPonta: '',
       horaCertaInter: '',
       cosip: '',

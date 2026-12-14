@@ -156,9 +156,14 @@ window.App = window.App || {};
     // e 1 h depois, fora de ponta no resto e nos fins de semana). Entrada automática por etapas de consumo médio (abril de cada ano) e, para
     // novas conexões de geração distribuída, a partir de 90 dias da publicação, sem opção de saída. padrao: 'auto' | 'sempre' | 'nao'.
     // Perfis: parcela do consumo mensal na ponta e no intermediário, quando a proposta não informa (residencial ≈ simulação da ANEEL).
+    // Tarifa Hora Certa (ANEEL, 11/12/2026; NT Conjuntas 14 e 18/2026): novas conexões de GD a partir de 05/04/2027 entram já, sem saída;
+    // as demais, por etapa — pela média mensal do ano de referência (ref1..3): consumo da rede (sem o autoconsumo) ou injeção, o que for maior.
+    // Quem entra por etapa pode ficar até `planaAnos` anos na tarifa plana temporária (`plana` acima da convencional: 3,4% a 5,2%).
+    // Perfil médio de consumo por posto (ANEEL, NT 18/2026, Tabela 8: B1 10,3%, B2 10,2% e B3 10,8% na ponta).
     horaCerta: {
-      padrao: 'auto', corteNovasGD: '2027-03-15', ano1: 2028, kwh1: 1800, ano2: 2029, kwh2: 1000, ano3: 2031, kwh3: 500,
-      resPonta: 0.10, resInter: 0.07, rurPonta: 0.08, rurInter: 0.06, comPonta: 0.08, comInter: 0.07
+      padrao: 'auto', corteNovasGD: '2027-04-05', diasConexao: 60, ano1: 2028, kwh1: 1800, ref1: 2026, ano2: 2029, kwh2: 1000, ref2: 2027,
+      ano3: 2031, kwh3: 500, ref3: 2028, plana: 0.052, planaAnos: 3,
+      resPonta: 0.103, resInter: 0.07, rurPonta: 0.102, rurInter: 0.07, comPonta: 0.108, comInter: 0.076
     },
     hibrido: {
       dod: 0.90,
@@ -585,6 +590,8 @@ window.App = window.App || {};
       // TE dos postos em R$/MWh (só a razão importa: converte os créditos entre postos)
       horaCerta: {
         te: { fp: 309.25, i: 309.25, p: 493.40 },
+        // TE Energia por posto (R$/MWh, dados abertos da ANEEL — componentes tarifárias da REH 3.582/2026): a relação converte os créditos entre postos
+        teEnergia: { fp: 247.51, i: 247.51, p: 425.72 },
         B1: { foraPonta: 1.0066, intermediario: 1.5587, ponta: 2.3499, fioB: { fp: 0.2337, i: 0.7012, p: 1.1687 }, scee: { fp: 0.6540, i: 1.2061, p: 1.7582 } },
         B2: { foraPonta: 1.0331, intermediario: 1.6383, ponta: 2.4826, fioB: { fp: 0.2562, i: 0.7687, p: 1.2811 }, scee: { fp: 0.6806, i: 1.2858, p: 1.8909 } },
         B3: { foraPonta: 1.0596, intermediario: 1.7179, ponta: 2.6154, fioB: { fp: 0.2787, i: 0.8361, p: 1.3935 }, scee: { fp: 0.7071, i: 1.3654, p: 2.0237 } }

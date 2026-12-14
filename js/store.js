@@ -7,7 +7,7 @@ window.App = window.App || {};
   const U = App.U;
   const D = App.DEFAULTS;
   const PREFIX = 'gsp.';
-  const VERSAO = 19;
+  const VERSAO = 20;
   // equipamentos cadastrados a partir do datasheet (sem catálogo de fábrica desde a versão 7)
   const TIPOS_DATASHEET = ['modulo', 'inversor', 'micro', 'hibrido', 'bateria'];
   const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'recibos', 'leads', 'campanhas', 'quadros', 'comandos'];
@@ -174,8 +174,43 @@ window.App = window.App || {};
         gravar('config', cfg);
       }
     }
+    // Hora Certa pela simulação da ANEEL (NT Conjuntas 14 e 18/2026): TE Energia da Energisa MS, corte de novas GD em 05/04/2027 e perfis médios
+    if (v < 20) horaCertaANEEL();
     gravar('v', VERSAO);
   };
+
+  /**
+   * Versão 20: a Energisa MS recebe a TE Energia por posto (conversão dos créditos, REN 1.000/2021, art. 655-G, § 5º) quando ainda não a tem,
+   * e as premissas da Hora Certa que ainda estão nos valores de fábrica anteriores passam aos da decisão da ANEEL (corte de 05/04/2027 e
+   * perfis médios da NT 18/2026). Valores editados pelo usuário ficam como estão; as propostas já feitas guardam as suas premissas.
+   */
+  function horaCertaANEEL() {
+    const agora = new Date().toISOString();
+    const lista = ler('col.concessionarias', null);
+    const novo = (D.concessionarias || []).find(function (x) { return x.id === 'energisa-ms'; });
+    const c = Array.isArray(lista) && novo ? lista.find(function (x) { return x && x.id === 'energisa-ms'; }) : null;
+    if (c && c.horaCerta && novo.horaCerta && novo.horaCerta.teEnergia) {
+      const te = c.horaCerta.teEnergia;
+      if (!(te && U.num(te.fp) > 0 && U.num(te.i) > 0 && U.num(te.p) > 0)) {
+        c.horaCerta.teEnergia = U.clone(novo.horaCerta.teEnergia);
+        c.atualizadoEm = agora;
+        gravar('col.concessionarias', lista);
+      }
+    }
+    const cfg = ler('config', null);
+    const hc = cfg && cfg.premissas && cfg.premissas.horaCerta;
+    if (!hc) return;
+    const NOVO = D.premissas.horaCerta;
+    const ANTIGO = { corteNovasGD: '2027-03-15', resPonta: 0.10, resInter: 0.07, rurPonta: 0.08, rurInter: 0.06, comPonta: 0.08, comInter: 0.07 };
+    let mudou = false;
+    Object.keys(ANTIGO).forEach(function (k) {
+      const a = ANTIGO[k], atual = hc[k];
+      const igual = typeof a === 'number' ? Math.abs(U.num(atual) - a) < 1e-9 : String(atual || '') === a;
+      if (igual && atual !== NOVO[k]) { hc[k] = NOVO[k]; mudou = true; }
+    });
+    if (mudou) { cfg.atualizadoEm = agora; gravar('config', cfg); }
+  }
+  Store._horaCertaANEEL = horaCertaANEEL;
 
   /**
    * Versão 17: a Energisa MS do cadastro de fábrica (B1 0,9762, B2 0,72, B3 0,98 e Fio B 0,32) recebe as tarifas de 2026, a tarifa SCEE

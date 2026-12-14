@@ -60,6 +60,11 @@ window.App = window.App || {};
 
   /* ------------------------------------------------------------ tarifas */
 
+  /** {fp, i, p} com os três valores positivos, ou null. */
+  function trioPostos(o) {
+    return o && pos(o.fp) && pos(o.i) && pos(o.p) ? { fp: pos(o.fp), i: pos(o.i), p: pos(o.p) } : null;
+  }
+
   /**
    * Resolve as tarifas da proposta (valores informados na proposta têm prioridade sobre a concessionária).
    * Valores com impostos, em R$/kWh (energia) e R$/kW (demanda).
@@ -77,6 +82,11 @@ window.App = window.App || {};
       t.ponta = exigir(pos(p.tarifaPonta) || pos(br.ponta), 'tarifa branca de ponta');
       t.inter = exigir(pos(p.tarifaIntermediario) || pos(br.intermediario), 'tarifa branca intermediária');
       t.fp = exigir(pos(p.tarifaForaPonta) || pos(br.foraPonta), 'tarifa branca fora de ponta');
+      // custo de disponibilidade pela tarifa convencional (REN 1.000/2021, art. 290, § 4º) e TE Energia por posto (conversão dos créditos)
+      t.conv = pos(p.tarifa) || (c.tarifas && pos(c.tarifas[classeTarifa || 'B1'])) || null;
+      const hcC = c.horaCerta || {};
+      t.teEnergia = trioPostos(hcC.teEnergia);
+      t.te = trioPostos(hcC.te);
     } else {
       const src = mod.id === 'verde' ? vd : az;
       t.ponta = exigir(pos(p.tarifaPonta) || pos(src.ponta), 'tarifa de energia na ponta');
@@ -95,7 +105,8 @@ window.App = window.App || {};
 
   /**
    * Tarifa Hora Certa da concessionária para a classe (B1, B2 ou B3), com tributos: tarifas por posto e os componentes da compensação —
-   * TE de cada posto (a razão converte os créditos entre postos), TUSD Fio B e tarifa SCEE (TUSD + TE SCEE, base do ECR) por posto.
+   * TE Energia de cada posto (a relação converte os créditos entre postos: REN 1.000/2021, art. 655-G, § 5º; sem ela, a TE inteira),
+   * TUSD Fio B e tarifa SCEE (TUSD + TE SCEE, base do ECR) por posto, e a tarifa convencional da classe (custo de disponibilidade, art. 290, § 4º).
    * Sem cadastro próprio, usa a Tarifa Branca (a Hora Certa a substitui com a mesma estrutura).
    */
   E.tarifasHoraCerta = function (conc, classeTarifa) {
@@ -107,10 +118,11 @@ window.App = window.App || {};
     t.inter = exigir(pos(cl.intermediario) || pos(br.intermediario), 'tarifa Hora Certa intermediária');
     t.fp = exigir(pos(cl.foraPonta) || pos(br.foraPonta), 'tarifa Hora Certa fora de ponta');
     t.referencia = t.fp;
-    const trio = function (o) { return o && pos(o.fp) && pos(o.i) && pos(o.p) ? { fp: pos(o.fp), i: pos(o.i), p: pos(o.p) } : null; };
-    t.te = trio(hc.te);
-    t.fioBPostos = trio(cl.fioB);
-    t.sceePostos = trio(cl.scee);
+    t.conv = (c.tarifas && pos(c.tarifas[classeTarifa || 'B1'])) || null;
+    t.te = trioPostos(hc.te);
+    t.teEnergia = trioPostos(hc.teEnergia);
+    t.fioBPostos = trioPostos(cl.fioB);
+    t.sceePostos = trioPostos(cl.scee);
     return t;
   };
 
@@ -171,7 +183,8 @@ window.App = window.App || {};
    */
   E.conta = function (t, c, d, ex, prem) {
     const disp = t.grupo === 'B' ? (ex.disp || 0) : 0;
-    const tDisp = t.modalidade === 'conv' ? t.conv : t.fp;
+    // tarifa horária (Branca / Hora Certa): custo de disponibilidade pela tarifa convencional (REN 1.000/2021, art. 290, § 4º)
+    const tDisp = t.modalidade === 'conv' ? t.conv : (t.conv > 0 ? t.conv : t.fp);
     const comp = ex.compensada || 0;
     const tFioB = ex.fioBTarifa || 0;
     let energia = t.modalidade === 'conv' ? c.fp * t.conv : c.p * t.ponta + c.i * t.inter + c.fp * t.fp;
@@ -191,6 +204,11 @@ window.App = window.App || {};
       fioB = Math.max(custoDisp, energia + fioBCalc) - base;
       energia = base;
       if (minimo) kwh = Math.max(kwh, disp);
+    } else if (kwh < disp && t.modalidade !== 'conv' && !(comp > 0)) {
+      // tarifa horária sem compensação: o maior valor entre o consumo e o custo de disponibilidade (REN 1.000/2021, art. 290)
+      minimo = custoDisp > energia;
+      energia = Math.max(energia, custoDisp);
+      kwh = disp;
     } else if (kwh < disp) {
       // custo de disponibilidade (art. 291): os kWh que faltam saem da energia compensada e não pagam Fio B
       const falta = disp - kwh;
@@ -219,32 +237,41 @@ window.App = window.App || {};
   };
 
   /**
-   * Compensação: os créditos (kWh fora de ponta) abatem primeiro o fora de ponta; o saldo abate intermediário e ponta — convertido pela
-   * razão das TEs dos postos quando cadastradas (REN 1.000/2021, art. 655-G: 1 kWh injetado fora de ponta vale TE fp ÷ TE do posto) ou,
-   * sem elas, valorado pela tarifa fora de ponta. Altera `c`, registra em `comp` os kWh compensados em cada posto e devolve os créditos que sobram.
+   * Compensação (REN 1.000/2021, arts. 655-G e 655-I; ANEEL, NT 14/2026 Anexo VI e NT 18/2026): o excedente abate primeiro o consumo do
+   * próprio posto; o que sobra vai, nesta ordem, para o fora de ponta, a ponta e o intermediário, convertido pela relação entre a TE Energia
+   * do posto de origem e a do posto de destino (1 kWh injetado fora de ponta abate TE Energia fp ÷ TE Energia ponta ≈ 0,58 kWh na ponta);
+   * sem a TE Energia, usa a TE do posto e, sem ela, a tarifa. Limite 2 (art. 655-I, § 2º, II): os kWh compensados, contados no posto de
+   * origem, não passam do consumo da rede no ciclo — `comp.lim`, fixado na primeira chamada do mês. `cred`: kWh fora de ponta ou {fp, i, p}.
+   * Altera `c`, acumula em `comp` os kWh compensados em cada posto (no destino) e devolve os kWh de crédito que sobram.
    */
   function compensar(t, c, cred, comp) {
     comp = comp || { fp: 0, i: 0, p: 0 };
-    const cf = Math.min(cred, c.fp);
-    c.fp -= cf; cred -= cf; comp.fp += cf;
-    if (cred > 0 && t.modalidade !== 'conv' && t.te) {
-      const ri = t.te.fp / t.te.i, rp = t.te.fp / t.te.p;
-      const ci = Math.min(c.i, cred * ri);
-      c.i -= ci; cred -= ci / ri; comp.i += ci;
-      const cp = Math.min(c.p, cred * rp);
-      c.p -= cp; cred -= cp / rp; comp.p += cp;
-      return cred;
+    if (!(comp.lim >= 0)) comp.lim = c.p + c.i + c.fp;
+    const cr = typeof cred === 'number' ? { fp: cred, i: 0, p: 0 } : { fp: cred.fp || 0, i: cred.i || 0, p: cred.p || 0 };
+    if (t.modalidade === 'conv') {
+      // um só posto: 1 kWh de crédito abate 1 kWh
+      const tot = cr.fp + cr.i + cr.p, x = Math.max(0, Math.min(tot, c.fp, comp.lim));
+      c.fp -= x; comp.fp += x; comp.lim -= x;
+      return tot - x;
     }
-    if (cred > 0 && t.modalidade !== 'conv') {
-      let valor = cred * t.fp;
-      const ci = Math.min(c.i, valor / t.inter);
-      c.i -= ci; valor -= ci * t.inter;
-      const cp = Math.min(c.p, valor / t.ponta);
-      c.p -= cp; valor -= cp * t.ponta;
-      cred = valor / t.fp;
-      comp.i += ci; comp.p += cp;
-    }
-    return cred;
+    const te = t.teEnergia || t.te;
+    const peso = te ? te : { fp: t.fp, i: t.inter, p: t.ponta };
+    const ORDEM = ['fp', 'p', 'i'];
+    // 1) no próprio posto
+    ORDEM.forEach(function (k) {
+      const x = Math.max(0, Math.min(cr[k], c[k], comp.lim));
+      c[k] -= x; cr[k] -= x; comp[k] += x; comp.lim -= x;
+    });
+    // 2) o excedente: fora de ponta, ponta e intermediário, convertido entre os postos
+    ORDEM.forEach(function (d) {
+      ORDEM.forEach(function (o) {
+        if (o === d || !(cr[o] > 1e-12) || !(c[d] > 1e-12) || !(comp.lim > 1e-12)) return;
+        const f = peso[o] / peso[d];
+        const x = Math.min(c[d], cr[o] * f, comp.lim * f);
+        c[d] -= x; cr[o] -= x / f; comp[d] += x; comp.lim -= x / f;
+      });
+    });
+    return cr.fp + cr.i + cr.p;
   }
 
   /** Consumo contínuo de 24 h (ex.: consumo próprio do inversor híbrido) rateado pelos postos horários. */
@@ -297,27 +324,33 @@ window.App = window.App || {};
    */
   E.aplicar = function (t, c0, d0, sol, arm) {
     const c = { p: c0.p, i: c0.i, fp: c0.fp };
-    const G = sol ? sol.G : 0;
-    const sc = Math.min((sol ? sol.s : 0) * G, c.fp);
-    c.fp -= sc;
-    let inj = G - sc;
+    const G = sol ? sol.G : 0, s = sol ? sol.s : 0;
+    // geração por posto: o sol fica no fora de ponta; `sol.postos` ({p, i}: frações da geração do mês) põe parte na ponta e no intermediário
+    const fr = sol && sol.postos && t.modalidade !== 'conv' ? sol.postos : null;
+    const Gp = fr ? G * (fr.p || 0) : 0, Gi = fr ? G * (fr.i || 0) : 0, Gf = G - Gp - Gi;
+    const scP = Math.min(s * Gp, c.p), scI = Math.min(s * Gi, c.i), scF = Math.min(s * Gf, c.fp);
+    c.p -= scP; c.i -= scI; c.fp -= scF;
+    const sc = scP + scI + scF;
+    const inj = { fp: Gf - scF, i: Gi - scI, p: Gp - scP };
     let descarga = 0, carga = 0, cargaRede = 0;
     if (arm) {
       const dP = Math.min(arm.descPonta || 0, c.p);
       c.p -= dP;
       // sem tarifa horária, a descarga noturna só faz sentido com excedente solar armazenado
-      const dN = Math.min(arm.descNoite || 0, c.fp, inj * arm.eta);
+      const dN = Math.min(arm.descNoite || 0, c.fp, inj.fp * arm.eta);
       c.fp -= dN;
       const dF = Math.min(arm.descForaPonta || 0, c.fp);
       c.fp -= dF;
       descarga = dP + dN + dF;
       carga = descarga / arm.eta;
-      const cs = Math.min(carga, inj);
-      inj -= cs;
+      const cs = Math.min(carga, inj.fp);
+      inj.fp -= cs;
       cargaRede = carga - cs;
       c.fp += cargaRede;
     }
-    const compPostos = { fp: 0, i: 0, p: 0 };
+    // Limite 2: o consumo da rede no mês (depois do autoconsumo e da bateria)
+    const compPostos = { fp: 0, i: 0, p: 0, lim: c.p + c.i + c.fp };
+    const injTot = inj.fp + inj.i + inj.p;
     const cred = compensar(t, c, inj, compPostos);
     let d = d0 ? Object.assign({}, d0) : null;
     if (d && arm && arm.reducao) {
@@ -330,7 +363,7 @@ window.App = window.App || {};
         if (red.fp) { d.medFP = Math.max(0, d.medFP - red.fp); if (arm.readequar) d.contrFP = Math.max(d.medFP, d.contrFP - red.fp); }
       }
     }
-    return { c: c, d: d, injetada: inj, compensada: inj - cred, compPostos: compPostos, autoconsumo: sc, descarga: descarga, carga: carga, cargaRede: cargaRede, creditoSobra: cred };
+    return { c: c, d: d, injetada: injTot, compensada: injTot - cred, compPostos: compPostos, autoconsumo: sc, descarga: descarga, carga: carga, cargaRede: cargaRede, creditoSobra: cred };
   };
 
   /* ------------------------------------------------------------ indicadores */
@@ -440,16 +473,26 @@ window.App = window.App || {};
     const hc = o.horaCerta && o.horaCerta.t && o.horaCerta.consumo ? o.horaCerta : null;
     const baseHC = hc ? { c0: hc.consumo, ex: comExtra(hc.consumo, 'horacerta') } : null;
     let idade = 0, contasMes1 = null;
+    // tarifa plana temporária (quem entra por etapa): a conta convencional + o acréscimo; a COSIP fica como está
+    const pl = hc && hc.plana && hc.plana.fator > 0 ? hc.plana : null;
+    const escalar = function (k, f) {
+      const x = Object.assign({}, k), m = 1 + f;
+      ['energia', 'fioB', 'fioBCalculado', 'energiaNaoCompensada', 'custoDisponibilidade', 'ecr', 'demanda', 'ultrapassagem'].forEach(function (q) { x[q] = (k[q] || 0) * m; });
+      x.total = x.energia + x.demanda + x.ultrapassagem + x.fioB + x.ecr + (k.cosip || 0);
+      return x;
+    };
     for (let n = 1; n <= H; n++) {
       const ano = o.anoBase + n - 1;
-      // com o sistema: Hora Certa a partir de hc.desde; sem o sistema: a partir de hc.desdeSem (nova conexão de GD: só pela etapa de consumo)
-      const emHC = !!(hc && ano >= hc.desde);
+      // com o sistema: Hora Certa a partir de hc.desde; sem o sistema: a partir de hc.desdeSem (null: não entra)
+      const emHC = !!(hc && hc.desde != null && ano >= hc.desde);
       const semHC = !!(hc && hc.desdeSem != null && ano >= hc.desdeSem);
       const bs = emHC ? baseHC : baseConv;
-      const c0 = bs.c0, cExtra = bs.ex.x, cCom = bs.ex.com;
+      let c0 = bs.c0, cExtra = bs.ex.x;
+      const cCom = bs.ex.com;
       const fT = Math.pow(1 + prem.inflacaoTarifa, n - 1);
-      const t = E.reajustar(emHC ? hc.t : t0, fT);
-      const tSem = semHC === emHC ? t : E.reajustar(semHC ? hc.t : t0, fT);
+      let t = E.reajustar(emHC ? hc.t : t0, fT);
+      const tConvAno = emHC || semHC ? E.reajustar(t0, fT) : t;
+      const tSem = semHC === emHC ? t : (semHC ? E.reajustar(hc.t, fT) : tConvAno);
       const cSem = semHC === emHC ? c0 : (semHC ? baseHC.c0 : baseConv.c0);
       const cosip = o.cosip * Math.pow(1 + prem.reajusteCosip, n - 1);
       const fTusd = prem.reajustarTusd ? fT : 1;
@@ -457,52 +500,75 @@ window.App = window.App || {};
       const ger = o.geracaoAnual1 * Math.pow(1 - prem.degradacao, n - 1);
       const gm = ger / 12;
       const pct = App.Calc.pctFioB(ano, prem);
-      const sem = E.conta(tSem, cSem, o.demanda, { cosip: cosip, disp: o.disp }, prem);
+      let sem = E.conta(tSem, cSem, o.demanda, { cosip: cosip, disp: o.disp }, prem);
+      // sem o sistema, nos anos da tarifa plana: a mais barata entre a Hora Certa e a plana
+      let planaSem = false;
+      if (semHC && pl && pl.ateSem != null && ano <= pl.ateSem) {
+        const sp = escalar(E.conta(tConvAno, baseConv.c0, o.demanda, { cosip: cosip, disp: o.disp }, prem), pl.fator);
+        if (sp.total < sem.total - 1e-9) { sem = sp; planaSem = true; }
+      }
 
       // armazenamento: capacidade com degradação e substituição ao fim da vida útil
-      let extra = 0, armMes = null, reducaoKW = 0;
+      let extra = 0, capCiclo = 0;
       if (o.estrategia && o.arm && o.arm.capUtil > 0) {
         if (idade >= o.arm.vida) { idade = 0; extra = o.arm.custoTroca; }
         const cap = o.arm.capUtil * Math.pow(1 - (o.arm.degradacao || 0), idade);
         idade += 1;
         // a reserva para as cargas críticas (SOC de backup) fica fora da ciclagem e do corte de picos
-        const capCiclo = Math.max(0, cap - (o.arm.reserva || 0));
-        const eta = o.arm.eta;
-        const diasUteis = ar.diasUteis;
-        if (o.estrategia === 'ponta') {
-          if (t.modalidade === 'conv') {
-            armMes = { eta: eta, descNoite: capCiclo * eta * 365 / 12 };
-          } else {
-            const lim = Math.min(capCiclo * eta, o.arm.potencia * ar.duracaoPonta) * diasUteis / 12;
-            armMes = { eta: eta, descPonta: lim };
-            // Hora Certa com geração solar: o que sobra no banco depois da ponta abastece a noite (fora de ponta)
-            if (t.modalidade === 'horacerta' && gm > 0) armMes.descNoite = Math.max(0, capCiclo * eta * 365 / 12 - lim);
+        capCiclo = Math.max(0, cap - (o.arm.reserva || 0));
+      }
+      // conta com o sistema nas tarifas tt (Hora Certa ou convencional), com a estratégia do banco que elas pedem
+      const contaComSistema = function (tt, cc) {
+        let armMes = null, reducaoKW = 0;
+        if (o.estrategia && o.arm && o.arm.capUtil > 0) {
+          const eta = o.arm.eta;
+          const diasUteis = ar.diasUteis;
+          if (o.estrategia === 'ponta') {
+            if (tt.modalidade === 'conv') {
+              armMes = { eta: eta, descNoite: capCiclo * eta * 365 / 12 };
+            } else {
+              const lim = Math.min(capCiclo * eta, o.arm.potencia * ar.duracaoPonta) * diasUteis / 12;
+              armMes = { eta: eta, descPonta: lim };
+              // Hora Certa com geração solar: o que sobra no banco depois da ponta abastece a noite (fora de ponta)
+              if (tt.modalidade === 'horacerta' && gm > 0) armMes.descNoite = Math.max(0, capCiclo * eta * 365 / 12 - lim);
+            }
+          } else if (o.estrategia === 'picos' && tt.grupo === 'A') {
+            const dur = o.arm.duracao || ar.duracaoPonta;
+            reducaoKW = Math.max(0, Math.min(o.arm.reducaoKW || 0, o.arm.potencia, (capCiclo * eta) / dur));
+            const energia = reducaoKW * dur * diasUteis / 12;
+            const posto = tt.modalidade === 'verde' ? (o.arm.posto || 'foraPonta') : (o.arm.posto || 'ponta');
+            armMes = { eta: eta, readequar: o.arm.readequar !== false };
+            if (tt.modalidade === 'verde') armMes.reducao = { unica: reducaoKW };
+            else armMes.reducao = posto === 'ponta' ? { p: reducaoKW } : { fp: reducaoKW };
+            if (posto === 'ponta') armMes.descPonta = energia; else armMes.descForaPonta = energia;
           }
-        } else if (o.estrategia === 'picos' && t.grupo === 'A') {
-          const dur = o.arm.duracao || ar.duracaoPonta;
-          reducaoKW = Math.max(0, Math.min(o.arm.reducaoKW || 0, o.arm.potencia, (capCiclo * eta) / dur));
-          const energia = reducaoKW * dur * diasUteis / 12;
-          const posto = t.modalidade === 'verde' ? (o.arm.posto || 'foraPonta') : (o.arm.posto || 'ponta');
-          armMes = { eta: eta, readequar: o.arm.readequar !== false };
-          if (t.modalidade === 'verde') armMes.reducao = { unica: reducaoKW };
-          else armMes.reducao = posto === 'ponta' ? { p: reducaoKW } : { fp: reducaoKW };
-          if (posto === 'ponta') armMes.descPonta = energia; else armMes.descForaPonta = energia;
         }
-      }
-      const ap = E.aplicar(t, cCom, o.demanda, gm > 0 ? { G: gm, s: o.s } : null, armMes);
-      let ecrTarifa = E.ecrTarifa(ecrCfg, ano, t0.referencia || t0.fp, o.tusd, pct, fT, fTusd);
-      const exCom = { cosip: cosip, disp: o.disp, fioBTarifa: tusd * pct, regra: prem.regraDisponibilidade, ecrTarifa: ecrTarifa };
-      // tarifa horária com componentes por posto (Hora Certa): Fio B e ECR de cada posto sobre a energia compensada nele
-      if (t.fioBPostos) {
-        const fb = t.fioBPostos;
-        exCom.fioBPostos = { fp: fb.fp * fTusd * pct, i: fb.i * fTusd * pct, p: fb.p * fTusd * pct };
-        if (ecrCfg && t.sceePostos) {
-          const sc = t.sceePostos;
-          exCom.ecrPostos = { fp: E.ecrPosto(ecrCfg, ano, sc.fp, fb.fp, pct, fT, fTusd), i: E.ecrPosto(ecrCfg, ano, sc.i, fb.i, pct, fT, fTusd), p: E.ecrPosto(ecrCfg, ano, sc.p, fb.p, pct, fT, fTusd) };
-          exCom.ecrTarifa = exCom.ecrPostos.fp;
+        const ap = E.aplicar(tt, cc, o.demanda, gm > 0 ? { G: gm, s: o.s } : null, armMes);
+        const ecrTarifa = E.ecrTarifa(ecrCfg, ano, t0.referencia || t0.fp, o.tusd, pct, fT, fTusd);
+        const exCom = { cosip: cosip, disp: o.disp, fioBTarifa: tusd * pct, regra: prem.regraDisponibilidade, ecrTarifa: ecrTarifa };
+        // tarifa horária com componentes por posto (Hora Certa): Fio B e ECR de cada posto sobre a energia compensada nele
+        if (tt.fioBPostos) {
+          const fb = tt.fioBPostos;
+          exCom.fioBPostos = { fp: fb.fp * fTusd * pct, i: fb.i * fTusd * pct, p: fb.p * fTusd * pct };
+          if (ecrCfg && tt.sceePostos) {
+            const sc = tt.sceePostos;
+            exCom.ecrPostos = { fp: E.ecrPosto(ecrCfg, ano, sc.fp, fb.fp, pct, fT, fTusd), i: E.ecrPosto(ecrCfg, ano, sc.i, fb.i, pct, fT, fTusd), p: E.ecrPosto(ecrCfg, ano, sc.p, fb.p, pct, fT, fTusd) };
+            exCom.ecrTarifa = exCom.ecrPostos.fp;
+          }
         }
+        const com = E.conta(tt, ap.c, ap.d, Object.assign({ compensada: ap.compensada, compPostos: ap.compPostos }, exCom), prem);
+        return { ap: ap, com: com, exCom: exCom, armMes: armMes, reducaoKW: reducaoKW, ecrTarifa: ecrTarifa };
+      };
+      let R = contaComSistema(t, cCom);
+      // com o sistema, nos anos da tarifa plana (só quem entrou por etapa): a mais barata entre a Hora Certa e a plana
+      let plana = false;
+      if (emHC && pl && pl.ate != null && ano <= pl.ate) {
+        const Rc = contaComSistema(tConvAno, baseConv.ex.com);
+        const cp = escalar(Rc.com, pl.fator);
+        if (cp.total < R.com.total - 1e-9) { R = Object.assign({}, Rc, { com: cp }); plana = true; t = tConvAno; c0 = baseConv.c0; cExtra = baseConv.ex.x; }
       }
-      const com = E.conta(t, ap.c, ap.d, Object.assign({ compensada: ap.compensada, compPostos: ap.compPostos }, exCom), prem);
+      const ap = R.ap, com = R.com, exCom = R.exCom, armMes = R.armMes, reducaoKW = R.reducaoKW;
+      let ecrTarifa = R.ecrTarifa;
       if (n === 1 && Array.isArray(o.fatores) && o.fatores.length === 12) contasMes1 = contasMensais(t, o, c0, cExtra, armMes, ger, exCom, prem);
       const fioBMes = com.fioB, ecrMes = com.ecr;
       // Hora Certa: o ECR varia por posto; o R$/kWh exibido é a média efetiva sobre a energia compensada
@@ -517,7 +583,7 @@ window.App = window.App || {};
         n: n, ano: ano, geracao: ger, tarifa: t.referencia, cosip: cosip, pctFioB: pct, injetada: ap.injetada * 12, compensada: ap.compensada * 12,
         fioB: fioBMes * 12, fioBMes: fioBMes, fioBCalcMes: com.fioBCalculado, faturada: com.kwhFaturado,
         ecr: ecrMes * 12, ecrMes: ecrMes, ecrTarifa: ecrTarifa, compensadaMes: ap.compensada, compPostos: ap.compPostos,
-        horaCerta: emHC, horaCertaSem: semHC, tarifaPonta: t.ponta, tarifaInter: t.inter, tarifaFP: t.fp, consumoPostos: c0,
+        horaCerta: emHC, horaCertaSem: semHC, plana: plana, planaSem: planaSem, tarifaPonta: t.ponta, tarifaInter: t.inter, tarifaFP: t.fp, consumoPostos: c0,
         custoDisp: com.custoDisponibilidade, energiaGD: com.energiaNaoCompensada + com.fioBCalculado, minimo: com.minimo,
         contaSem: sem.total, contaMin: com.energia, demandaCom: com.demanda + com.ultrapassagem, demandaSem: sem.demanda + sem.ultrapassagem,
         contaCom: com.total, economiaMes: economiaMes, beneficioBackup: backup, descarga: ap.descarga * 12, reducaoKW: reducaoKW,

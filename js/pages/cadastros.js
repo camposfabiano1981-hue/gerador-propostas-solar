@@ -728,9 +728,10 @@
       colunasForm: 3,
       campos: function (c) {
         ['branca', 'verde', 'azul'].forEach(function (k) { if (!c[k]) c[k] = {}; });
-        // Tarifa Hora Certa: TE por posto e, por classe, tarifas, Fio B e SCEE por posto
+        // Tarifa Hora Certa: TE Energia (e TE) por posto e, por classe, tarifas, Fio B e SCEE por posto
         c.horaCerta = c.horaCerta || {};
         c.horaCerta.te = c.horaCerta.te || {};
+        c.horaCerta.teEnergia = c.horaCerta.teEnergia || {};
         ['B1', 'B2', 'B3'].forEach(function (cl) {
           const x = c.horaCerta[cl] = c.horaCerta[cl] || {};
           x.fioB = x.fioB || {}; x.scee = x.scee || {};
@@ -753,7 +754,10 @@
           { secao: 'Lei 14.300/2022' },
           { k: 'tusdFioB', label: 'TUSD Fio B', type: 'number', prefix: 'R$', suffix: '/kWh', help: 'Componente da TUSD usado no cronograma do Fio B.' },
           { k: 'tarifaSCEE', label: 'Tarifa SCEE do grupo B (ECR)', type: 'number', prefix: 'R$', suffix: '/kWh', help: 'TUSD + TE SCEE da resolução homologatória (linha SCEE da B1), com tributos. Base do ECR no grupo B; em branco, estimada pelas premissas.' },
-          { secao: 'Tarifa Hora Certa — TE por posto (R$/MWh, sem tributos: só a razão importa)' },
+          { secao: 'Tarifa Hora Certa — TE Energia por posto (R$/MWh, sem tributos: a relação converte os créditos entre postos — REN 1.000/2021, art. 655-G, § 5º)' },
+          { k: 'horaCerta.teEnergia.fp', label: 'TE Energia fora de ponta', type: 'number', help: 'Componente TE_ENERGIA da Tarifa Branca (dados abertos da ANEEL: componentes tarifárias).' },
+          { k: 'horaCerta.teEnergia.i', label: 'TE Energia intermediário', type: 'number' }, { k: 'horaCerta.teEnergia.p', label: 'TE Energia ponta', type: 'number' },
+          { secao: 'Tarifa Hora Certa — TE por posto (R$/MWh, sem tributos: usada só sem a TE Energia)' },
           { k: 'horaCerta.te.fp', label: 'TE fora de ponta', type: 'number' }, { k: 'horaCerta.te.i', label: 'TE intermediário', type: 'number' }, { k: 'horaCerta.te.p', label: 'TE ponta', type: 'number' }
         ].concat(['B1', 'B2', 'B3'].reduce(function (acc, cl) {
           return acc.concat([

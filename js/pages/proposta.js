@@ -411,15 +411,18 @@
       const comHC = p.horaCerta !== 'nao';
       c.appendChild(h('h4.secao-form', 'Tarifa Hora Certa (ANEEL)'));
       c.appendChild(h('p.ajuda-sec', 'Aprovada em 11/12/2026: na baixa tensão, a energia fica mais cara na ponta (3 h no início da noite), intermediária na hora antes e na hora depois, ' +
-        'e mais barata no resto do dia e nos fins de semana. Entrada automática por etapas — consumo médio a partir de ' + U.fmt(U.numOr(hcP.kwh1, 1800), 0) + ' kWh/mês em abril de ' + hcP.ano1 + ', ' +
-        U.fmt(U.numOr(hcP.kwh2, 1000), 0) + ' em ' + hcP.ano2 + ' e ' + U.fmt(U.numOr(hcP.kwh3, 500), 0) + ' em ' + hcP.ano3 + ' — e, para novas conexões de geração distribuída a partir de ' +
-        U.dataBR(hcP.corteNovasGD) + ' (90 dias da publicação), sem opção de saída. Os créditos do dia valem menos na ponta e o Fio B é cobrado por posto.'));
+        'e mais barata no resto do dia e nos fins de semana. Entrada automática por etapas — média a partir de ' + U.fmt(U.numOr(hcP.kwh1, 1800), 0) + ' kWh/mês em abril de ' + hcP.ano1 + ', ' +
+        U.fmt(U.numOr(hcP.kwh2, 1000), 0) + ' em ' + hcP.ano2 + ' e ' + U.fmt(U.numOr(hcP.kwh3, 500), 0) + ' em ' + hcP.ano3 + '; com geração já ligada, conta a energia puxada da rede ou a injetada, ' +
+        'e dá para ficar ' + U.fmt(U.numOr(hcP.planaAnos, 3), 0) + ' anos na tarifa plana temporária. A geração conectada a partir de ' + U.dataBR(hcP.corteNovasGD) +
+        ' entra já, sem opção de saída. Os créditos do dia valem menos na ponta (relação da TE Energia) e o Fio B é cobrado por posto.'));
       c.appendChild(UI.grade([
         { k: 'horaCerta', label: 'Tarifa Hora Certa', type: 'select', cls: 'span2', options: [
           { v: 'auto', t: 'Automático (regras da ANEEL)' }, { v: 'sempre', t: 'Desde o início' }, { v: 'ano', t: 'A partir de um ano' }, { v: 'nao', t: 'Não considerar' }] },
         p.horaCerta === 'ano' ? { k: 'horaCertaAno', label: 'A partir de', type: 'int', suffix: '(ano)' } : null,
-        comHC ? { k: 'horaCertaPonta', label: 'Consumo na ponta', type: 'pct', suffix: '% do mês', placeholder: U.fmt(U.numOr(perfHC[0], 0.1) * 100, 0), help: 'Em branco = perfil da classe.' } : null,
-        comHC ? { k: 'horaCertaInter', label: 'Consumo no intermediário', type: 'pct', suffix: '% do mês', placeholder: U.fmt(U.numOr(perfHC[1], 0.07) * 100, 0), help: 'Em branco = perfil da classe.' } : null
+        p.horaCerta === 'auto' ? { k: 'horaCertaConexao', label: 'Conexão prevista', type: 'date',
+          help: 'Ligação do sistema pela distribuidora. Em branco = data da proposta + ' + U.fmt(U.numOr(hcP.diasConexao, 60), 0) + ' dias. A partir de ' + U.dataBR(hcP.corteNovasGD) + ', entra já na Hora Certa.' } : null,
+        comHC ? { k: 'horaCertaPonta', label: 'Consumo na ponta', type: 'pct', suffix: '% do mês', placeholder: U.fmt(U.numOr(perfHC[0], 0.1) * 100, 1), help: 'Em branco = perfil médio da classe (ANEEL).' } : null,
+        comHC ? { k: 'horaCertaInter', label: 'Consumo no intermediário', type: 'pct', suffix: '% do mês', placeholder: U.fmt(U.numOr(perfHC[1], 0.07) * 100, 1), help: 'Em branco = perfil médio da classe (ANEEL).' } : null
       ], p, mudou, 4));
       infos.consumo = h('div.info');
       c.appendChild(infos.consumo);
@@ -1465,8 +1468,12 @@
           h('span', 'Payback ' + (r.total > 0 ? U.anosMeses(f.ecr.sem.paybackSimples) + ' sem → ' + U.anosMeses(f.ecr.com.paybackSimples) + ' com o ECR' : '—'))) : null,
         r.horaCerta ? (function (hc) {
           const cp = hc.comparativo;
-          return h('div.hc-resumo', h('strong', 'Tarifa Hora Certa a partir de ' + hc.desde),
+          const pl = hc.plana;
+          return h('div.hc-resumo', h('strong', hc.desde != null ? 'Tarifa Hora Certa a partir de ' + hc.desde : 'Tarifa Hora Certa só sem o sistema (' + hc.desdeSem + ')'),
             h('span', hc.motivo.charAt(0).toUpperCase() + hc.motivo.slice(1)),
+            hc.desde != null && hc.desdeSem != null && hc.desdeSem !== hc.desde ? h('span', 'Sem o sistema, a conta entraria em ' + hc.desdeSem) : null,
+            pl ? h('span', 'Tarifa plana temporária (+' + U.fmtSmart(pl.fator * 100, 1) + '%)' + (pl.ate != null ? ' até ' + pl.ate : '') +
+              (pl.ateSem != null ? (pl.ate != null ? '; sem o sistema, até ' : ' sem o sistema até ') + pl.ateSem : '') + ': o cálculo usa a conta mais barata') : null,
             cp ? h('span', 'Conta com o sistema em ' + cp.ano + ': ' + U.brl(cp.hc.contaCom) + ' (convencional: ' + U.brl(cp.conv.contaCom) + ')') : null,
             cp ? h('span', 'Payback ' + U.anosMeses(cp.fin.conv.payback) + ' na convencional → ' + U.anosMeses(cp.fin.hc.payback) + ' com a Hora Certa') : null);
         })(r.horaCerta) : null,

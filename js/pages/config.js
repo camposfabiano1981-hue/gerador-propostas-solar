@@ -311,21 +311,27 @@
     prem.horaCerta = Object.assign({}, D.premissas.horaCerta, prem.horaCerta || {});
     cont.appendChild(h('div.card', h('h3', 'Tarifa Hora Certa (ANEEL)'),
       h('p.ajuda-sec', 'Aprovada em 11/12/2026, substitui a Tarifa Branca: na baixa tensão (B1, B2 e B3), três postos — ponta de 3 h no início da noite, intermediário na hora antes e ' +
-        'na hora depois, fora de ponta no resto e nos fins de semana. Entrada automática por etapas de consumo médio (em abril de cada ano) e, para novas conexões de geração ' +
-        'distribuída, a partir de 90 dias da publicação, sem opção de saída. Os créditos são convertidos entre postos pela razão das TEs, e o Fio B e o ECR são cobrados por posto. ' +
-        'As tarifas por posto ficam no cadastro de cada concessionária.'),
+        'na hora depois, fora de ponta no resto e nos fins de semana. Entrada automática por etapas (em abril de cada ano), pela média mensal do ano de referência: o consumo ou, com ' +
+        'geração já ligada, a energia puxada da rede ou a injetada, o que for maior. Quem entra por etapa pode ficar na tarifa plana temporária. A geração conectada a partir do corte ' +
+        'entra já, sem opção de saída nem tarifa plana. O excedente abate o próprio posto e depois o fora de ponta, a ponta e o intermediário, convertido pela relação da TE Energia; ' +
+        'o Fio B e o ECR são cobrados por posto, e o custo de disponibilidade, pela tarifa convencional (ANEEL, NT Conjuntas 14 e 18/2026). As tarifas por posto ficam no cadastro de cada concessionária.'),
       UI.grade([
         { k: 'padrao', label: 'Nas novas propostas', type: 'select', options: [{ v: 'auto', t: 'Automático (regras da ANEEL)' }, { v: 'sempre', t: 'Desde o início' }, { v: 'nao', t: 'Não considerar' }] },
-        { k: 'corteNovasGD', label: 'Novas conexões de GD a partir de', type: 'date', help: '90 dias após a publicação da resolução — confira a data no Diário Oficial.' },
-        { secao: 'Etapas da entrada automática (consumo médio mensal)' },
-        { k: 'ano1', label: '1ª etapa — ano', type: 'int' }, { k: 'kwh1', label: '1ª etapa — a partir de', type: 'number', suffix: 'kWh/mês' },
-        { k: 'ano2', label: '2ª etapa — ano', type: 'int' }, { k: 'kwh2', label: '2ª etapa — a partir de', type: 'number', suffix: 'kWh/mês' },
-        { k: 'ano3', label: '3ª etapa — ano', type: 'int' }, { k: 'kwh3', label: '3ª etapa — a partir de', type: 'number', suffix: 'kWh/mês' },
-        { secao: 'Perfil de consumo padrão (quando a proposta não informa)' },
-        { k: 'resPonta', label: 'Residencial — na ponta', type: 'pct', suffix: '% do mês' }, { k: 'resInter', label: 'Residencial — intermediário', type: 'pct', suffix: '% do mês' },
-        { k: 'rurPonta', label: 'Rural — na ponta', type: 'pct', suffix: '% do mês' }, { k: 'rurInter', label: 'Rural — intermediário', type: 'pct', suffix: '% do mês' },
-        { k: 'comPonta', label: 'Comercial e demais — na ponta', type: 'pct', suffix: '% do mês' }, { k: 'comInter', label: 'Comercial e demais — intermediário', type: 'pct', suffix: '% do mês' }
-      ], prem.horaCerta, marcar, 2)));
+        { k: 'corteNovasGD', label: 'Geração conectada a partir de', type: 'date', help: 'Entra já na Hora Certa, sem saída. ANEEL: 05/04/2027 (90 dias da publicação) — confira no Diário Oficial.' },
+        { k: 'diasConexao', label: 'Da proposta até a conexão', type: 'int', suffix: 'dias', help: 'Prazo estimado para a ligação do sistema, quando a proposta não informa a data.' },
+        { secao: 'Etapas da entrada automática (média mensal do ano de referência)' },
+        { k: 'ano1', label: '1ª etapa — ano', type: 'int' }, { k: 'kwh1', label: '1ª etapa — a partir de', type: 'number', suffix: 'kWh/mês' }, { k: 'ref1', label: '1ª etapa — ano de referência', type: 'int' },
+        { k: 'ano2', label: '2ª etapa — ano', type: 'int' }, { k: 'kwh2', label: '2ª etapa — a partir de', type: 'number', suffix: 'kWh/mês' }, { k: 'ref2', label: '2ª etapa — ano de referência', type: 'int' },
+        { k: 'ano3', label: '3ª etapa — ano', type: 'int' }, { k: 'kwh3', label: '3ª etapa — a partir de', type: 'number', suffix: 'kWh/mês' }, { k: 'ref3', label: '3ª etapa — ano de referência', type: 'int' },
+        { secao: 'Tarifa plana temporária (quem entra por etapa)' },
+        { k: 'plana', label: 'Acima da convencional', type: 'pct', help: 'ANEEL: de 3,4% a 5,2%, conforme a distribuidora.' },
+        { k: 'planaAnos', label: 'Por até', type: 'int', suffix: 'anos', help: 'A partir do início da etapa (GD I: até 2045).' },
+        { secao: 'Perfil de consumo padrão (quando a proposta não informa) — médias da ANEEL (NT 18/2026)' },
+        { k: 'resPonta', label: 'Residencial — na ponta', type: 'pct', suffix: '% do mês' }, { k: 'rurPonta', label: 'Rural — na ponta', type: 'pct', suffix: '% do mês' },
+        { k: 'comPonta', label: 'Comercial e demais — na ponta', type: 'pct', suffix: '% do mês' },
+        { k: 'resInter', label: 'Residencial — intermediário', type: 'pct', suffix: '% do mês' }, { k: 'rurInter', label: 'Rural — intermediário', type: 'pct', suffix: '% do mês' },
+        { k: 'comInter', label: 'Comercial e demais — intermediário', type: 'pct', suffix: '% do mês' }
+      ], prem.horaCerta, marcar, 3)));
 
     cont.appendChild(h('div.card', h('h3', 'Sistemas híbridos (baterias)'), UI.grade([
       { k: 'hibrido.dod', label: 'DoD padrão (se a bateria não informar)', type: 'pct' },
