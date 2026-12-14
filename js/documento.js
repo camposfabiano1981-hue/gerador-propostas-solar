@@ -947,10 +947,13 @@ window.App = window.App || {};
         { after: 60 }, { color: GRAFITE, sz: 17 }));
         const sub = function (t) { return { t: '– ' + t, color: CINZA, sz: 15 }; };
         const subV = function (v, b2) { return { t: reais(v), color: CINZA, sz: 15, b: b2 }; };
+        const kwhV = function (v, k, b2) { return { t: reais(v) + (k > 0 ? ' (' + U.fmt(k, 0) + ' kWh)' : ''), color: CINZA, sz: 15, b: b2 }; };
         const linH = [
           ['Conta sem energia solar (por mês)', reais(cv.contaSem), { t: reais(hh.contaSem), b: true }, dif(dSem, true)],
           ['Conta com energia solar (por mês)', reais(cv.contaCom), { t: reais(hh.contaCom), b: true, color: '2563EB' }, dif(dCom, true)],
-          [sub('energia que os créditos não cobrem'), subV(cv.contaMin), subV(hh.contaMin, true), Object.assign(dif(hh.contaMin - cv.contaMin, true), { sz: 15 })],
+          [sub('energia que os créditos não cobrem'), kwhV(cv.contaMin, cv.kwhNaoCoberto), kwhV(hh.contaMin, hh.kwhNaoCoberto, true),
+            (function () { const d = dif(hh.contaMin - cv.contaMin, true), k = (hh.kwhNaoCoberto || 0) - (cv.kwhNaoCoberto || 0);
+              return Object.assign(d, { sz: 15, t: d.t + (Math.abs(k) >= 0.5 && d.t !== 'igual' ? ' (' + (k > 0 ? '+' : '−') + U.fmt(Math.abs(k), 0) + ' kWh)' : '') }); })()],
           [sub(fbE + ' sobre a energia compensada'), subV(cv.fioBMes + cv.ecrMes), subV(hh.fioBMes + hh.ecrMes, true), Object.assign(dif(hh.fioBMes + hh.ecrMes - cv.fioBMes - cv.ecrMes, true), { sz: 15 })],
           [sub('COSIP (iluminação pública)'), subV(cv.cosip), subV(hh.cosip, true), Object.assign(dif(hh.cosip - cv.cosip, true), { sz: 15 })],
           ['Você economiza por mês', reais(cv.economiaMes), { t: reais(hh.economiaMes), b: true, color: '15803D' }, dif(dEco, false)],
@@ -962,7 +965,8 @@ window.App = window.App || {};
           { t: 'Na Hora Certa (a sua conta)', w: 2050, jc: 'right', fill: '4338CA' }, { t: 'Diferença', w: 1800, jc: 'right', fill: '334155' }], linH, { sz: 17 }));
         const fP = teR ? teR.fp / teR.p : null;
         b.push(T((dCom > 0.5 ? 'Por que a conta com energia solar sobe: o crédito do dia vale menos à noite' + (fP ? ' (1 kWh abate ' + U.fmt(fP, 3) + ' kWh na ponta)' : '') +
-            ' e parte do consumo da noite fica sem compensar; o Fio B da ponta também é mais caro. ' : '') +
+            ', então mais consumo fica sem compensar' + (hh.kwhNaoCoberto > 0 ? ' (' + U.fmt(hh.kwhNaoCoberto, 0) + ' kWh contra ' + U.fmt(cv.kwhNaoCoberto || 0, 0) + ')' : '') +
+            ' e ele é pago pela tarifa do horário, mais cara à noite; o Fio B da ponta também é mais caro. ' : '') +
           (cpH.ano > hcD.desde ? 'Comparativo no 1º ano depois da tarifa plana temporária. ' : '') +
           'Perfil estimado: ' + U.fmtSmart(hcD.perfil.p * 100, 1) + '% na ponta e ' + U.fmtSmart(hcD.perfil.i * 100, 1) + '% no intermediário (com a fatura na Hora Certa, o cálculo fica exato); ' +
           'o ano de entrada conta inteiro. Método da ANEEL (NT Conjuntas 14 e 18/2026).',

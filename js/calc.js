@@ -1775,8 +1775,8 @@ window.App = window.App || {};
         const conv = E.fluxo(Object.assign({}, escolhido.entFluxo, { horaCerta: null }));
         const aCv = conv.anos[aHC.n - 1];
         r.horaCerta.comparativo = { ano: aHC.ano, n: aHC.n,
-          conv: { contaSem: aCv.contaSem, contaCom: aCv.contaCom, economiaMes: aCv.economiaMes, fioBMes: aCv.fioBMes, ecrMes: aCv.ecrMes || 0, contaMin: aCv.contaMin, cosip: aCv.cosip },
-          hc: { contaSem: aHC.contaSem, contaCom: aHC.contaCom, economiaMes: aHC.economiaMes, fioBMes: aHC.fioBMes, ecrMes: aHC.ecrMes || 0, contaMin: aHC.contaMin, cosip: aHC.cosip, compPostos: aHC.compPostos },
+          conv: { contaSem: aCv.contaSem, contaCom: aCv.contaCom, economiaMes: aCv.economiaMes, fioBMes: aCv.fioBMes, ecrMes: aCv.ecrMes || 0, contaMin: aCv.contaMin, kwhNaoCoberto: aCv.faturada, cosip: aCv.cosip },
+          hc: { contaSem: aHC.contaSem, contaCom: aHC.contaCom, economiaMes: aHC.economiaMes, fioBMes: aHC.fioBMes, ecrMes: aHC.ecrMes || 0, contaMin: aHC.contaMin, kwhNaoCoberto: aHC.faturada, cosip: aHC.cosip, compPostos: aHC.compPostos },
           fin: { conv: { payback: conv.paybackSimples, vpl: conv.vpl, economiaTotal: conv.economiaTotal }, hc: { payback: r.fin.paybackSimples, vpl: r.fin.vpl, economiaTotal: r.fin.economiaTotal } } };
       }
     }

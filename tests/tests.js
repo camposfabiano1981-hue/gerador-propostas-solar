@@ -4498,7 +4498,8 @@
       '– energia que os créditos não cobrem', '– Fio B sobre a energia compensada', '– COSIP (iluminação pública)', 'Economia em 25 anos (soma de todos os anos)'].every(function (x) { return tx.indexOf(x) >= 0; }) &&
       tx.indexOf('+' + reaisT(cpY.hc.contaCom - cpY.conv.contaCom)) >= 0 && tx.indexOf('−' + reaisT(cpY.conv.economiaMes - cpY.hc.economiaMes)) >= 0 &&
       /A sua conta de 2031 nas duas tarifas — se a convencional continuasse e na Hora Certa, a que vale para você/.test(t) && /a com energia solar sobe R\$ [\d.]+ por mês; por isso, a economia cai R\$ [\d.]+, e você economiza R\$ [\d.]+ por mês/.test(t) &&
-      /Por que a conta com energia solar sobe: o crédito do dia vale menos à noite \(1 kWh abate 0,581 kWh na ponta\) e parte do consumo da noite fica sem compensar/.test(t) &&
+      /Por que a conta com energia solar sobe: o crédito do dia vale menos à noite \(1 kWh abate 0,581 kWh na ponta\), então mais consumo fica sem compensar \([\d.]+ kWh contra [\d.]+\)/.test(t) &&
+      tx.indexOf(reaisT(cpY.hc.contaMin) + ' (' + U.fmt(cpY.hc.kwhNaoCoberto, 0) + ' kWh)') >= 0 && cpY.hc.kwhNaoCoberto > cpY.conv.kwhNaoCoberto &&
       Math.abs(cpY.hc.contaMin + cpY.hc.fioBMes + cpY.hc.ecrMes + cpY.hc.cosip - cpY.hc.contaCom) < 0.01 && Math.abs(cpY.conv.contaMin + cpY.conv.fioBMes + cpY.conv.ecrMes + cpY.conv.cosip - cpY.conv.contaCom) < 0.01,
       tx.filter(function (x) { return /A sua conta de|Diferença|–/.test(x); }).slice(0, 6));
     ok('proposta: legenda dos anos na Hora Certa e consideração', /Anos em roxo: Tarifa Hora Certa \(a partir de 2031\)/.test(t) && /a conta segue a Tarifa Hora Certa \(ANEEL, aprovada em 11\/12\/2026\)/.test(t));
