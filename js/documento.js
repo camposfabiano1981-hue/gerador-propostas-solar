@@ -885,10 +885,17 @@ window.App = window.App || {};
       const plH = hcD.plana;
       const linhasPV = [T(hcD.desde != null ? 'Para você: a partir de ' + hcD.desde : 'Para você: a conta com o sistema continua na tarifa convencional', { after: 30 }, { b: true, color: '312E81', sz: 22 }),
         T(hcD.motivo.charAt(0).toUpperCase() + hcD.motivo.slice(1) + '.', null, { color: '312E81', sz: 17 })];
-      if (hcD.desde != null && hcD.desdeSem != null && hcD.desdeSem !== hcD.desde) linhasPV.push(T('Sem o sistema, a sua conta entraria na Hora Certa em ' + hcD.desdeSem + '.', { before: 30 }, { color: '312E81', sz: 17 }));
-      if (plH) linhasPV.push(T('Quem entra por etapa pode ficar até ' + plH.anos + ' anos na tarifa plana temporária, ' + U.fmtSmart(plH.fator * 100, 1) + '% acima da convencional' +
-        (plH.ate != null ? ' (até ' + plH.ate + ')' : '') + (plH.ateSem != null ? (plH.ate != null ? '; sem o sistema, até ' : ' — sem o sistema, até ') + plH.ateSem : '') +
-        '. A simulação usa, em cada ano, a conta mais barata.', { before: 30 }, { color: '312E81', sz: 17 }));
+      const plTxt = plH ? 'tarifa plana temporária, ' + U.fmtSmart(plH.fator * 100, 1) + '% acima da convencional' : '';
+      const plSem = plH && plH.ateSem != null;
+      if (plH && plH.ate != null) {
+        linhasPV.push(T('Como a entrada é por etapa, dá para ficar até ' + plH.anos + ' anos na ' + plTxt + ' (até ' + plH.ate + ')' +
+          (plSem ? (plH.ateSem === plH.ate ? ' — com e sem o sistema' : '; sem o sistema, até ' + plH.ateSem) : '') + '. A simulação usa, em cada ano, a conta mais barata.', { before: 30 }, { color: '312E81', sz: 17 }));
+      } else if (hcD.desde != null && hcD.desdeSem != null && hcD.desdeSem !== hcD.desde) {
+        linhasPV.push(T('Sem o sistema, a sua conta entraria na Hora Certa em ' + hcD.desdeSem + (plSem ? ', com a opção da ' + plTxt + ' até ' + plH.ateSem +
+          ' (a simulação usa, em cada ano, a conta mais barata)' : '') + '.', { before: 30 }, { color: '312E81', sz: 17 }));
+      } else if (plSem) {
+        linhasPV.push(T('Sem o sistema, haveria a opção da ' + plTxt + ' até ' + plH.ateSem + '; a simulação usa, em cada ano, a conta mais barata.', { before: 30 }, { color: '312E81', sz: 17 }));
+      }
       b.push(TBL([9360], [TR([TC(linhasPV, { w: 9360, fill: 'EEF2FF', borda: { sz: 6, cor: 'C7D2FE' }, mar: { t: 110, b: 100, l: 200, r: 160 } })], false, { naoQuebrar: true })]));
       b.push(subtitulo('Os horários e as tarifas' + (conc ? ' da ' + conc : ''), 160));
       b.push(tabela([{ t: 'Posto', w: 2000 }, { t: 'Quando (dias úteis)', w: 3560 }, { t: 'Tarifa', w: 1900, jc: 'right' }, { t: 'Comparada à convencional', w: 1900, jc: 'right' }], [
@@ -928,15 +935,23 @@ window.App = window.App || {};
           ['Economia em ' + H + ' anos', valorCurto(cpH.fin.conv.economiaTotal), { t: valorCurto(cpH.fin.hc.economiaTotal), b: true, color: '15803D' }]
         ];
         b.push(tabela([{ t: 'Comparativo', w: 4360 }, { t: 'Tarifa convencional', w: 2500, jc: 'right', fill: '64748B' }, { t: 'Tarifa Hora Certa', w: 2500, jc: 'right', fill: '4338CA' }], linH, { sz: 17 }));
-        b.push(T('Perfil estimado: ' + U.fmtSmart(hcD.perfil.p * 100, 1) + '% do consumo na ponta e ' + U.fmtSmart(hcD.perfil.i * 100, 1) + '% no intermediário. Com a fatura na Hora Certa, o cálculo fica exato. ' +
+        b.push(T((cpH.ano > hcD.desde ? 'Comparativo no 1º ano depois da tarifa plana temporária. ' : '') +
+          'Perfil estimado: ' + U.fmtSmart(hcD.perfil.p * 100, 1) + '% do consumo na ponta e ' + U.fmtSmart(hcD.perfil.i * 100, 1) + '% no intermediário. Com a fatura na Hora Certa, o cálculo fica exato. ' +
           'A entrada por etapa vale a partir de abril; na simulação, o ano de entrada é considerado inteiro. Regras e método da ANEEL (Notas Técnicas Conjuntas 14 e 18/2026).',
           { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
       }
-      b.push(TBL([9360], [TR([TC([T('Como pagar menos na Hora Certa', { after: 50 }, { b: true, color: '14532D', sz: 20 })].concat([
+      const enqH = hcD.enquadramento;
+      const dicasH = hcD.desde != null ? [
         'Evite a ponta' + (hcD.horario ? '' : ' (início da noite)') + ': chuveiro elétrico, forno, ferro e máquinas fora desse horário — cada kWh na ponta custa ' + U.brl(tH.ponta) + '.',
         'Use mais energia durante o dia, quando o sistema gera: ela não passa pela rede e não paga Fio B' + (ecrD ? ' nem ECR' : '') + '.',
         'Guardar a energia do sol em baterias para usar na ponta vale até ' + U.brl(tH.ponta) + ' por kWh: com a Hora Certa, a bateria passa a ser uma opção a avaliar.'
-      ].map(function (m) { return P([R('•  ', { b: true, color: '15803D' }), R(m, { color: '14532D', sz: 16 })], { after: 30, ind: 120 }); })),
+      ] : [
+        'Use mais energia durante o dia, quando o sistema gera: ela não passa pela rede, não conta para a Hora Certa e não paga Fio B' + (ecrD ? ' nem ECR' : '') + '.',
+        'A ANEEL olha a média mensal da energia puxada da rede e da injetada' + (enqH ? ' (estimadas em ' + U.fmt(enqH.rede, 0) + ' e ' + U.fmt(enqH.injecao, 0) + ' kWh/mês)' : '') +
+          ': se uma delas passar do limite da etapa, a conta pode entrar na Hora Certa.'
+      ];
+      b.push(TBL([9360], [TR([TC([T(hcD.desde != null ? 'Como pagar menos na Hora Certa' : 'Para a conta continuar na tarifa convencional', { after: 50 }, { b: true, color: '14532D', sz: 20 })].concat(
+        dicasH.map(function (m) { return P([R('•  ', { b: true, color: '15803D' }), R(m, { color: '14532D', sz: 16 })], { after: 30, ind: 120 }); })),
       { w: 9360, fill: 'F0FDF4', borda: { sz: 6, cor: 'BBF7D0' }, mar: { t: 110, b: 90, l: 200, r: 160 } })], false, { naoQuebrar: true })]));
     }
     const ot = r.otimizacao;

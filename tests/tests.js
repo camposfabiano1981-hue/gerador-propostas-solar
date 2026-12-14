@@ -4489,9 +4489,11 @@
     ok('proposta: legenda dos anos na Hora Certa e consideração', /Anos em roxo: Tarifa Hora Certa \(a partir de 2031\)/.test(t) && /a conta segue a Tarifa Hora Certa \(ANEEL, aprovada em 11\/12\/2026\)/.test(t));
     const tA = textoModelo(App.Documento.montar(pBase({ horaCerta: 'auto' }), rA, ctxHC, ctxHC.clientes[0], logo)).join('\n');
     ok('proposta: GD que fica na convencional — a página explica e a consideração cita a Hora Certa sem o sistema', /Para você: a conta com o sistema continua na tarifa convencional/.test(tA) &&
-      /sem ele, entraria na Tarifa Hora Certa \(ANEEL, aprovada em 11\/12\/2026\) em 2031/.test(tA) && !/Anos em roxo/.test(tA) && !/Os seus créditos na Hora Certa/.test(tA));
+      /sem ele, entraria na Tarifa Hora Certa \(ANEEL, aprovada em 11\/12\/2026\) em 2031/.test(tA) && !/Anos em roxo/.test(tA) && !/Os seus créditos na Hora Certa/.test(tA) &&
+      /Para a conta continuar na tarifa convencional/.test(tA) && !/Como pagar menos na Hora Certa/.test(tA));
     const tP = textoModelo(App.Documento.montar(pPl, rPl, ctxHC, ctxHC.clientes[0], logo)).join('\n');
-    ok('proposta: tarifa plana temporária explicada', /tarifa plana temporária, 5,2% acima da convencional \(até 2030\)/.test(tP) && /a tarifa plana temporária nos anos em que ela sai mais barata/.test(tP));
+    ok('proposta: tarifa plana temporária explicada', /dá para ficar até 3 anos na tarifa plana temporária, 5,2% acima da convencional \(até 2030\) — com e sem o sistema/.test(tP) &&
+      /a tarifa plana temporária nos anos em que ela sai mais barata/.test(tP) && /Comparativo no 1º ano depois da tarifa plana temporária/.test(tP));
     const tN = textoModelo(App.Documento.montar(pBase({}), rN, ctxHC, ctxHC.clientes[0], logo)).join('\n');
     ok('proposta sem a Hora Certa: sem a página nem a legenda', !/Tarifa Hora Certa/.test(tN));
     // migrações v18 e v20 não sobrescrevem a Hora Certa cadastrada; a v20 acrescenta a TE Energia
