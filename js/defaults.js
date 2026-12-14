@@ -113,7 +113,8 @@ window.App = window.App || {};
     degradacao: 0.005,
     inflacaoTarifa: 0.05,
     reajusteCosip: 0.05,
-    reajustarTusd: false,
+    // a TUSD Fio B é reajustada todo ano pela ANEEL com o resto da tarifa: congelada, ela subestimaria o Fio B dos anos seguintes
+    reajustarTusd: true,
     tma: 0.145,
     tmaNome: 'SELIC',
     tmaAuto: true,             // a TMA acompanha a Selic do Banco Central (BrasilAPI), atualizada uma vez por dia

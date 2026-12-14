@@ -681,7 +681,7 @@
       const depois = S.list('equipamentos');
       const pa = S.get('propostas', 'pa');
       const rAuto = C.calcular(U.clone(pa), C.contexto());
-      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '18');
+      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '19');
       ok('migração v7: inversor usado fica inativo e arquivado', depois.some(function (e) { return e.id === 'inv-sofar-4' && e.ativo === false && e.arquivado; }));
       igual('migração v7: proposta automática fixa o inversor que já usava', pa.inversorId, invAuto.inversor.id);
       ok('migração v7: resultado da proposta automática inalterado', rAuto.nInversores === invAuto.nInversores && Math.abs(rAuto.total - invAuto.total) < 1e-6);
@@ -740,7 +740,7 @@
       S.migrar(15);
       const eqs = S.list('equipamentos');
       ok('migração v16: acrescenta os materiais de refrigeração que faltam e mantém o preço já editado', D.materiaisRefrigeracao.every(function (e) { return eqs.some(function (x) { return x.id === e.id; }); }) &&
-        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '18');
+        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '19');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -858,8 +858,8 @@
       const uso = function (id) { return S.get('equipamentos', id).uso; };
       ok('migração v8: uso gravado (avulsa, ambas, solar)', uso('u-tomada') === 'avulsa' && uso('u-disjuntor') === 'ambas' && uso('mat-mc4') === 'solar');
       ok('migração v8: material das avulsas deixa de entrar automaticamente na solar', S.get('equipamentos', 'u-tomada').autoIncluir === false);
-      igual('migração v8 → v18: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
-        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '18 ok');
+      igual('migração v8 → v19: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
+        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '19 ok');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -2570,7 +2570,7 @@
       const g1 = S.get('instalacoes', 'mi1'), g2 = S.get('instalacoes', 'mi2'), g3 = S.get('instalacoes', 'mi3');
       ok('migração v14: obra antiga com todas as etapas concluídas continua concluída (data da última etapa)', I.status(g1) === 'concluida' && g1.conclusao.data === '2026-09-15' && g1.conclusao.legado && I.dataConclusao(g1) === '2026-09-15', g1.conclusao);
       ok('migração v14: obra em andamento e conclusão pelo botão ficam como estavam', !g2.conclusao && I.status(g2) === 'andamento' && g3.conclusao.data === '2026-10-01' && !g3.conclusao.legado);
-      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '18');
+      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '19');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -4203,7 +4203,7 @@
       const m = S.get('concessionarias', 'energisa-ms');
       ok('migração v17: Energisa MS de fábrica recebe as tarifas de 2026, a SCEE, a branca, a verde e a azul', m.tarifas.B1 === em.tarifas.B1 && m.tusdFioB === em.tusdFioB &&
         m.tarifaSCEE === em.tarifaSCEE && m.branca.ponta === em.branca.ponta && m.verde.demanda === em.verde.demanda && m.azul.demandaPonta === em.azul.demandaPonta && m.obs === em.obs, m);
-      ok('migração v17: data de alteração renovada (a nuvem leva aos outros aparelhos) e versão da base', m.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '18');
+      ok('migração v17: data de alteração renovada (a nuvem leva aos outros aparelhos) e versão da base', m.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '19');
       ok('migração v17: outras concessionárias não mudam', S.get('concessionarias', 'outra').tarifas.B1 === 0.9762 && S.get('concessionarias', 'outra').atualizadoEm === '2025-01-01T00:00:00.000Z');
       const editada = Object.assign(U.clone(antiga), { tarifas: { B1: '1,10', B2: 0.72, B3: 0.98 } });
       localStorage.setItem('gsp.col.concessionarias', JSON.stringify([editada]));
@@ -4301,7 +4301,7 @@
     const base = sol('base');
     ok('controle de injeção: no ano de referência (2027, com o ECR) e a linha da proposta igual aos números da proposta', o.ano === 2027 && base.contaCom === ref.contaCom &&
       base.investimento === rO.total && Math.abs(base.injetadaMes - ref.injetada / 12) < 1e-9);
-    perto('custo da injeção por kWh = Fio B do ano + ECR', o.custoRedekWh, 0.08 * 0.75 + ref.ecrTarifa, 1e-9);
+    perto('custo da injeção por kWh = Fio B do ano (reajustado com a tarifa) + ECR', o.custoRedekWh, 0.08 * 1.05 * 0.75 + ref.ecrTarifa, 1e-9);
     perto('custo da injeção no mês = Fio B efetivo + ECR', o.custoRedeMes, ref.fioBMes + ref.ecrMes, 1e-9);
     perto('valor do kWh usado na hora = tarifa do ano', o.valor.uso, ref.tarifa, 1e-12);
     perto('valor do kWh injetado = tarifa − Fio B − ECR', o.valor.injetado, ref.tarifa - o.custoRedekWh, 1e-12);
@@ -4416,10 +4416,80 @@
       localStorage.setItem('gsp.col.concessionarias', JSON.stringify([propria]));
       S.migrar(17);
       const x = S.get('concessionarias', 'energisa-ms');
-      ok('migração v18: Hora Certa e horário já cadastrados ficam como estão', x.horaCerta.B1.ponta === 9 && x.horarioPonta === 'Minha ponta' && x.atualizadoEm === '2025-01-01T00:00:00.000Z' && localStorage.getItem('gsp.v') === '18');
+      ok('migração v18: Hora Certa e horário já cadastrados ficam como estão', x.horaCerta.B1.ponta === 9 && x.horarioPonta === 'Minha ponta' && x.atualizadoEm === '2025-01-01T00:00:00.000Z' && localStorage.getItem('gsp.v') === '19');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
+  })();
+
+  // ---------------------------------------------------------------- revisão do motor: Fio B reajustado, ECR consistente com o Fio B cobrado, ECR por kWh na Hora Certa
+  (function () {
+    ok('premissa: a TUSD Fio B é reajustada com a tarifa (padrão)', D.premissas.reajustarTusd === true);
+    const ctxR = ctxReferencia();
+    const rR = C.calcular(Object.assign(propostaReferencia(ctxR), { ecrModo: 'incluso' }), ctxR);
+    const a28 = rR.fin.anos[2];
+    perto('Fio B de 2028 = TUSD Fio B × reajuste de 2 anos × 90% sobre a energia compensada', a28.fioBCalcMes, a28.compensadaMes * 0.08 * 1.05 * 1.05 * 0.9, 1e-9);
+    perto('ECR de 2028 = fator × (tarifa SCEE do ano − Fio B pago no ano)', a28.ecrTarifa, 0.524 * (0.7 * 0.9762 * 1.1025 - 0.08 * 1.1025 * 0.9), 1e-9);
+    const prC = U.clone(ctxR.premissas); prC.reajustarTusd = false;
+    const rC = C.calcular(Object.assign(propostaReferencia(ctxR), { ecrModo: 'incluso', premissas: prC }), ctxR);
+    const c28 = rC.fin.anos[2];
+    perto('Fio B congelado (premissa desligada): o ECR desconta o mesmo Fio B cobrado na conta', c28.ecrTarifa, 0.524 * (0.7 * 0.9762 * 1.1025 - 0.08 * 0.9), 1e-9);
+    perto('Fio B congelado: Fio B cobrado sem reajuste', c28.fioBCalcMes, c28.compensadaMes * 0.08 * 0.9, 1e-9);
+    // Hora Certa: R$/kWh do ECR exibido = ECR do mês ÷ energia compensada (média dos postos)
+    const em = D.concessionarias.find(function (c) { return c.id === 'energisa-ms'; });
+    const ctxHC = ctxReferencia(); ctxHC.concessionarias = [Object.assign(U.clone(em), { id: 'c1' })];
+    const rH = C.calcular(Object.assign(propostaReferencia(ctxHC), { ecrModo: 'incluso', horaCerta: 'sempre' }), ctxHC);
+    const h27 = rH.fin.anos[1];
+    perto('Hora Certa: ECR por kWh exibido = ECR do mês ÷ energia compensada', h27.ecrTarifa, h27.ecrMes / h27.compensadaMes, 1e-9);
+    perto('Hora Certa: a conta do cartão do ECR fecha (fator × benefício × kWh = ECR do mês)', 0.524 * (h27.ecrTarifa / 0.524) * h27.compensadaMes, h27.ecrMes, 1e-9);
+    // migração v19: a configuração com o Fio B congelado passa a reajustar
+    const S = App.Store, chaves = ['config', 'v'], guardado = {};
+    chaves.forEach(function (k) { guardado[k] = localStorage.getItem('gsp.' + k); });
+    try {
+      const cfg = JSON.parse(guardado.config || '{}');
+      cfg.premissas = Object.assign({}, cfg.premissas || {}, { reajustarTusd: false });
+      localStorage.setItem('gsp.config', JSON.stringify(cfg));
+      S.migrar(18);
+      ok('migração v19: configuração com o Fio B congelado passa a reajustar com a tarifa', S.configBruta().premissas.reajustarTusd === true && localStorage.getItem('gsp.v') === '19');
+    } finally {
+      chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
+    }
+  })();
+
+  // ---------------------------------------------------------------- auditoria do motor: invariantes de todos os anos (convencional, Hora Certa, ECR, híbrido com bateria)
+  (function () {
+    const em = D.concessionarias.find(function (c) { return c.id === 'energisa-ms'; });
+    const ctxA = ctxReferencia(); ctxA.concessionarias = [Object.assign(U.clone(em), { id: 'c1' })];
+    const casos = {
+      'on-grid convencional + ECR': Object.assign(propostaReferencia(ctxA), { ecrModo: 'incluso' }),
+      'on-grid Hora Certa (etapa) + ECR': Object.assign(propostaReferencia(ctxA), { ecrModo: 'incluso', horaCerta: 'auto' }),
+      'on-grid Hora Certa (nova GD) + ECR comparativo': Object.assign(propostaReferencia(ctxA), { ecrModo: 'comparativo', horaCerta: 'auto', data: '2027-04-01' }),
+      'híbrido ciclagem + Hora Certa + ECR': Object.assign(propostaReferencia(ctxA), { tipoSistema: 'hibrido', inversorId: null, cargas: U.clone(D.cargasExemplo), autonomiaHoras: 6,
+        bateriaId: 'bat-deye-51', usoBateria: 'ciclagem', valorTotal: 32000, kitManual: true, kitValor: 22000, ecrModo: 'incluso', horaCerta: 'sempre' }),
+      'híbrido backup + ECR': Object.assign(propostaReferencia(ctxA), { tipoSistema: 'hibrido', inversorId: null, cargas: U.clone(D.cargasExemplo), autonomiaHoras: 6,
+        bateriaId: 'bat-deye-51', usoBateria: 'backup', valorTotal: 32000, kitManual: true, kitValor: 22000, ecrModo: 'incluso' })
+    };
+    Object.keys(casos).forEach(function (nome) {
+      const r = C.calcular(casos[nome], ctxA), f = r.fin, hc = r.horaCerta;
+      const erros = [];
+      f.anos.forEach(function (a) {
+        const soma = a.contaMin + a.fioBMes + a.ecrMes + a.cosip + a.demandaCom;
+        if (Math.abs(soma - a.contaCom) > 0.01) erros.push(a.ano + ' conta');
+        if (Math.abs(a.economiaMes - (a.contaSem - a.contaCom)) > 1e-6) erros.push(a.ano + ' economia');
+        if (Math.abs(a.liq - (a.economiaMes * 12 + a.beneficioBackup - a.extra)) > 1e-6) erros.push(a.ano + ' fluxo');
+        if (a.horaCerta && hc && hc.t.te) {
+          const te = hc.t.te, cp = a.compPostos;
+          if (Math.abs(cp.fp + cp.i * te.i / te.fp + cp.p * te.p / te.fp - a.compensadaMes) > 1e-6) erros.push(a.ano + ' créditos');
+        }
+        if (a.ano < 2027 && a.ecrMes > 0) erros.push(a.ano + ' ECR antes do início');
+      });
+      ok('auditoria — ' + nome + ': conta, economia, fluxo, créditos e início do ECR fecham em todos os anos', r.fin && !erros.length && r.total > 0, erros.slice(0, 5));
+    });
+    // controle de injeção com Hora Certa e ECR: as soluções usam o mesmo motor (a linha da proposta = a proposta)
+    const rO = C.calcular(Object.assign(propostaReferencia(ctxA), { ecrModo: 'incluso', horaCerta: 'sempre', otimizacao: 'sim' }), ctxA);
+    const ref = C.anoReferencia(rO.fin);
+    ok('auditoria — controle de injeção na Hora Certa: a linha da proposta repete a conta e a economia do ano de referência', rO.otimizacao &&
+      Math.abs(rO.otimizacao.solucoes[0].contaCom - ref.contaCom) < 1e-9 && Math.abs(rO.otimizacao.solucoes[0].economiaMes - ref.economiaMes) < 1e-9);
   })();
 
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };

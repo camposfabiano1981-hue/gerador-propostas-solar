@@ -7,7 +7,7 @@ window.App = window.App || {};
   const U = App.U;
   const D = App.DEFAULTS;
   const PREFIX = 'gsp.';
-  const VERSAO = 18;
+  const VERSAO = 19;
   // equipamentos cadastrados a partir do datasheet (sem catálogo de fábrica desde a versão 7)
   const TIPOS_DATASHEET = ['modulo', 'inversor', 'micro', 'hibrido', 'bateria'];
   const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'recibos', 'leads', 'campanhas', 'quadros', 'comandos'];
@@ -165,6 +165,15 @@ window.App = window.App || {};
     if (v < 17) atualizarEnergisa2026();
     // Tarifa Hora Certa (ANEEL, 11/12/2026): a Energisa MS recebe as tarifas e os componentes por posto (só onde ainda não há)
     if (v < 18) horaCertaEnergisa();
+    // revisão do motor: a TUSD Fio B é reajustada com a tarifa (antes ficava congelada por padrão, o que subestimava o Fio B)
+    if (v < 19) {
+      const cfg = ler('config', null);
+      if (cfg && cfg.premissas && cfg.premissas.reajustarTusd === false) {
+        cfg.premissas.reajustarTusd = true;
+        cfg.atualizadoEm = new Date().toISOString();
+        gravar('config', cfg);
+      }
+    }
     gravar('v', VERSAO);
   };
 

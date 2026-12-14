@@ -867,6 +867,7 @@ window.App = window.App || {};
         'nesta proposta ele foi mantido constante nos anos seguintes. ' +
         (ecrD.tarifaSCEE > 0 ? 'Tarifa SCEE de ' + U.brl(ecrD.tarifaSCEE) + '/kWh (TUSD + TE sem a parcela de energia), reajustada com a tarifa. '
           : 'Tarifa SCEE estimada em ' + pctTxt(ecrD.parcelaSCEE) + ' da tarifa (TUSD + TE sem a parcela de energia). ') +
+        (hcD ? 'Na Tarifa Hora Certa, o ECR usa a tarifa SCEE e o Fio B de cada posto; o valor por kWh é a média sobre a energia compensada. ' : '') +
         'Valores com impostos; o tratamento tributário do ECR ainda não foi definido. Usar a energia no horário de sol, ou guardá-la em baterias, reduz o ECR.',
       { before: 80, after: 40 }, { color: CINZA, sz: 16 }));
     }
@@ -896,9 +897,9 @@ window.App = window.App || {};
         const pctAno = App.Calc.pctFioB(cpH ? cpH.ano : hcD.desde, prem);
         const fb = tH.fioBPostos;
         b.push(grade([
-          { rot: 'Fora de ponta', valor: '1 kWh', sub: 'cada kWh de crédito abate 1 kWh' + (fb ? '; Fio B até ' + U.brl(fb.fp * pctAno) + '/kWh' : ''), tom: 'verde', sz: 24 },
-          { rot: 'Intermediário', valor: rI ? U.fmtSmart(rI, 2).replace(/,?0+$/, '') + ' kWh' : '—', sub: 'por kWh de crédito' + (fb ? '; Fio B até ' + U.brl(fb.i * pctAno) + '/kWh' : ''), tom: 'ouro', sz: 24 },
-          { rot: 'Ponta', valor: rP ? U.fmt(rP, 3) + ' kWh' : '—', sub: 'por kWh de crédito' + (fb ? '; Fio B até ' + U.brl(fb.p * pctAno) + '/kWh' : ''), tom: 'ouro', sz: 24 }
+          { rot: 'Fora de ponta', valor: '1 kWh', sub: 'cada kWh de crédito abate 1 kWh' + (fb ? '; Fio B (hoje) até ' + U.brl(fb.fp * pctAno) + '/kWh' : ''), tom: 'verde', sz: 24 },
+          { rot: 'Intermediário', valor: rI ? U.fmtSmart(rI, 2).replace(/,?0+$/, '') + ' kWh' : '—', sub: 'por kWh de crédito' + (fb ? '; Fio B (hoje) até ' + U.brl(fb.i * pctAno) + '/kWh' : ''), tom: 'ouro', sz: 24 },
+          { rot: 'Ponta', valor: rP ? U.fmt(rP, 3) + ' kWh' : '—', sub: 'por kWh de crédito' + (fb ? '; Fio B (hoje) até ' + U.brl(fb.p * pctAno) + '/kWh' : ''), tom: 'ouro', sz: 24 }
         ], 3, cartao));
         b.push(T('O sistema gera de dia, no fora de ponta. Os créditos que sobram abatem o intermediário e a ponta convertidos pela razão das tarifas de energia (TE) dos postos ' +
           '(REN ANEEL 1.000/2021), e o Fio B' + (ecrD ? ' e o ECR' : '') + ' são cobrados pelo valor de cada posto (' + U.fmt(pctAno * 100, 0) + '% do Fio B em ' + (cpH ? cpH.ano : hcD.desde) + ').',
@@ -916,7 +917,8 @@ window.App = window.App || {};
           ['Economia em ' + H + ' anos', valorCurto(cpH.fin.conv.economiaTotal), { t: valorCurto(cpH.fin.hc.economiaTotal), b: true, color: '15803D' }]
         ];
         b.push(tabela([{ t: 'Comparativo', w: 4360 }, { t: 'Tarifa convencional', w: 2500, jc: 'right', fill: '64748B' }, { t: 'Tarifa Hora Certa', w: 2500, jc: 'right', fill: '4338CA' }], linH, { sz: 17 }));
-        b.push(T('Perfil estimado: ' + U.fmt(hcD.perfil.p * 100, 0) + '% do consumo na ponta e ' + U.fmt(hcD.perfil.i * 100, 0) + '% no intermediário. Com a fatura na Hora Certa, o cálculo fica exato.',
+        b.push(T('Perfil estimado: ' + U.fmt(hcD.perfil.p * 100, 0) + '% do consumo na ponta e ' + U.fmt(hcD.perfil.i * 100, 0) + '% no intermediário. Com a fatura na Hora Certa, o cálculo fica exato. ' +
+          'A entrada por etapa vale a partir de abril; na simulação, o ano de entrada é considerado inteiro.',
           { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
       }
       b.push(TBL([9360], [TR([TC([T('Como pagar menos na Hora Certa', { after: 50 }, { b: true, color: '14532D', sz: 20 })].concat([

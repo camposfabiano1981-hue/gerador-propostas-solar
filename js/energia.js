@@ -378,16 +378,19 @@ window.App = window.App || {};
    * não é informada)}; tarifaRef: tarifa de referência (R$/kWh); tusd: TUSD Fio B; pct: % do Fio B pago no ano; fT: reajuste acumulado.
    * O benefício do SCEE é a tarifa compensável menos o Fio B que o consumidor já paga; o ECR é o fator × esse benefício.
    */
-  E.ecrTarifa = function (ecr, ano, tarifaRef, tusd, pct, fT) {
+  E.ecrTarifa = function (ecr, ano, tarifaRef, tusd, pct, fT, fTusd) {
     if (!ecr || !(ecr.fator > 0) || ano < (ecr.inicio || 2027)) return 0;
     const tSCEE = ecr.tarifaSCEE > 0 ? ecr.tarifaSCEE : (ecr.parcelaSCEE || 0) * (tarifaRef || 0);
-    return ecr.fator * Math.max(0, tSCEE - (tusd || 0) * (pct || 0)) * (fT || 1);
+    // benefício do ano: tarifa SCEE do ano − o Fio B efetivamente pago no ano (o mesmo reajuste do Fio B cobrado na conta)
+    const f = fT || 1, fb = fTusd != null ? fTusd : f;
+    return ecr.fator * Math.max(0, tSCEE * f - (tusd || 0) * fb * (pct || 0));
   };
 
   /** ECR (R$/kWh) de um posto da tarifa horária: fator × (tarifa SCEE do posto − Fio B do posto já pago) × reajuste. */
-  E.ecrPosto = function (ecr, ano, scee, fioB, pct, fT) {
+  E.ecrPosto = function (ecr, ano, scee, fioB, pct, fT, fTusd) {
     if (!ecr || !(ecr.fator > 0) || ano < (ecr.inicio || 2027)) return 0;
-    return ecr.fator * Math.max(0, (scee || 0) - (fioB || 0) * (pct || 0)) * (fT || 1);
+    const f = fT || 1, fb = fTusd != null ? fTusd : f;
+    return ecr.fator * Math.max(0, (scee || 0) * f - (fioB || 0) * fb * (pct || 0));
   };
 
   /**
@@ -487,7 +490,7 @@ window.App = window.App || {};
         }
       }
       const ap = E.aplicar(t, cCom, o.demanda, gm > 0 ? { G: gm, s: o.s } : null, armMes);
-      let ecrTarifa = E.ecrTarifa(ecrCfg, ano, t0.referencia || t0.fp, o.tusd, pct, fT);
+      let ecrTarifa = E.ecrTarifa(ecrCfg, ano, t0.referencia || t0.fp, o.tusd, pct, fT, fTusd);
       const exCom = { cosip: cosip, disp: o.disp, fioBTarifa: tusd * pct, regra: prem.regraDisponibilidade, ecrTarifa: ecrTarifa };
       // tarifa horária com componentes por posto (Hora Certa): Fio B e ECR de cada posto sobre a energia compensada nele
       if (t.fioBPostos) {
@@ -495,13 +498,15 @@ window.App = window.App || {};
         exCom.fioBPostos = { fp: fb.fp * fTusd * pct, i: fb.i * fTusd * pct, p: fb.p * fTusd * pct };
         if (ecrCfg && t.sceePostos) {
           const sc = t.sceePostos;
-          exCom.ecrPostos = { fp: E.ecrPosto(ecrCfg, ano, sc.fp, fb.fp, pct, fT), i: E.ecrPosto(ecrCfg, ano, sc.i, fb.i, pct, fT), p: E.ecrPosto(ecrCfg, ano, sc.p, fb.p, pct, fT) };
-          ecrTarifa = exCom.ecrTarifa = exCom.ecrPostos.fp;
+          exCom.ecrPostos = { fp: E.ecrPosto(ecrCfg, ano, sc.fp, fb.fp, pct, fT, fTusd), i: E.ecrPosto(ecrCfg, ano, sc.i, fb.i, pct, fT, fTusd), p: E.ecrPosto(ecrCfg, ano, sc.p, fb.p, pct, fT, fTusd) };
+          exCom.ecrTarifa = exCom.ecrPostos.fp;
         }
       }
       const com = E.conta(t, ap.c, ap.d, Object.assign({ compensada: ap.compensada, compPostos: ap.compPostos }, exCom), prem);
       if (n === 1 && Array.isArray(o.fatores) && o.fatores.length === 12) contasMes1 = contasMensais(t, o, c0, cExtra, armMes, ger, exCom, prem);
       const fioBMes = com.fioB, ecrMes = com.ecr;
+      // Hora Certa: o ECR varia por posto; o R$/kWh exibido é a média efetiva sobre a energia compensada
+      if (exCom.ecrPostos) ecrTarifa = ap.compensada > 0 ? ecrMes / ap.compensada : exCom.ecrPostos.fp;
       const economiaMes = sem.total - com.total;
       const backup = o.estrategia === 'backup' ? (o.beneficioBackup || 0) : 0;
       const bruta = (sem.total - (com.total - fioBMes - ecrMes)) * 12 + backup;
