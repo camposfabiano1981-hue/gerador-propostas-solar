@@ -924,20 +924,48 @@ window.App = window.App || {};
           'disponibilidade pela tarifa convencional.', { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
       }
       if (cpH) {
-        b.push(subtitulo('Convencional × Hora Certa em ' + cpH.ano, 140));
+        // o que a Hora Certa muda: a mesma conta na convencional (se continuasse) e na Hora Certa (a que vale), com a diferença e o porquê
+        const cv = cpH.conv, hh = cpH.hc, fbE = ecrD ? 'Fio B + ECR' : 'Fio B';
+        b.push(subtitulo('O que a Hora Certa muda na sua conta em ' + cpH.ano, 140));
         const pbT = function (v) { return v != null ? U.anosMeses(v) : 'mais de ' + H + ' anos'; };
+        const muda = function (d) { return d > 0.5 ? 'sobe ' + reais(d) : (d < -0.5 ? 'cai ' + reais(-d) : 'fica igual'); };
+        // diferença Hora Certa − convencional: vermelho quando fica pior para o cliente
+        const dif = function (d, piorSeMaior, curto) {
+          if (Math.abs(d) < 0.5) return { t: 'igual', color: CINZA };
+          const pior = piorSeMaior ? d > 0 : d < 0;
+          const v = Math.abs(d), txt = curto && v >= 1e4 && v < 1e6 ? 'R$ ' + U.fmt(v / 1000, 0) + ' mil' : (curto ? valorCurto(v) : reais(v));
+          return { t: (d > 0 ? '+' : '−') + txt, b: true, color: pior ? 'B91C1C' : '15803D' };
+        };
+        const pbC = cpH.fin.conv.payback, pbH = cpH.fin.hc.payback;
+        const pbIgual = pbC != null && pbH != null && Math.abs(pbH - pbC) < 1 / 24;
+        const difPb = pbIgual ? { t: 'igual', color: CINZA } : (pbC != null && pbH != null ? { t: (pbH > pbC ? '+' : '−') + U.anosMeses(Math.abs(pbH - pbC)), b: true, color: pbH > pbC ? 'B91C1C' : '15803D' } : { t: '—' });
+        const dSem = hh.contaSem - cv.contaSem, dCom = hh.contaCom - cv.contaCom, dEco = hh.economiaMes - cv.economiaMes;
+        b.push(T('A sua conta de ' + cpH.ano + ' nas duas tarifas — se a convencional continuasse e na Hora Certa, a que vale para você: ' +
+          'a conta sem energia solar ' + muda(dSem) + ' e a com energia solar ' + muda(dCom) + ' por mês; ' +
+          (Math.abs(dEco) < 0.5 ? 'a economia fica igual' : 'por isso, a economia ' + (dEco < 0 ? 'cai ' + reais(-dEco) : 'sobe ' + reais(dEco))) + ', e você economiza ' + reais(hh.economiaMes) + ' por mês. ' +
+          (pbIgual ? 'O investimento volta no mesmo prazo' + (r.anoBase && r.anoBase + pbH <= hcD.desde ? ', porque se paga antes de a Hora Certa começar' : '') + '.' : ''),
+        { after: 60 }, { color: GRAFITE, sz: 17 }));
+        const sub = function (t) { return { t: '– ' + t, color: CINZA, sz: 15 }; };
+        const subV = function (v, b2) { return { t: reais(v), color: CINZA, sz: 15, b: b2 }; };
         const linH = [
-          ['Conta sem energia solar (por mês)', reais(cpH.conv.contaSem), { t: reais(cpH.hc.contaSem), b: true }],
-          ['Conta com energia solar (por mês)', reais(cpH.conv.contaCom), { t: reais(cpH.hc.contaCom), b: true, color: '2563EB' }],
-          ['Você economiza por mês', reais(cpH.conv.economiaMes), { t: reais(cpH.hc.economiaMes), b: true, color: '15803D' }],
-          ['Fio B' + (ecrD ? ' + ECR' : '') + ' na conta (por mês)', reais(cpH.conv.fioBMes + cpH.conv.ecrMes), { t: reais(cpH.hc.fioBMes + cpH.hc.ecrMes), b: true }],
-          ['O investimento volta em', pbT(cpH.fin.conv.payback), { t: pbT(cpH.fin.hc.payback), b: true }],
-          ['Economia em ' + H + ' anos', valorCurto(cpH.fin.conv.economiaTotal), { t: valorCurto(cpH.fin.hc.economiaTotal), b: true, color: '15803D' }]
+          ['Conta sem energia solar (por mês)', reais(cv.contaSem), { t: reais(hh.contaSem), b: true }, dif(dSem, true)],
+          ['Conta com energia solar (por mês)', reais(cv.contaCom), { t: reais(hh.contaCom), b: true, color: '2563EB' }, dif(dCom, true)],
+          [sub('energia que os créditos não cobrem'), subV(cv.contaMin), subV(hh.contaMin, true), Object.assign(dif(hh.contaMin - cv.contaMin, true), { sz: 15 })],
+          [sub(fbE + ' sobre a energia compensada'), subV(cv.fioBMes + cv.ecrMes), subV(hh.fioBMes + hh.ecrMes, true), Object.assign(dif(hh.fioBMes + hh.ecrMes - cv.fioBMes - cv.ecrMes, true), { sz: 15 })],
+          [sub('COSIP (iluminação pública)'), subV(cv.cosip), subV(hh.cosip, true), Object.assign(dif(hh.cosip - cv.cosip, true), { sz: 15 })],
+          ['Você economiza por mês', reais(cv.economiaMes), { t: reais(hh.economiaMes), b: true, color: '15803D' }, dif(dEco, false)],
+          ['O investimento volta em', pbT(pbC), { t: pbT(pbH), b: true }, difPb],
+          ['Economia em ' + H + ' anos (soma de todos os anos)', valorCurto(cpH.fin.conv.economiaTotal), { t: valorCurto(cpH.fin.hc.economiaTotal), b: true, color: '15803D' },
+            dif(cpH.fin.hc.economiaTotal - cpH.fin.conv.economiaTotal, false, true)]
         ];
-        b.push(tabela([{ t: 'Comparativo', w: 4360 }, { t: 'Tarifa convencional', w: 2500, jc: 'right', fill: '64748B' }, { t: 'Tarifa Hora Certa', w: 2500, jc: 'right', fill: '4338CA' }], linH, { sz: 17 }));
-        b.push(T((cpH.ano > hcD.desde ? 'Comparativo no 1º ano depois da tarifa plana temporária. ' : '') +
-          'Perfil estimado: ' + U.fmtSmart(hcD.perfil.p * 100, 1) + '% do consumo na ponta e ' + U.fmtSmart(hcD.perfil.i * 100, 1) + '% no intermediário. Com a fatura na Hora Certa, o cálculo fica exato. ' +
-          'A entrada por etapa vale a partir de abril; na simulação, o ano de entrada é considerado inteiro. Regras e método da ANEEL (Notas Técnicas Conjuntas 14 e 18/2026).',
+        b.push(tabela([{ t: 'Em ' + cpH.ano, w: 3460 }, { t: 'Se continuasse a convencional', w: 2050, jc: 'right', fill: '64748B' },
+          { t: 'Na Hora Certa (a sua conta)', w: 2050, jc: 'right', fill: '4338CA' }, { t: 'Diferença', w: 1800, jc: 'right', fill: '334155' }], linH, { sz: 17 }));
+        const fP = teR ? teR.fp / teR.p : null;
+        b.push(T((dCom > 0.5 ? 'Por que a conta com energia solar sobe: o crédito do dia vale menos à noite' + (fP ? ' (1 kWh abate ' + U.fmt(fP, 3) + ' kWh na ponta)' : '') +
+            ' e parte do consumo da noite fica sem compensar; o Fio B da ponta também é mais caro. ' : '') +
+          (cpH.ano > hcD.desde ? 'Comparativo no 1º ano depois da tarifa plana temporária. ' : '') +
+          'Perfil estimado: ' + U.fmtSmart(hcD.perfil.p * 100, 1) + '% na ponta e ' + U.fmtSmart(hcD.perfil.i * 100, 1) + '% no intermediário (com a fatura na Hora Certa, o cálculo fica exato); ' +
+          'o ano de entrada conta inteiro. Método da ANEEL (NT Conjuntas 14 e 18/2026).',
           { before: 50, after: 60 }, { color: CINZA, sz: 15 }));
       }
       const enqH = hcD.enquadramento;

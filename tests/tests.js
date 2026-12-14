@@ -4489,8 +4489,18 @@
     const tx = textoModelo(App.Documento.montar(pBase({ horaCerta: 'ano', horaCertaAno: 2031 }), rY, ctxHC, ctxHC.clientes[0], logo)), t = tx.join('\n');
     ok('proposta: página "Tarifa Hora Certa na sua conta" com a entrada, os postos, os créditos (0,581 kWh na ponta) e o comparativo', tx.indexOf('Tarifa Hora Certa na sua conta') >= 0 &&
       tx.indexOf('Para você: a partir de 2031') >= 0 && tx.indexOf('Os horários e as tarifas da Energisa MS') >= 0 && tx.indexOf('Os seus créditos na Hora Certa') >= 0 &&
-      tx.indexOf('0,581 kWh') >= 0 && tx.indexOf('Convencional × Hora Certa em 2031') >= 0 && tx.indexOf('Como pagar menos na Hora Certa') >= 0 && /Ponta das 18h às 21h/.test(t) &&
+      tx.indexOf('0,581 kWh') >= 0 && tx.indexOf('O que a Hora Certa muda na sua conta em 2031') >= 0 && tx.indexOf('Como pagar menos na Hora Certa') >= 0 && /Ponta das 18h às 21h/.test(t) &&
       /relação da TE Energia/.test(t) && /custo de disponibilidade pela tarifa convencional/.test(t), tx.filter(function (x) { return /kWh/.test(x); }).slice(0, 8));
+    // comparativo: as duas tarifas, a diferença (vermelho = mais caro), a decomposição da conta com o sistema e o porquê
+    const cpY = rY.horaCerta.comparativo;
+    const reaisT = function (v) { return U.brl(Math.round(v)).replace(/,00$/, ''); };
+    ok('proposta: comparativo explicado — colunas, resumo, diferença, decomposição e o porquê', ['Se continuasse a convencional', 'Na Hora Certa (a sua conta)', 'Diferença',
+      '– energia que os créditos não cobrem', '– Fio B sobre a energia compensada', '– COSIP (iluminação pública)', 'Economia em 25 anos (soma de todos os anos)'].every(function (x) { return tx.indexOf(x) >= 0; }) &&
+      tx.indexOf('+' + reaisT(cpY.hc.contaCom - cpY.conv.contaCom)) >= 0 && tx.indexOf('−' + reaisT(cpY.conv.economiaMes - cpY.hc.economiaMes)) >= 0 &&
+      /A sua conta de 2031 nas duas tarifas — se a convencional continuasse e na Hora Certa, a que vale para você/.test(t) && /a com energia solar sobe R\$ [\d.]+ por mês; por isso, a economia cai R\$ [\d.]+, e você economiza R\$ [\d.]+ por mês/.test(t) &&
+      /Por que a conta com energia solar sobe: o crédito do dia vale menos à noite \(1 kWh abate 0,581 kWh na ponta\) e parte do consumo da noite fica sem compensar/.test(t) &&
+      Math.abs(cpY.hc.contaMin + cpY.hc.fioBMes + cpY.hc.ecrMes + cpY.hc.cosip - cpY.hc.contaCom) < 0.01 && Math.abs(cpY.conv.contaMin + cpY.conv.fioBMes + cpY.conv.ecrMes + cpY.conv.cosip - cpY.conv.contaCom) < 0.01,
+      tx.filter(function (x) { return /A sua conta de|Diferença|–/.test(x); }).slice(0, 6));
     ok('proposta: legenda dos anos na Hora Certa e consideração', /Anos em roxo: Tarifa Hora Certa \(a partir de 2031\)/.test(t) && /a conta segue a Tarifa Hora Certa \(ANEEL, aprovada em 11\/12\/2026\)/.test(t));
     const tA = textoModelo(App.Documento.montar(pBase({ horaCerta: 'auto' }), rA, ctxHC, ctxHC.clientes[0], logo)).join('\n');
     ok('proposta: GD que fica na convencional — a página explica e a consideração cita a Hora Certa sem o sistema', /Para você: a conta com o sistema continua na tarifa convencional/.test(tA) &&
