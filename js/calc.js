@@ -689,7 +689,8 @@ window.App = window.App || {};
     else {
       if (etSem) { desdeSem = Math.max(anoBase, etSem.ano); if (comPlana) planaAteSem = etSem.ano + pl.anos - 1; }
       const corte = String(hcP.corteNovasGD || '');
-      if (corte && conexao >= corte) {
+      const ampliacao = !!p.horaCertaAmpliacao;
+      if (corte && conexao >= corte && !ampliacao) {
         novaGD = true;
         desde = Math.max(anoBase, anoCon);
         motivo = 'conexão do sistema prevista para ' + U.dataBR(conexao) + ', a partir de ' + U.dataBR(corte) + ': a nova geração distribuída entra na Hora Certa ' +
@@ -700,12 +701,14 @@ window.App = window.App || {};
           medCom = medida(etCom);
           desde = Math.max(anoBase, etCom.ano);
           if (comPlana) planaAte = etCom.ano + pl.anos - 1;
-          motivo = (medCom.semSistema ? 'consumo médio de ' + kwhTxt(r.consumoMedio) + ' em ' + etCom.ref + ', antes do sistema'
+          motivo = (ampliacao && conexao >= corte ? 'ampliação de usina já conectada (não conta como nova geração); ' : '') +
+            (medCom.semSistema ? 'consumo médio de ' + kwhTxt(r.consumoMedio) + ' em ' + etCom.ref + ', antes do sistema'
             : (medCom.injecao > medCom.consumo ? 'energia injetada' : 'energia puxada da rede') + ' de ' + kwhTxt(medCom.valor) + ' em ' + etCom.ref + ' (média com o sistema)') +
             ', a partir de ' + kwhTxt(etCom.kwh) + ': etapa de abril de ' + etCom.ano;
         } else if (etSem) {
           const mm = medida(etapas[etapas.length - 1]);
-          motivo = 'com o sistema, a energia puxada da rede (' + kwhTxt(mm.consumo) + ') e a injetada (' + kwhTxt(mm.injecao) + ') ficam abaixo de ' + kwhTxt(minKwh) +
+          motivo = (ampliacao && conexao >= corte ? 'ampliação de usina já conectada (não conta como nova geração); ' : '') +
+            'com o sistema, a energia puxada da rede (' + kwhTxt(mm.consumo) + ') e a injetada (' + kwhTxt(mm.injecao) + ') ficam abaixo de ' + kwhTxt(minKwh) +
             ': a conta continua na tarifa convencional; sem o sistema, entraria na Hora Certa em abril de ' + etSem.ano;
         } else {
           return { aplicavel: false, info: 'Tarifa Hora Certa: consumo e injeção abaixo de ' + kwhTxt(minKwh) + ', com e sem o sistema — adesão voluntária, não considerada.' };
@@ -1419,6 +1422,24 @@ window.App = window.App || {};
     const hcx = C.horaCerta(p, r, prem, conc, classe, anoBase);
     r.horaCerta = hcx && hcx.aplicavel ? hcx : null;
     if (hcx && !hcx.aplicavel && hcx.info) alerta('info', hcx.info);
+    // a outra unidade (beneficiária) na Hora Certa: junto com a geração nova, sem saída (ANEEL, 11/12/2026); senão, pela etapa do consumo dela
+    const modoHC = p.horaCerta === 'auto' || p.horaCerta === 'sempre' || p.horaCerta === 'ano' ? p.horaCerta : 'nao';
+    if (r.destinoCreditos && modoHC !== 'nao' && r.modalidade.id === 'conv') {
+      const dcx = r.destinoCreditos, hcO = Object.assign({}, D.premissas.horaCerta, prem.horaCerta || {});
+      let desdeO = null;
+      if (r.horaCerta && (r.horaCerta.modo !== 'auto' || r.horaCerta.novaGD)) desdeO = r.horaCerta.desde;
+      else if (modoHC === 'auto') {
+        const etO = [[hcO.ano1, hcO.kwh1], [hcO.ano2, hcO.kwh2], [hcO.ano3, hcO.kwh3]]
+          .map(function (e) { return { ano: parseInt(e[0], 10), kwh: U.num(e[1]) }; }).filter(function (e) { return e.ano > 0 && e.kwh > 0; })
+          .sort(function (a, b) { return a.ano - b.ano; }).find(function (e) { return dcx.consumo >= e.kwh; });
+        if (etO) desdeO = Math.max(anoBase, etO.ano);
+      }
+      const tO = App.Energia.tarifasHoraCerta(conc, 'B1');
+      if (desdeO != null && !tO.faltando.length) {
+        dcx.horaCerta = { desde: desdeO, t: tO, novaGD: !!(r.horaCerta && r.horaCerta.novaGD),
+          consumo: App.Energia.consumoHoraCerta(dcx.consumo, U.numOr(hcO.resPonta, 0.103), U.numOr(hcO.resInter, 0.07)) };
+      }
+    }
     if (r.horaCerta) alerta('info', (r.horaCerta.desde != null ? 'Tarifa Hora Certa a partir de ' + r.horaCerta.desde + ' (' + r.horaCerta.motivo + ')'
       : 'Tarifa Hora Certa: ' + r.horaCerta.motivo) + ', com ' + U.fmtSmart(r.horaCerta.perfil.p * 100, 1) +
       '% do consumo na ponta e ' + U.fmtSmart(r.horaCerta.perfil.i * 100, 1) + '% no intermediário' +
@@ -2029,6 +2050,7 @@ window.App = window.App || {};
       horaCerta: (ctx.premissas.horaCerta && ctx.premissas.horaCerta.padrao) || 'auto',
       horaCertaAno: '',
       horaCertaConexao: '',
+      horaCertaAmpliacao: false,
       destinoCreditos: 'acumular',
       outraConsumo: '',
       outraLigacao: 'bi',

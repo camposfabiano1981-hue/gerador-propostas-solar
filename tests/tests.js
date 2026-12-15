@@ -4556,10 +4556,14 @@
     ok('sobra de créditos todo mês: aviso para destinar a outra unidade ou reduzir o sistema', rA.creditosSobra && rA.creditosSobra.kwh > 100 &&
       rA.alertas.some(function (a) { return a.nivel === 'aviso' && /Sobram [\d.]+ kWh de crédito por mês em 2026/.test(a.msg) && /tendem a expirar/.test(a.msg); }), rA.creditosSobra);
     const rO = C.calcular(pB({ destinoCreditos: 'outra', outraConsumo: 400, outraLigacao: 'bi', outraTarifa: 1.2813 }), ctx);
-    const o1 = rO.fin.anos[0], sob = o1.creditoSobraMes;
-    const valor = 1.2813 - rO.tusdFioB * C.pctFioB(2026, rO.premissas || ctx.premissas);
-    ok('destino outra unidade: abate até o consumo dela acima do mínimo (400 − 50) na tarifa convencional, com o Fio B', Math.abs(o1.creditoOutraMes - Math.min(sob, 350)) < 1e-9 &&
-      Math.abs(o1.economiaOutraMes - o1.creditoOutraMes * valor) < 1e-6 && o1.economiaOutraMes > 0, { sob: sob, outra: o1.creditoOutraMes, eco: o1.economiaOutraMes });
+    const o1 = rO.fin.anos[0], sob = o1.creditoSobraMes, premO = rO.premissas || ctx.premissas;
+    // a conta da outra unidade (convencional, bifásica) com e sem os créditos, pelo mesmo motor
+    const tCv = { grupo: 'B', modalidade: 'conv', conv: 1.2813, referencia: 1.2813 }, exO = { cosip: 0, disp: 50, regra: premO.regraDisponibilidade };
+    const semO = E.conta(tCv, { p: 0, i: 0, fp: 400 }, null, exO, premO);
+    const apO = E.aplicar(tCv, { p: 0, i: 0, fp: 400 }, null, { G: sob, s: 0 }, null);
+    const comO = E.conta(tCv, apO.c, null, Object.assign({ compensada: apO.compensada, compPostos: apO.compPostos, fioBTarifa: rO.tusdFioB * C.pctFioB(2026, premO), ecrTarifa: 0 }, exO), premO);
+    ok('destino outra unidade: a conta dela com e sem os créditos (convencional, 1 por 1, com o mínimo e o Fio B)', Math.abs(o1.creditoOutraMes - Math.min(sob, 400)) < 1e-9 &&
+      Math.abs(o1.economiaOutraMes - (semO.total - comO.total)) < 1e-6 && o1.economiaOutraMes > 0 && !o1.outraHC, { sob: sob, outra: o1.creditoOutraMes, eco: o1.economiaOutraMes });
     ok('destino outra unidade: a economia dela entra no fluxo e melhora o retorno', Math.abs(o1.liq - (o1.economiaMes * 12 + o1.economiaOutraMes * 12 + o1.beneficioBackup - o1.extra)) < 1e-6 &&
       rO.fin.vpl > rA.fin.vpl && Math.abs(o1.contaCom - rA.fin.anos[0].contaCom) < 1e-9);
     ok('destino outra unidade pequena: aviso de que o restante acumula', rO.alertas.some(function (a) { return /A outra unidade usa [\d.]+ kWh dos [\d.]+ kWh de crédito que sobram/.test(a.msg); }) ||
@@ -4569,6 +4573,20 @@
     ok('proposta: aviso da sobra na página de economia', /Créditos que sobram: [\d.]+ kWh por mês em 2026\. Eles acumulam nesta unidade por até 60 meses/.test(tA));
     const tO = textoModelo(App.Documento.montar(pB({ destinoCreditos: 'outra', outraConsumo: 400, outraLigacao: 'bi', outraTarifa: 1.2813 }), rO, ctx, ctx.clientes[0], logo)).join('\n');
     ok('proposta: a sobra indo para a outra unidade, com a economia lá', /Eles vão para a outra unidade do titular e abatem [\d.]+ kWh lá \(\+ R\$ [\d.]+ por mês[^)]*\)\. Em 25 anos, são mais R\$ [\d.,]+( mil| milhão| milhões)? de economia lá, já somados no retorno do investimento/.test(tO));
+    // a outra unidade na Hora Certa: beneficiária de geração nova entra junto; senão, pela etapa do consumo dela
+    const rN = C.calcular(pB({ data: '2027-03-01', horaCerta: 'auto', destinoCreditos: 'outra', outraConsumo: 400, outraLigacao: 'bi', outraTarifa: 1.2813 }), ctx);
+    const aN = rN.fin.anos.find(function (x) { return x.ano === 2027; });
+    ok('outra unidade beneficiária de geração nova: entra na Hora Certa junto (créditos por posto)', rN.horaCerta.novaGD && rN.destinoCreditos.horaCerta &&
+      rN.destinoCreditos.horaCerta.desde === 2027 && rN.destinoCreditos.horaCerta.novaGD && aN.outraHC && aN.economiaOutraMes > 0, rN.destinoCreditos.horaCerta);
+    const rE = C.calcular(pB({ horaCerta: 'auto', destinoCreditos: 'outra', outraConsumo: 1200, outraLigacao: 'bi', outraTarifa: 1.2813 }), ctx);
+    ok('outra unidade de geração já ligada: entra pela etapa do consumo dela (1.200 kWh → 2029)', !rE.horaCerta.novaGD && rE.destinoCreditos.horaCerta && rE.destinoCreditos.horaCerta.desde === 2029 &&
+      !rE.fin.anos.find(function (x) { return x.ano === 2028; }).outraHC && rE.fin.anos.find(function (x) { return x.ano === 2029; }).outraHC);
+    const tN = textoModelo(App.Documento.montar(pB({ data: '2027-03-01', horaCerta: 'auto', destinoCreditos: 'outra', outraConsumo: 400, outraLigacao: 'bi', outraTarifa: 1.2813 }), rN, ctx, ctx.clientes[0], logo)).join('\n');
+    ok('proposta: a outra unidade na Hora Certa por receber créditos de geração nova', /A partir de 2027, a outra unidade também fica na Tarifa Hora Certa \(beneficiária de geração nova\)/.test(tN));
+    // ampliação de usina já ligada: não conta como nova geração
+    const rAm = C.calcular(pB({ data: '2027-03-01', horaCerta: 'auto', horaCertaAmpliacao: true }), ctx);
+    ok('ampliação de usina já conectada depois do corte: não é nova GD (regra da usina existente)', rAm.horaCerta && !rAm.horaCerta.novaGD &&
+      /^ampliação de usina já conectada \(não conta como nova geração\)/.test(rAm.horaCerta.motivo), rAm.horaCerta && rAm.horaCerta.motivo);
     // Hora Certa: a tabela "Para onde vão os seus créditos"
     const pY = Object.assign(propostaReferencia(ctx), { horaCerta: 'ano', horaCertaAno: 2031 });
     const rY = C.calcular(pY, ctx), aY = rY.fin.anos.find(function (x) { return x.ano === 2031; });

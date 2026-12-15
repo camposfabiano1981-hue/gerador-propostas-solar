@@ -419,6 +419,8 @@
         { k: 'horaCerta', label: 'Tarifa Hora Certa', type: 'select', cls: 'span2', options: [
           { v: 'auto', t: 'Automático (regras da ANEEL)' }, { v: 'sempre', t: 'Desde o início' }, { v: 'ano', t: 'A partir de um ano' }, { v: 'nao', t: 'Não considerar' }] },
         p.horaCerta === 'ano' ? { k: 'horaCertaAno', label: 'A partir de', type: 'int', suffix: '(ano)' } : null,
+        p.horaCerta === 'auto' ? { k: 'horaCertaAmpliacao', label: 'Ampliação de usina já conectada', type: 'checkbox',
+          help: 'A ampliação não conta como nova geração (ANEEL, 11/12/2026): vale a regra da usina existente.' } : null,
         p.horaCerta === 'auto' ? { k: 'horaCertaConexao', label: 'Conexão prevista', type: 'date',
           help: 'Ligação do sistema pela distribuidora. Em branco = data da proposta + ' + U.fmt(U.numOr(hcP.diasConexao, 60), 0) + ' dias. A partir de ' + U.dataBR(hcP.corteNovasGD) + ', entra já na Hora Certa.' } : null,
         comHC ? { k: 'horaCertaPonta', label: 'Consumo na ponta', type: 'pct', suffix: '% do mês', placeholder: U.fmt(U.numOr(perfHC[0], 0.1) * 100, 1), help: 'Em branco = perfil médio da classe (ANEEL).' } : null,
@@ -1076,7 +1078,8 @@
           c.appendChild(h('h4.secao-form', 'Créditos que sobram'));
           c.appendChild(h('p.ajuda-sec', 'O crédito abate primeiro o consumo desta unidade — na Hora Certa, fora de ponta, ponta (1 kWh vale ≈ 0,58) e intermediário, ' +
             'e o total usado no mês não passa do consumo da rede. O que sobra acumula por até 60 meses ou vai para outra unidade do mesmo titular na mesma distribuidora ' +
-            '(REN 1.000/2021, art. 655-G): na tarifa convencional dela, 1 kWh de crédito abate 1 kWh, com o Fio B' + (comEcr ? ' e o ECR' : '') + ' da compensação.'));
+            '(REN 1.000/2021, art. 655-G): na tarifa convencional dela, 1 kWh de crédito abate 1 kWh, com o Fio B' + (comEcr ? ' e o ECR' : '') + ' da compensação. ' +
+            'Se a geração for nova (conexão a partir de 05/04/2027) ou o consumo dela alcançar uma etapa, ela também entra na Hora Certa e o cálculo passa a ser por posto.'));
           c.appendChild(UI.grade([
             { k: 'destinoCreditos', label: 'Destino da sobra', type: 'select', cls: 'span2', options: [
               { v: 'acumular', t: 'Acumular nesta unidade' }, { v: 'outra', t: 'Outra unidade do mesmo titular' }],

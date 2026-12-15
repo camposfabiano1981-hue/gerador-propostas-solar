@@ -830,7 +830,9 @@ window.App = window.App || {};
       b.push(T(crS.outra > 0.5
         ? 'Créditos que sobram: ' + U.fmt(crS.kwh, 0) + ' kWh por mês em ' + crS.ano + '. Eles vão para a outra unidade do titular e abatem ' + U.fmt(crS.outra, 0) + ' kWh lá (+ ' +
           reais(crS.economiaOutra) + ' por mês' + (crS.kwh - crS.outra > 0.5 ? '; o restante, ' + U.fmt(crS.kwh - crS.outra, 0) + ' kWh, acumula' : '') + '). Em ' + f.anos.length +
-          ' anos, são mais ' + valorCurto(ecoOutra25) + ' de economia lá, já somados no retorno do investimento; a tabela acima mostra só a conta desta unidade.'
+          ' anos, são mais ' + valorCurto(ecoOutra25) + ' de economia lá, já somados no retorno do investimento; a tabela acima mostra só a conta desta unidade.' +
+          (r.destinoCreditos && r.destinoCreditos.horaCerta ? ' A partir de ' + r.destinoCreditos.horaCerta.desde + ', a outra unidade também fica na Tarifa Hora Certa' +
+            (r.destinoCreditos.horaCerta.novaGD ? ' (beneficiária de geração nova).' : ' (pela etapa do consumo dela).') : '')
         : 'Créditos que sobram: ' + U.fmt(crS.kwh, 0) + ' kWh por mês em ' + crS.ano + (crS.horaCerta ? ' (na Hora Certa, o crédito usado no mês não passa do consumo da rede)' : '') +
           '. Eles acumulam nesta unidade por até 60 meses e, como sobram todo mês, tendem a expirar; podem ir para outra unidade do mesmo titular.',
       { before: 50, after: 0 }, { color: crS.outra > 0.5 ? '15803D' : 'B45309', sz: 15 }));
@@ -952,7 +954,9 @@ window.App = window.App || {};
           b.push(subtitulo('Para onde vão os seus créditos (por mês, em ' + anoFB + ')', 120));
           b.push(tabela([{ t: 'Créditos', w: 3760 }, { t: 'Crédito usado', w: 1900, jc: 'right' }, { t: 'Abate no consumo', w: 1900, jc: 'right' }, { t: 'Vale', w: 1800, jc: 'right' }], linCr, { sz: 16 }));
           b.push(T((so > 0.5 ? (outraK > 0.5
-              ? 'A sobra vai para a outra unidade do titular, na tarifa convencional (1 kWh de crédito abate 1 kWh): ' + kq(outraK) + ' por mês, + ' + reais(aCr.economiaOutraMes) + ' de economia lá' +
+              ? 'A sobra vai para a outra unidade do titular' + (aCr.outraHC ? ', que também está na Hora Certa' + (r.destinoCreditos && r.destinoCreditos.horaCerta && r.destinoCreditos.horaCerta.novaGD
+                ? ' por receber créditos de geração nova' : ' pela etapa do consumo dela') + ' (créditos por posto, com a conversão da ponta)' : ', na tarifa convencional (1 kWh de crédito abate 1 kWh)') +
+                ': ' + kq(outraK) + ' por mês, + ' + reais(aCr.economiaOutraMes) + ' de economia lá' +
                 (so - outraK > 0.5 ? '; o restante (' + kq(so - outraK) + ') acumula' : '') + '. '
               : 'A sobra acumula nesta unidade por até 60 meses (Lei 14.300/2022, art. 13); se sobra todo mês, tende a expirar — pode ir para outra unidade do mesmo titular. ')
             : 'Todos os créditos são usados nesta unidade. ') +

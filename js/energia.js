@@ -584,14 +584,29 @@ window.App = window.App || {};
       if (exCom.ecrPostos) ecrTarifa = ap.compensada > 0 ? ecrMes / ap.compensada : exCom.ecrPostos.fp;
       const economiaMes = sem.total - com.total;
       const backup = o.estrategia === 'backup' ? (o.beneficioBackup || 0) : 0;
-      // créditos que sobram no mês: acumulam na própria unidade (validade de 60 meses) ou abatem outra unidade do mesmo titular, na tarifa
-      // convencional (1 kWh de crédito = 1 kWh, REN 1.000/2021, art. 655-G, §§ 3º e 7º), acima do mínimo dela e com o Fio B e o ECR da compensação
+      // créditos que sobram no mês: acumulam na própria unidade (validade de 60 meses) ou abatem outra unidade do mesmo titular (REN 1.000/2021,
+      // art. 655-G, § 3º) — a conta dela com e sem os créditos, pelo mesmo motor: na convencional, 1 kWh de crédito abate 1 kWh (§ 7º); na Hora Certa
+      // (beneficiária de geração nova ou pela etapa do consumo dela), por posto, com a conversão da ponta; sempre com o mínimo, o Fio B e o ECR
       const dc = o.destinoCreditos;
-      let creditoOutraMes = 0, economiaOutraMes = 0;
-      if (dc && ap.creditoSobra > 1e-9) {
-        creditoOutraMes = Math.min(ap.creditoSobra, Math.max(0, (dc.consumo || 0) - (dc.disp || 0)));
-        const ecrOutra = E.ecrTarifa(ecrCfg, ano, dc.tarifa || 0, o.tusd, pct, fT, fTusd);
-        economiaOutraMes = creditoOutraMes * Math.max(0, (dc.tarifa || 0) * fT - tusd * pct - ecrOutra);
+      let creditoOutraMes = 0, economiaOutraMes = 0, outraHC = false;
+      if (dc && ap.creditoSobra > 1e-9 && dc.consumo > 0) {
+        outraHC = !!(dc.horaCerta && ano >= dc.horaCerta.desde);
+        const tO = outraHC ? E.reajustar(dc.horaCerta.t, fT) : { grupo: 'B', modalidade: 'conv', conv: (dc.tarifa || 0) * fT, referencia: (dc.tarifa || 0) * fT };
+        if (outraHC && !(tO.conv > 0)) tO.conv = (dc.tarifa || 0) * fT;
+        const cO = outraHC ? { p: dc.horaCerta.consumo.p, i: dc.horaCerta.consumo.i, fp: dc.horaCerta.consumo.fp } : { p: 0, i: 0, fp: dc.consumo };
+        const exO = { cosip: 0, disp: dc.disp || 0, regra: prem.regraDisponibilidade };
+        const semO = E.conta(tO, cO, null, exO, prem);
+        const apO = E.aplicar(tO, cO, null, { G: ap.creditoSobra, s: 0 }, null);
+        const exOc = Object.assign({ compensada: apO.compensada, compPostos: apO.compPostos, fioBTarifa: tusd * pct,
+          ecrTarifa: E.ecrTarifa(ecrCfg, ano, dc.tarifa || 0, o.tusd, pct, fT, fTusd) }, exO);
+        if (outraHC && tO.fioBPostos) {
+          const fb = tO.fioBPostos, sc = tO.sceePostos;
+          exOc.fioBPostos = { fp: fb.fp * fTusd * pct, i: fb.i * fTusd * pct, p: fb.p * fTusd * pct };
+          if (ecrCfg && sc) exOc.ecrPostos = { fp: E.ecrPosto(ecrCfg, ano, sc.fp, fb.fp, pct, fT, fTusd), i: E.ecrPosto(ecrCfg, ano, sc.i, fb.i, pct, fT, fTusd), p: E.ecrPosto(ecrCfg, ano, sc.p, fb.p, pct, fT, fTusd) };
+        }
+        const comO = E.conta(tO, apO.c, null, exOc, prem);
+        creditoOutraMes = apO.compensada;
+        economiaOutraMes = Math.max(0, semO.total - comO.total);
       }
       const bruta = (sem.total - (com.total - fioBMes - ecrMes)) * 12 + backup + economiaOutraMes * 12;
       const liq = bruta - fioBMes * 12 - ecrMes * 12 - extra;
@@ -601,7 +616,7 @@ window.App = window.App || {};
         n: n, ano: ano, geracao: ger, tarifa: t.referencia, cosip: cosip, pctFioB: pct, injetada: ap.injetada * 12, compensada: ap.compensada * 12,
         fioB: fioBMes * 12, fioBMes: fioBMes, fioBCalcMes: com.fioBCalculado, faturada: com.kwhFaturado,
         ecr: ecrMes * 12, ecrMes: ecrMes, ecrTarifa: ecrTarifa, compensadaMes: ap.compensada, compPostos: ap.compPostos,
-        injetadaMes: ap.injetada, creditoPostos: ap.creditoPostos, creditoSobraMes: ap.creditoSobra, creditoOutraMes: creditoOutraMes, economiaOutraMes: economiaOutraMes,
+        injetadaMes: ap.injetada, creditoPostos: ap.creditoPostos, creditoSobraMes: ap.creditoSobra, creditoOutraMes: creditoOutraMes, economiaOutraMes: economiaOutraMes, outraHC: outraHC,
         horaCerta: emHC, horaCertaSem: semHC, plana: plana, planaSem: planaSem, tarifaPonta: t.ponta, tarifaInter: t.inter, tarifaFP: t.fp, consumoPostos: c0,
         custoDisp: com.custoDisponibilidade, energiaGD: com.energiaNaoCompensada + com.fioBCalculado, minimo: com.minimo,
         contaSem: sem.total, contaMin: com.energia, demandaCom: com.demanda + com.ultrapassagem, demandaSem: sem.demanda + sem.ultrapassagem,
