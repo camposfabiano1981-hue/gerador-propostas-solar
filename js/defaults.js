@@ -136,8 +136,9 @@ window.App = window.App || {};
     // temperaturas da célula para corrigir Voc (mínima, amanhecer de inverno) e Vmp (máxima, sol forte) pelo coeficiente do módulo
     tempMinima: 0,
     tempMaxCelula: 70,
-    // preço da proposta: instalação por módulo (a faixa 1 entra automaticamente), comissão e lucro em % do valor final
-    preco: { instalacaoFaixa1: 80, instalacaoFaixa2: 100, comissaoPct: 0.05, lucroPct: 0.15 },
+    // preço da proposta: instalação por módulo (a faixa 1 entra automaticamente), comissão e lucro em % do valor final.
+    // A faixa 3 veio depois da 2 (R$ 90, entre a 1 e a 2): o número gravado na proposta não muda e a tela mostra as faixas pelo valor.
+    preco: { instalacaoFaixa1: 80, instalacaoFaixa2: 100, instalacaoFaixa3: 90, comissaoPct: 0.05, lucroPct: 0.15 },
     fioB: [
       { ano: 2023, pct: 0.15 }, { ano: 2024, pct: 0.30 }, { ano: 2025, pct: 0.45 },
       { ano: 2026, pct: 0.60 }, { ano: 2027, pct: 0.75 }, { ano: 2028, pct: 0.90 }

@@ -344,7 +344,7 @@ window.App = window.App || {};
     let instalacao = r.incluiFV ? num(r.instalacao) : 0, estimada = false, porModulo = num(r.instalacaoModulo);
     if (!r.precoMargem && r.incluiFV) {
       const pp = (ctx.premissas && ctx.premissas.preco) || {};
-      porModulo = Number(p.instalacaoFaixa) === 2 ? num(pp.instalacaoFaixa2) : num(pp.instalacaoFaixa1);
+      porModulo = num(App.Calc.valorFaixaInstalacao(pp, p.instalacaoFaixa));
       instalacao = num(r.nModulos) * porModulo;
       estimada = instalacao > 0;
     }

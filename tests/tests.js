@@ -383,6 +383,17 @@
     perto('margem: kit + infra + mão de obra + outros = valor final', rm.kit + rm.infra + rm.maoObra + rm.outros, rm.total, 1e-6);
     perto('margem: investimento do fluxo = valor final', rm.fin.anos[0].acumulado + rm.total, rm.fin.anos[0].liq, 1e-6);
     perto('margem: faixa 2 = 9 × R$ 100', C.calcular(Object.assign(U.clone(base), { instalacaoFaixa: 2 }), ctx).instalacao, 900, 1e-9);
+    const rF3 = C.calcular(Object.assign(U.clone(base), { instalacaoFaixa: 3 }), ctx);
+    perto('margem: faixa 3 = 9 × R$ 90', rF3.instalacao, 810, 1e-9);
+    perto('margem: faixa 3 — valor final = (kit + 9 × R$ 90) ÷ (1 − 15% − 5%)', rF3.total, (8177.08 + 810) / 0.8, 1e-6);
+    ok('margem: faixa 3 gravada no resultado (R$ 90/módulo)', rF3.instalacaoFaixa === 3 && rF3.instalacaoModulo === 90);
+    const premSemF3 = U.clone(base.premissas || ctx.premissas || D.premissas);
+    premSemF3.preco = { instalacaoFaixa1: 80, instalacaoFaixa2: 100, comissaoPct: 0.05, lucroPct: 0.15 };
+    perto('margem: premissas gravadas antes da faixa 3 usam R$ 90', C.calcular(Object.assign(U.clone(base), { instalacaoFaixa: 3, premissas: premSemF3 }), ctx).instalacao, 810, 1e-9);
+    perto('margem: faixa desconhecida volta à faixa 1', C.calcular(Object.assign(U.clone(base), { instalacaoFaixa: 7 }), ctx).instalacao, 720, 1e-9);
+    ok('margem: faixas na ordem do valor (1 = R$ 80, 3 = R$ 90, 2 = R$ 100)',
+      JSON.stringify(C.faixasInstalacao(D.premissas.preco)) === JSON.stringify([{ faixa: 1, valor: 80 }, { faixa: 3, valor: 90 }, { faixa: 2, valor: 100 }]),
+      JSON.stringify(C.faixasInstalacao(D.premissas.preco)));
     const rInfra = C.calcular(Object.assign(U.clone(base), { infraValor: 1200, outrosValor: 300, outrosDescricao: 'Frete' }), ctx);
     perto('margem: infraestrutura e outros entram nos custos', rInfra.total, (8177.08 + 720 + 1200 + 300) / 0.8, 1e-6);
     const rV = C.calcular(Object.assign(U.clone(base), { lucroModo: 'valor', lucroValor: 1500 }), ctx);
@@ -2189,6 +2200,9 @@
     ok('apuração de proposta sem preço pela margem: mão de obra estimada pelas premissas e sem lançamentos', linA(antiga, 'maoobra').previsto === 720 && /estimado/.test(linA(antiga, 'maoobra').nota) &&
       linA(antiga, 'materialCA').previsto === 1500 && antiga.vendido === 12700 && Math.abs(antiga.resultadoPrevisto - (12700 - 8177.08 - 720 - 1500)) < 0.01 && antiga.semLancamentos && antiga.resultado === antiga.resultadoPrevisto,
       JSON.stringify(antiga.linhas.map(function (x) { return [x.id, x.previsto]; })));
+    const antigaF3 = F.apuracaoObra(Object.assign(U.clone(p), { id: 'antigaF3', status: 'aprovada', instalacaoFaixa: 3 }), [], cats, ctx);
+    ok('apuração de proposta sem preço pela margem na faixa 3: mão de obra estimada em 9 × R$ 90', linA(antigaF3, 'maoobra').previsto === 810 && /R\$ 90/.test(linA(antigaF3, 'maoobra').nota),
+      linA(antigaF3, 'maoobra').nota);
     const to = F.totaisObras([o1, fechada]);
     ok('obras: totais (venda, custos, resultados, margens, fechadas)', to.n === 2 && to.fechadas === 1 && Math.abs(to.resultado - (o1.resultado + fechada.resultado)) < 0.011 && Math.abs(to.margem - to.resultado / to.receita) < 1e-9);
     const cm = F.comissoes([obra], ol, ctx);

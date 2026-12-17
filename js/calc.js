@@ -926,6 +926,22 @@ window.App = window.App || {};
     };
   };
 
+  /**
+   * Faixas de instalação por módulo do preço pela margem: 1 (automática), 2 e 3, com o valor de cada uma nas premissas de preço.
+   * O número gravado na proposta é o da faixa (a 2 continua sendo a 2), para as propostas já feitas manterem o preço;
+   * outro valor qualquer volta à faixa 1. Premissas gravadas antes da faixa 3 usam o valor padrão dela.
+   */
+  C.faixaInstalacao = function (v) { const n = Number(v); return n === 2 || n === 3 ? n : 1; };
+  C.valorFaixaInstalacao = function (pp, faixa) {
+    const k = 'instalacaoFaixa' + C.faixaInstalacao(faixa);
+    return U.numOr(pp && pp[k] !== undefined ? pp[k] : D.premissas.preco[k], 0);
+  };
+  /** As três faixas na ordem do valor (a mais barata primeiro; empate, pelo número). */
+  C.faixasInstalacao = function (pp) {
+    return [1, 2, 3].map(function (n) { return { faixa: n, valor: C.valorFaixaInstalacao(pp, n) }; })
+      .sort(function (a, b) { return a.valor - b.valor || a.faixa - b.faixa; });
+  };
+
   /** Premissas completas (com valores padrão para chaves novas). */
   C.premissas = function (p, ctx) {
     const prem = App.Store.ajustarPremissas(U.clone(p.premissas || ctx.premissas || D.premissas));
@@ -1312,8 +1328,8 @@ window.App = window.App || {};
     if (r.precoMargem) {
       const pp = prem.preco;
       const pctOu = function (v, pad) { const n = U.num(v); return v !== '' && v != null && isFinite(n) ? n : pad; };
-      r.instalacaoFaixa = Number(p.instalacaoFaixa) === 2 ? 2 : 1;
-      r.instalacaoModulo = U.numOr(r.instalacaoFaixa === 2 ? pp.instalacaoFaixa2 : pp.instalacaoFaixa1, 0);
+      r.instalacaoFaixa = C.faixaInstalacao(p.instalacaoFaixa);
+      r.instalacaoModulo = C.valorFaixaInstalacao(pp, r.instalacaoFaixa);
       r.instalacao = r.permiteFV ? r.nModulos * r.instalacaoModulo : 0;
       r.comissaoPct = Math.max(0, pctOu(p.comissaoPct, pp.comissaoPct));
       r.lucroModo = p.lucroModo === 'valor' ? 'valor' : 'pct';

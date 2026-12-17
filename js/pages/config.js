@@ -265,6 +265,7 @@
       UI.grade([
         { k: 'instalacaoFaixa1', label: 'Instalação por módulo — faixa 1 (automática)', type: 'money', suffix: '/módulo' },
         { k: 'instalacaoFaixa2', label: 'Instalação por módulo — faixa 2', type: 'money', suffix: '/módulo' },
+        { k: 'instalacaoFaixa3', label: 'Instalação por módulo — faixa 3', type: 'money', suffix: '/módulo' },
         { k: 'lucroPct', label: 'Lucro padrão', type: 'pct', suffix: '% do valor final' },
         { k: 'comissaoPct', label: 'Comissão', type: 'pct', suffix: '% do valor final' }
       ], prem.preco, marcar, 3)));

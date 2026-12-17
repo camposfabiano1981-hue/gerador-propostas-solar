@@ -733,12 +733,16 @@
         { k: 'kitManual', label: 'Informar valor do kit manualmente (cotação do distribuidor)', type: 'checkbox', cls: 'span2' },
         p.kitManual ? { k: 'kitValor', label: 'Valor do kit fotovoltaico', type: 'money', help: p.kitId ? '📦 Do kit salvo "' + (p.kitNome || '') + '" (kit fechado + frete).' : null } : null
       ], p, mudou, 3));
-      const faixa = Number(p.instalacaoFaixa) === 2 ? 2 : 1;
+      const faixa = C.faixaInstalacao(p.instalacaoFaixa);
+      const v1 = C.valorFaixaInstalacao(pp, 1);
       c.appendChild(h('p.rotulo-campo', 'Instalação por módulo'));
-      c.appendChild(h('div.opcoes-cartao.compacto', [
-        [1, 'Faixa 1 — ' + U.brl(pp.instalacaoFaixa1) + '/módulo', 'Automática (padrão)'],
-        [2, 'Faixa 2 — ' + U.brl(pp.instalacaoFaixa2) + '/módulo', 'Escolha quando a instalação exigir mais']
-      ].map(function (o) {
+      // três cartões na ordem do valor; "R$" preso ao número para não quebrar a linha no cartão estreito
+      const brl = function (v) { return U.brl(v).replace(/R\$\s/, 'R$\u00a0'); };
+      c.appendChild(h('div.opcoes-cartao.compacto.tres', C.faixasInstalacao(pp).map(function (f) {
+        const dif = f.valor - v1;
+        return [f.faixa, 'Faixa ' + f.faixa + ' — ' + brl(f.valor), 'por módulo · ' + (f.faixa === 1 ? 'automática (padrão)'
+          : dif > 0 ? '+ ' + brl(dif) + ' sobre a faixa 1' : 'escolha conforme a instalação')];
+      }).map(function (o) {
         return h('button.opcao' + (faixa === o[0] ? '.ativa' : ''), {
           type: 'button', onclick: function () { if (faixa !== o[0]) { p.instalacaoFaixa = o[0]; mudou('instalacaoFaixa'); } }
         }, h('strong', o[1]), h('small', o[2]));
