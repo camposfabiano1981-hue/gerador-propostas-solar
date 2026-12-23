@@ -289,7 +289,7 @@
           { v: 'nao', t: 'Não incluir' },
           { v: 'incluso', t: 'Incluir nos cálculos' },
           { v: 'comparativo', t: 'Só mostrar o comparativo' }] },
-        { k: 'fator', label: 'Fator ECR', type: 'pct', help: 'Prévia da ANEEL para 2027: 52,4% (NT 192/2026). Confira o fator vigente.' },
+        { k: 'fator', label: 'Fator ECR', type: 'pct', help: 'Aprovado pela ANEEL para 2027: 52,9% (REH 3.624/2026). Pode ser revisto no ano: confira o vigente.' },
         { k: 'inicio', label: 'Cobrança a partir de', type: 'int', suffix: '(ano)' },
         { k: 'parcelaSCEE', label: 'Tarifa SCEE estimada', type: 'pct', suffix: '% da tarifa', help: 'Usada quando a concessionária ou a proposta não informam a tarifa SCEE (TUSD + TE sem a parcela de energia).' },
         { k: 'fonte', label: 'Fonte do fator (aparece na proposta)', cls: 'span2' }
@@ -311,7 +311,7 @@
 
     prem.horaCerta = Object.assign({}, D.premissas.horaCerta, prem.horaCerta || {});
     cont.appendChild(h('div.card', h('h3', 'Tarifa Hora Certa (ANEEL)'),
-      h('p.ajuda-sec', 'Aprovada em 11/12/2026, substitui a Tarifa Branca: na baixa tensão (B1, B2 e B3), três postos — ponta de 3 h no início da noite, intermediário na hora antes e ' +
+      h('p.ajuda-sec', 'REN ANEEL 1.192/2026, substitui a Tarifa Branca: na baixa tensão (B1, B2 e B3), três postos — ponta de 3 h no início da noite, intermediário na hora antes e ' +
         'na hora depois, fora de ponta no resto e nos fins de semana. Entrada automática por etapas (em abril de cada ano), pela média mensal do ano de referência: o consumo ou, com ' +
         'geração já ligada, a energia puxada da rede ou a injetada, o que for maior. Quem entra por etapa pode ficar na tarifa plana temporária. A geração conectada a partir do corte ' +
         'entra já, sem opção de saída nem tarifa plana. O excedente abate o próprio posto e depois o fora de ponta, a ponta e o intermediário, convertido pela relação da TE Energia; ' +

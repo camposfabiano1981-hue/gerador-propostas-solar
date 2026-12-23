@@ -7,7 +7,7 @@ window.App = window.App || {};
   const U = App.U;
   const D = App.DEFAULTS;
   const PREFIX = 'gsp.';
-  const VERSAO = 20;
+  const VERSAO = 21;
   // equipamentos cadastrados a partir do datasheet (sem catálogo de fábrica desde a versão 7)
   const TIPOS_DATASHEET = ['modulo', 'inversor', 'micro', 'hibrido', 'bateria'];
   const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'recibos', 'leads', 'campanhas', 'quadros', 'comandos'];
@@ -163,7 +163,7 @@ window.App = window.App || {};
     }
     // tarifas de 2026 da Energisa MS (REH ANEEL 3.582/2026): só no cadastro que ainda tem os valores de fábrica anteriores
     if (v < 17) atualizarEnergisa2026();
-    // Tarifa Hora Certa (ANEEL, 11/12/2026): a Energisa MS recebe as tarifas e os componentes por posto (só onde ainda não há)
+    // Tarifa Hora Certa (REN ANEEL 1.192/2026): a Energisa MS recebe as tarifas e os componentes por posto (só onde ainda não há)
     if (v < 18) horaCertaEnergisa();
     // revisão do motor: a TUSD Fio B é reajustada com a tarifa (antes ficava congelada por padrão, o que subestimava o Fio B)
     if (v < 19) {
@@ -176,6 +176,8 @@ window.App = window.App || {};
     }
     // Hora Certa pela simulação da ANEEL (NT Conjuntas 14 e 18/2026): TE Energia da Energisa MS, corte de novas GD em 05/04/2027 e perfis médios
     if (v < 20) horaCertaANEEL();
+    // fator do ECR aprovado pela ANEEL para 2027
+    if (v < 21) fatorEcr2027();
     gravar('v', VERSAO);
   };
 
@@ -211,6 +213,20 @@ window.App = window.App || {};
     if (mudou) { cfg.atualizadoEm = agora; gravar('config', cfg); }
   }
   Store._horaCertaANEEL = horaCertaANEEL;
+
+  /**
+   * Versão 21: o fator do ECR das premissas passa da prévia (52,4%, NT 192/2026) ao aprovado pela ANEEL para 2027 (52,9%). Só quando o fator
+   * e a fonte ainda são os de fábrica; valores editados ficam como estão, e as propostas já feitas guardam os seus.
+   */
+  function fatorEcr2027() {
+    const cfg = ler('config', null), e = cfg && cfg.premissas && cfg.premissas.ecr;
+    if (!e || Math.abs(U.num(e.fator) - 0.524) > 1e-9 || e.fonte !== 'prévia da ANEEL para 2027 (NT 192/2026)') return;
+    e.fator = D.premissas.ecr.fator;
+    e.fonte = D.premissas.ecr.fonte;
+    cfg.atualizadoEm = new Date().toISOString();
+    gravar('config', cfg);
+  }
+  Store._fatorEcr2027 = fatorEcr2027;
 
   /**
    * Versão 17: a Energisa MS do cadastro de fábrica (B1 0,9762, B2 0,72, B3 0,98 e Fio B 0,32) recebe as tarifas de 2026, a tarifa SCEE

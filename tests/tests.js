@@ -107,8 +107,11 @@
   const a = r.fin.anos;
   perto('2026 conta s/ sistema', a[0].contaSem, 695.53);
   perto('2026 disponib. mín.', a[0].contaMin, 48.81);
-  perto('2026 energia compensada = consumo da rede (650 − autoconsumo de 50%)', a[0].compensada / 12, 650 - r.geracaoAnual / 12 * 0.5, 1e-9);
-  perto('2026 Fio B calculado só sobre a energia compensada (× R$ 0,08 × 60%)', a[0].fioBCalcMes, 294.125 * 0.08 * 0.6, 1e-9);
+  // Limite 1 (REN 1.000/2021, art. 655-I, § 2º, I): a compensação para quando energia + Fio B chega ao custo de disponibilidade (50 kWh)
+  const compL1 = (650 - r.geracaoAnual / 12 * 0.5 - 50) * 0.9762 / (0.9762 - 0.08 * 0.6);
+  perto('2026 energia compensada: consumo da rede até o ponto em que a conta chega ao mínimo', a[0].compensada / 12, compL1, 1e-9);
+  perto('2026 o que passa do mínimo fica como crédito', a[0].creditoSobraMes, a[0].injetadaMes - compL1, 1e-9);
+  perto('2026 Fio B calculado só sobre a energia compensada (× R$ 0,08 × 60%)', a[0].fioBCalcMes, compL1 * 0.08 * 0.6, 1e-9);
   perto('2026 custo de disponibilidade (50 kWh)', a[0].custoDisp, 48.81);
   ok('2026 prevalece o custo de disponibilidade', a[0].minimo && a[0].energiaGD < a[0].custoDisp);
   perto('2026 Fio B/mês absorvido pela disponibilidade', a[0].fioBMes, 0);
@@ -694,7 +697,7 @@
       const depois = S.list('equipamentos');
       const pa = S.get('propostas', 'pa');
       const rAuto = C.calcular(U.clone(pa), C.contexto());
-      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '20');
+      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '21');
       ok('migração v7: inversor usado fica inativo e arquivado', depois.some(function (e) { return e.id === 'inv-sofar-4' && e.ativo === false && e.arquivado; }));
       igual('migração v7: proposta automática fixa o inversor que já usava', pa.inversorId, invAuto.inversor.id);
       ok('migração v7: resultado da proposta automática inalterado', rAuto.nInversores === invAuto.nInversores && Math.abs(rAuto.total - invAuto.total) < 1e-6);
@@ -753,7 +756,7 @@
       S.migrar(15);
       const eqs = S.list('equipamentos');
       ok('migração v16: acrescenta os materiais de refrigeração que faltam e mantém o preço já editado', D.materiaisRefrigeracao.every(function (e) { return eqs.some(function (x) { return x.id === e.id; }); }) &&
-        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '20');
+        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '21');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -872,7 +875,7 @@
       ok('migração v8: uso gravado (avulsa, ambas, solar)', uso('u-tomada') === 'avulsa' && uso('u-disjuntor') === 'ambas' && uso('mat-mc4') === 'solar');
       ok('migração v8: material das avulsas deixa de entrar automaticamente na solar', S.get('equipamentos', 'u-tomada').autoIncluir === false);
       igual('migração v8 → v19: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
-        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '20 ok');
+        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '21 ok');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -2586,7 +2589,7 @@
       const g1 = S.get('instalacoes', 'mi1'), g2 = S.get('instalacoes', 'mi2'), g3 = S.get('instalacoes', 'mi3');
       ok('migração v14: obra antiga com todas as etapas concluídas continua concluída (data da última etapa)', I.status(g1) === 'concluida' && g1.conclusao.data === '2026-09-15' && g1.conclusao.legado && I.dataConclusao(g1) === '2026-09-15', g1.conclusao);
       ok('migração v14: obra em andamento e conclusão pelo botão ficam como estavam', !g2.conclusao && I.status(g2) === 'andamento' && g3.conclusao.data === '2026-10-01' && !g3.conclusao.legado);
-      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '20');
+      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '21');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -4140,31 +4143,31 @@
     const rInc = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso' }), ctxE);
     const fI = rInc.fin, a26 = fI.anos[0], a27 = fI.anos[1];
     ok('ECR incluso: proposta de 2026 só paga a partir de 2027', a26.ano === 2026 && a26.ecrMes === 0 && a27.ano === 2027 && a27.ecrMes > 0);
-    perto('ECR incluso: R$/kWh de 2027 = 52,4% × (70% × tarifa − 75% do Fio B), reajustado', a27.ecrTarifa, 0.524 * (0.7 * 0.9762 - 0.08 * 0.75) * 1.05, 1e-9);
+    perto('ECR incluso: R$/kWh de 2027 = 52,9% × (70% × tarifa − 75% do Fio B), reajustado', a27.ecrTarifa, 0.529 * (0.7 * 0.9762 - 0.08 * 0.75) * 1.05, 1e-9);
     perto('ECR incluso: ECR do mês = energia compensada × R$/kWh', a27.ecrMes, a27.compensadaMes * a27.ecrTarifa, 1e-9);
     perto('ECR incluso: conta com o sistema = conta sem o ECR + ECR', a27.contaCom, base.fin.anos[1].contaCom + a27.ecrMes, 1e-9);
     ok('ECR incluso: payback maior e TIR e VPL menores que sem o ECR', fI.ecr && fI.ecr.modo === 'incluso' && fI.paybackSimples > base.fin.paybackSimples && fI.tir < base.fin.tir && fI.vpl < base.fin.vpl);
     perto('ECR incluso: o resumo "sem" repete o cálculo sem o encargo', fI.ecr.sem.vpl, base.fin.vpl, 1e-6);
     perto('ECR incluso: economia em 25 anos cai exatamente o ECR pago', fI.ecr.sem.economiaTotal - fI.economiaTotal, fI.ecr.total, 1e-6);
-    ok('ECR incluso: primeiro ano com o encargo identificado', fI.ecr.primeiro.ano === 2027 && fI.ecr.fator === 0.524 && fI.ecr.inicio === 2027);
+    ok('ECR incluso: primeiro ano com o encargo identificado', fI.ecr.primeiro.ano === 2027 && fI.ecr.fator === 0.529 && fI.ecr.inicio === 2027);
     ok('ECR: aviso de tarifa SCEE estimada', rInc.alertas.some(function (x) { return x.nivel === 'info' && /ECR: tarifa SCEE estimada em 70% da tarifa/.test(x.msg); }));
     const rCmp = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo' }), ctxE);
     ok('ECR só no comparativo: valores da proposta sem o encargo e o efeito no resumo', rCmp.fin.ecr && rCmp.fin.ecr.modo === 'comparativo' &&
       Math.abs(rCmp.fin.vpl - base.fin.vpl) < 1e-6 && rCmp.fin.anos.every(function (a) { return !a.ecrMes; }) && Math.abs(rCmp.fin.ecr.com.vpl - fI.vpl) < 1e-6);
     const ctxC = ctxReferencia(); ctxC.concessionarias[0].tarifaSCEE = 0.55;
     const rConc = C.calcular(Object.assign(propostaReferencia(ctxC), { ecrModo: 'incluso' }), ctxC);
-    perto('ECR: tarifa SCEE do cadastro da concessionária', rConc.fin.anos[1].ecrTarifa, 0.524 * (0.55 - 0.06) * 1.05, 1e-9);
+    perto('ECR: tarifa SCEE do cadastro da concessionária', rConc.fin.anos[1].ecrTarifa, 0.529 * (0.55 - 0.06) * 1.05, 1e-9);
     ok('ECR: com a tarifa SCEE informada, sem o aviso de estimativa', !rConc.alertas.some(function (x) { return /tarifa SCEE estimada/.test(x.msg); }));
     const rProp = C.calcular(Object.assign(propostaReferencia(ctxC), { ecrModo: 'incluso', tarifaSCEE: '0,5' }), ctxC);
-    perto('ECR: tarifa SCEE da proposta prevalece sobre o cadastro', rProp.fin.anos[1].ecrTarifa, 0.524 * (0.5 - 0.06) * 1.05, 1e-9);
+    perto('ECR: tarifa SCEE da proposta prevalece sobre o cadastro', rProp.fin.anos[1].ecrTarifa, 0.529 * (0.5 - 0.06) * 1.05, 1e-9);
     const prF = U.clone(ctxE.premissas); prF.ecr = Object.assign({}, prF.ecr, { fator: 0.444 });
     const rF = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso', premissas: prF }), ctxE);
-    perto('ECR: fator da proposta (44,4%)', rF.fin.anos[1].ecrTarifa / fI.anos[1].ecrTarifa, 0.444 / 0.524, 1e-9);
+    perto('ECR: fator da proposta (44,4%)', rF.fin.anos[1].ecrTarifa / fI.anos[1].ecrTarifa, 0.444 / 0.529, 1e-9);
     const prZ = U.clone(ctxE.premissas); prZ.ecr = Object.assign({}, prZ.ecr, { fator: 0 });
     const rZ = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso', premissas: prZ }), ctxE);
     ok('ECR: fator zero não cobra e avisa', !rZ.fin.ecr && rZ.alertas.some(function (x) { return /ECR escolhido na proposta, mas com fator zero/.test(x.msg); }));
     const prVelho = U.clone(ctxE.premissas); delete prVelho.ecr;
-    ok('ECR: premissas gravadas antes do ECR recebem o padrão', C.premissas({ premissas: prVelho }, ctxE).ecr.fator === 0.524);
+    ok('ECR: premissas gravadas antes do ECR recebem o padrão', C.premissas({ premissas: prVelho }, ctxE).ecr.fator === 0.529);
     igual('ECR: novas propostas seguem o padrão das premissas (não incluir)', C.novaProposta(Object.assign(ctxReferencia(), { empresa: D.empresa })).ecrModo, 'nao');
     const ctxPad = ctxReferencia(); ctxPad.premissas.ecr.padrao = 'incluso';
     igual('ECR: padrão "incluir" nas novas propostas', C.novaProposta(ctxPad).ecrModo, 'incluso');
@@ -4179,8 +4182,8 @@
     const tI = txI.join('\n');
     ok('proposta com o ECR incluso: coluna ECR na projeção da conta', txI.indexOf('ECR') >= 0 && txI.indexOf('encargo') >= 0 && /mais o ECR e a COSIP/.test(tI));
     ok('proposta com o ECR incluso: página "O ECR na sua conta" com a conta do encargo e o comparativo', txI.indexOf('O ECR na sua conta') >= 0 && txI.indexOf('Sem o ECR') >= 0 &&
-      txI.indexOf('Com o ECR (esta proposta)') >= 0 && txI.indexOf('52,4%') >= 0 && /ECR pago em 25 anos/.test(tI) && /Os valores desta proposta já incluem o ECR/.test(tI));
-    ok('proposta com o ECR incluso: considerações com o fator e a ressalva', /O ECR \(Lei 15\.269\/2025 e REN ANEEL 1\.176\/2026\) foi calculado com o fator de 52,4%/.test(tI) &&
+      txI.indexOf('Com o ECR (esta proposta)') >= 0 && txI.indexOf('52,9%') >= 0 && /ECR pago em 25 anos/.test(tI) && /Os valores desta proposta já incluem o ECR/.test(tI));
+    ok('proposta com o ECR incluso: considerações com o fator e a ressalva', /O ECR \(Lei 15\.269\/2025 e REN ANEEL 1\.176\/2026\) foi calculado com o fator de 52,9%/.test(tI) &&
       /não o preço, os equipamentos nem as garantias desta proposta/.test(tI) && /Lei 14\.300\/2022 e do ECR \(Lei 15\.269\/2025\)/.test(tI));
     const txC = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo' }), rCmp, ctxE, ctxE.clientes[0], logo));
     const tC = txC.join('\n');
@@ -4219,7 +4222,7 @@
       const m = S.get('concessionarias', 'energisa-ms');
       ok('migração v17: Energisa MS de fábrica recebe as tarifas de 2026, a SCEE, a branca, a verde e a azul', m.tarifas.B1 === em.tarifas.B1 && m.tusdFioB === em.tusdFioB &&
         m.tarifaSCEE === em.tarifaSCEE && m.branca.ponta === em.branca.ponta && m.verde.demanda === em.verde.demanda && m.azul.demandaPonta === em.azul.demandaPonta && m.obs === em.obs, m);
-      ok('migração v17: data de alteração renovada (a nuvem leva aos outros aparelhos) e versão da base', m.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '20');
+      ok('migração v17: data de alteração renovada (a nuvem leva aos outros aparelhos) e versão da base', m.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '21');
       ok('migração v17: outras concessionárias não mudam', S.get('concessionarias', 'outra').tarifas.B1 === 0.9762 && S.get('concessionarias', 'outra').atualizadoEm === '2025-01-01T00:00:00.000Z');
       const editada = Object.assign(U.clone(antiga), { tarifas: { B1: '1,10', B2: 0.72, B3: 0.98 } });
       localStorage.setItem('gsp.col.concessionarias', JSON.stringify([editada]));
@@ -4516,10 +4519,10 @@
       tx.indexOf(reaisT(cpY.hc.contaMin) + ' (' + U.fmt(cpY.hc.kwhNaoCoberto, 0) + ' kWh)') >= 0 && cpY.hc.kwhNaoCoberto > cpY.conv.kwhNaoCoberto &&
       Math.abs(cpY.hc.contaMin + cpY.hc.fioBMes + cpY.hc.ecrMes + cpY.hc.cosip - cpY.hc.contaCom) < 0.01 && Math.abs(cpY.conv.contaMin + cpY.conv.fioBMes + cpY.conv.ecrMes + cpY.conv.cosip - cpY.conv.contaCom) < 0.01,
       tx.filter(function (x) { return /A sua conta de|Diferença|–/.test(x); }).slice(0, 6));
-    ok('proposta: legenda dos anos na Hora Certa e consideração', /Anos em roxo: Tarifa Hora Certa \(a partir de 2031\)/.test(t) && /a conta segue a Tarifa Hora Certa \(ANEEL, aprovada em 11\/12\/2026\)/.test(t));
+    ok('proposta: legenda dos anos na Hora Certa e consideração', /Anos em roxo: Tarifa Hora Certa \(a partir de 2031\)/.test(t) && /a conta segue a Tarifa Hora Certa \(REN ANEEL 1\.192\/2026\)/.test(t));
     const tA = textoModelo(App.Documento.montar(pBase({ horaCerta: 'auto' }), rA, ctxHC, ctxHC.clientes[0], logo)).join('\n');
     ok('proposta: GD que fica na convencional — a página explica e a consideração cita a Hora Certa sem o sistema', /Para você: a conta com o sistema continua na tarifa convencional/.test(tA) &&
-      /sem ele, entraria na Tarifa Hora Certa \(ANEEL, aprovada em 11\/12\/2026\) em 2031/.test(tA) && !/Anos em roxo/.test(tA) && !/Os seus créditos na Hora Certa/.test(tA) &&
+      /sem ele, entraria na Tarifa Hora Certa \(REN ANEEL 1\.192\/2026\) em 2031/.test(tA) && !/Anos em roxo/.test(tA) && !/Os seus créditos na Hora Certa/.test(tA) &&
       /Para a conta continuar na tarifa convencional/.test(tA) && !/Como pagar menos na Hora Certa/.test(tA));
     const tP = textoModelo(App.Documento.montar(pPl, rPl, ctxHC, ctxHC.clientes[0], logo)).join('\n');
     ok('proposta: tarifa plana temporária explicada', /dá para ficar até 3 anos na tarifa plana temporária, 5,2% acima da convencional \(até 2030\) — com e sem o sistema/.test(tP) &&
@@ -4535,7 +4538,7 @@
       S.migrar(17);
       const x = S.get('concessionarias', 'energisa-ms');
       ok('migrações v18 e v20: Hora Certa e horário cadastrados ficam; a TE Energia é acrescentada', x.horaCerta.B1.ponta === 9 && x.horarioPonta === 'Minha ponta' &&
-        x.horaCerta.teEnergia && x.horaCerta.teEnergia.p === 425.72 && x.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '20');
+        x.horaCerta.teEnergia && x.horaCerta.teEnergia.p === 425.72 && x.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '21');
       // v20: premissas de fábrica anteriores passam às da ANEEL; as editadas ficam
       const cfg = JSON.parse(guardado.config || '{}');
       cfg.premissas = Object.assign({}, cfg.premissas || {}, { horaCerta: { padrao: 'auto', corteNovasGD: '2027-03-15', resPonta: 0.10, resInter: 0.07, rurPonta: 0.15, comPonta: 0.08, comInter: 0.07 } });
@@ -4618,11 +4621,11 @@
     const rR = C.calcular(Object.assign(propostaReferencia(ctxR), { ecrModo: 'incluso' }), ctxR);
     const a28 = rR.fin.anos[2];
     perto('Fio B de 2028 = TUSD Fio B × reajuste de 2 anos × 90% sobre a energia compensada', a28.fioBCalcMes, a28.compensadaMes * 0.08 * 1.05 * 1.05 * 0.9, 1e-9);
-    perto('ECR de 2028 = fator × (tarifa SCEE do ano − Fio B pago no ano)', a28.ecrTarifa, 0.524 * (0.7 * 0.9762 * 1.1025 - 0.08 * 1.1025 * 0.9), 1e-9);
+    perto('ECR de 2028 = fator × (tarifa SCEE do ano − Fio B pago no ano)', a28.ecrTarifa, 0.529 * (0.7 * 0.9762 * 1.1025 - 0.08 * 1.1025 * 0.9), 1e-9);
     const prC = U.clone(ctxR.premissas); prC.reajustarTusd = false;
     const rC = C.calcular(Object.assign(propostaReferencia(ctxR), { ecrModo: 'incluso', premissas: prC }), ctxR);
     const c28 = rC.fin.anos[2];
-    perto('Fio B congelado (premissa desligada): o ECR desconta o mesmo Fio B cobrado na conta', c28.ecrTarifa, 0.524 * (0.7 * 0.9762 * 1.1025 - 0.08 * 0.9), 1e-9);
+    perto('Fio B congelado (premissa desligada): o ECR desconta o mesmo Fio B cobrado na conta', c28.ecrTarifa, 0.529 * (0.7 * 0.9762 * 1.1025 - 0.08 * 0.9), 1e-9);
     perto('Fio B congelado: Fio B cobrado sem reajuste', c28.fioBCalcMes, c28.compensadaMes * 0.08 * 0.9, 1e-9);
     // Hora Certa: R$/kWh do ECR exibido = ECR do mês ÷ energia compensada (média dos postos)
     const em = D.concessionarias.find(function (c) { return c.id === 'energisa-ms'; });
@@ -4630,7 +4633,7 @@
     const rH = C.calcular(Object.assign(propostaReferencia(ctxHC), { ecrModo: 'incluso', horaCerta: 'sempre' }), ctxHC);
     const h27 = rH.fin.anos[1];
     perto('Hora Certa: ECR por kWh exibido = ECR do mês ÷ energia compensada', h27.ecrTarifa, h27.ecrMes / h27.compensadaMes, 1e-9);
-    perto('Hora Certa: a conta do cartão do ECR fecha (fator × benefício × kWh = ECR do mês)', 0.524 * (h27.ecrTarifa / 0.524) * h27.compensadaMes, h27.ecrMes, 1e-9);
+    perto('Hora Certa: a conta do cartão do ECR fecha (fator × benefício × kWh = ECR do mês)', 0.529 * (h27.ecrTarifa / 0.529) * h27.compensadaMes, h27.ecrMes, 1e-9);
     // migração v19: a configuração com o Fio B congelado passa a reajustar
     const S = App.Store, chaves = ['config', 'v'], guardado = {};
     chaves.forEach(function (k) { guardado[k] = localStorage.getItem('gsp.' + k); });
@@ -4639,7 +4642,7 @@
       cfg.premissas = Object.assign({}, cfg.premissas || {}, { reajustarTusd: false });
       localStorage.setItem('gsp.config', JSON.stringify(cfg));
       S.migrar(18);
-      ok('migração v19: configuração com o Fio B congelado passa a reajustar com a tarifa', S.configBruta().premissas.reajustarTusd === true && localStorage.getItem('gsp.v') === '20');
+      ok('migração v19: configuração com o Fio B congelado passa a reajustar com a tarifa', S.configBruta().premissas.reajustarTusd === true && localStorage.getItem('gsp.v') === '21');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -4679,6 +4682,85 @@
     const ref = C.anoReferencia(rO.fin);
     ok('auditoria — controle de injeção na Hora Certa: a linha da proposta repete a conta e a economia do ano de referência', rO.otimizacao &&
       Math.abs(rO.otimizacao.solucoes[0].contaCom - ref.contaCom) < 1e-9 && Math.abs(rO.otimizacao.solucoes[0].economiaMes - ref.economiaMes) < 1e-9);
+  })();
+
+  // ---------------------------------------------------------------- revisão de dezembro/2026: fator do ECR de 2027, Limite 1 da compensação e casos de referência
+  (function () {
+    const prem = D.premissas, FE = prem.ecr.fator;
+    ok('ECR: fator de fábrica = 52,9%, o aprovado pela ANEEL para a MMGD em 2027', FE === 0.529 && /REH 3\.624\/2026/.test(prem.ecr.fonte));
+    // Cemig B1 e Light, sem tributos: contas publicadas pela Energês (75% do Fio B de 2027 e fator de 52,9%)
+    const ecr = function (scee, fioB) { return E.ecrTarifa({ fator: 0.529, inicio: 2027, tarifaSCEE: scee }, 2027, 0, fioB, 0.75, 1, 1); };
+    perto('Energês, Cemig convencional: ECR de R$ 223,44 em 1.000 kWh compensados', 1000 * ecr(0.59308 + 0.03044, 0.26819), 223.44, 0.01);
+    perto('Energês, Cemig convencional: R$ 111,72 em 500 kWh', 500 * ecr(0.59308 + 0.03044, 0.26819), 111.72, 0.01);
+    perto('Energês, Light convencional: R$ 247,39 em 1.000 kWh', 1000 * ecr(0.63667, 0.22535), 247.39, 0.02);
+    const cfgP = { fator: 0.529, inicio: 2027 }, fbC = { fp: 0.15823, i: 0.47470, p: 0.79117 }, scC = { fp: 0.48344, i: 0.88659, p: 1.28973 };
+    const eP = { fp: E.ecrPosto(cfgP, 2027, scC.fp, fbC.fp, 0.75, 1, 1), i: E.ecrPosto(cfgP, 2027, scC.i, fbC.i, 0.75, 1, 1), p: E.ecrPosto(cfgP, 2027, scC.p, fbC.p, 0.75, 1, 1) };
+    const fb75 = { fp: fbC.fp * 0.75, i: fbC.i * 0.75, p: fbC.p * 0.75 };
+    const tCe = { grupo: 'B', modalidade: 'horacerta', ponta: 1.73379, inter: 1.15142, fp: 0.74827, conv: 0.90329, referencia: 0.74827 };
+    const cE = E.conta(tCe, { p: 0, i: 0, fp: 0 }, null, { disp: 100, cosip: 0, compensada: 1000, compPostos: { fp: 800, i: 50, p: 150 }, fioBPostos: fb75, ecrPostos: eP }, prem);
+    ok('Energês, Cemig na Hora Certa (800, 50 e 150 kWh): Fio B de R$ 201,75, ECR de R$ 223,66 e total de R$ 425,41', Math.abs(cE.fioBCalculado - 201.75) < 0.02 &&
+      Math.abs(cE.ecr - 223.66) < 0.02 && Math.abs(cE.total - 425.41) < 0.03, [cE.fioBCalculado, cE.ecr, cE.total]);
+
+    // Limite 1 com as tarifas da Energisa MS (sem tributos): 300 kWh da rede, trifásico (100 kWh)
+    const C0 = 0.9866, P = 0.34613 * 0.75, EC = ecr(0.66201 + 0.0378, 0.34613);
+    const tEm = { grupo: 'B', modalidade: 'conv', conv: C0, referencia: C0 };
+    const roda = function (kwh, inj, comEcr, regra) {
+      const ap = E.aplicar(tEm, { p: 0, i: 0, fp: kwh }, null, { G: inj, s: 0 }, null);
+      const ct = E.contaCompensada(tEm, ap, { disp: 100, cosip: 0, fioBTarifa: P, ecrTarifa: comEcr ? EC : 0, regra: regra || 'maior' }, prem);
+      return { ap: ap, ct: ct };
+    };
+    const x300 = 200 * C0 / (C0 - P), a = roda(300, 320, true), s0 = roda(300, 320, false);
+    perto('Limite 1: compensa (consumo − disponibilidade) × tarifa ÷ (tarifa − Fio B)', a.ap.compensada, x300, 1e-9);
+    perto('Limite 1: o restante fica como crédito (nada se perde)', a.ap.compensada + a.ap.creditoSobra, 320, 1e-9);
+    perto('Limite 1: conta = custo de disponibilidade + ECR da energia compensada (art. 310-A, § 3º)', a.ct.total, 100 * C0 + x300 * EC, 1e-9);
+    ok('Limite 1: sem o ECR a conta não muda (custo de disponibilidade) e o mínimo é indicado', Math.abs(s0.ct.total - 100 * C0) < 1e-9 && s0.ct.minimo && a.ct.minimo && s0.ct.kwhFaturado === 100);
+    const g = roda(900, 900, true);
+    ok('Limite 1: com o Fio B acima do mínimo, compensa tudo como antes', g.ap.compensada === 900 && g.ap.creditoSobra === 0 && g.ap.semLimite === undefined && !g.ct.minimo &&
+      Math.abs(g.ct.total - 900 * (P + EC)) < 1e-9);
+    const q = roda(80, 200, true);
+    ok('Limite 1: consumo abaixo da disponibilidade não compensa nada nem paga ECR', q.ap.compensada < 1e-9 && Math.abs(q.ap.creditoSobra - 200) < 1e-9 && Math.abs(q.ct.total - 100 * C0) < 1e-9);
+    const d = roda(300, 320, true, 'disponibilidade');
+    perto('regra "disponibilidade + Fio B": o ECR incide só sobre os 200 kWh que passam da disponibilidade', d.ct.total, 100 * C0 + 200 * (P + EC), 1e-9);
+    // Hora Certa: desfaz na ordem inversa da compensação e a conta fecha no custo de disponibilidade pela convencional
+    const em = D.concessionarias.find(function (c) { return c.id === 'energisa-ms'; });
+    const tH = E.tarifasHoraCerta(em, 'B1'), pf = function (v) { return { fp: v.fp * 0.75, i: v.i * 0.75, p: v.p * 0.75 }; };
+    const rodaH = function (kwh, G, k) {
+      const ap = E.aplicar(tH, E.consumoHoraCerta(kwh, 0.103, 0.07), null, { G: G, s: 0 }, null), antes = U.clone(ap.compPostos);
+      const e1 = {}; ['fp', 'i', 'p'].forEach(function (x) { e1[x] = E.ecrPosto(cfgP, 2027, tH.sceePostos[x], tH.fioBPostos[x], 0.75, 1, 1) * k; });
+      const ex = { disp: 100, cosip: 0, fioBPostos: pf(tH.fioBPostos), ecrPostos: e1, regra: 'maior' };
+      return { ap: ap, antes: antes, ct: E.contaCompensada(tH, ap, ex, prem) };
+    };
+    const h1 = rodaH(250, 400, 1), h0 = rodaH(250, 400, 0);
+    ok('Limite 1 na Hora Certa: a conta sem o ECR é o custo de disponibilidade pela convencional, e o intermediário e a ponta são os primeiros a deixar de compensar',
+      Math.abs(h0.ct.total - 100 * tH.conv) < 1e-9 && h1.ct.minimo && h1.ap.compPostos.i <= h1.antes.i && h1.ap.compPostos.fp <= h1.antes.fp &&
+      (h1.ap.compPostos.fp === h1.antes.fp || h1.ap.compPostos.p < 1e-9), [h1.antes, h1.ap.compPostos]);
+    perto('Limite 1 na Hora Certa: créditos usados + guardados = injetado', h1.ap.compensada + h1.ap.creditoSobra, 400, 1e-9);
+    perto('Limite 1 na Hora Certa: créditos por posto somam a energia compensada', h1.ap.creditoPostos.fp + h1.ap.creditoPostos.i + h1.ap.creditoPostos.p, h1.ap.compensada, 1e-9);
+
+    // proposta: aviso do fator da prévia nas propostas já feitas e fonte que acompanha a troca do fator
+    const PREVIA = 'prévia da ANEEL para 2027 (NT 192/2026)';
+    const comFator = function (f) {
+      const cx = ctxReferencia(), pr = U.clone(cx.premissas); pr.ecr = Object.assign({}, pr.ecr, { fator: f, fonte: PREVIA });
+      return C.calcular(Object.assign(propostaReferencia(cx), { ecrModo: 'incluso', premissas: pr }), cx);
+    };
+    const rP = comFator(0.524), rN = comFator(0.529), avisoP = function (r) { return r.alertas.some(function (x) { return /fator da prévia \(52,4%\)\. A ANEEL aprovou 52,9%/.test(x.msg); }); };
+    ok('ECR: proposta com o fator da prévia mantém os números e avisa; com o fator trocado, a fonte acompanha', rP.fin.ecr.fator === 0.524 && avisoP(rP) && !avisoP(rN) && rN.ecr.fonte === prem.ecr.fonte);
+
+    // migração v21
+    const S = App.Store, velho = localStorage.getItem('gsp.config'), vv = localStorage.getItem('gsp.v');
+    try {
+      const mig = function (e) {
+        const cfg = JSON.parse(velho || '{}'); cfg.premissas = Object.assign({}, cfg.premissas || {}, { ecr: e });
+        localStorage.setItem('gsp.config', JSON.stringify(cfg)); S.migrar(20);
+        return S.configBruta().premissas.ecr;
+      };
+      const m1 = mig({ padrao: 'incluso', fator: 0.524, inicio: 2027, parcelaSCEE: 0.7, fonte: PREVIA }), m2 = mig({ padrao: 'nao', fator: 0.45, inicio: 2027, parcelaSCEE: 0.7, fonte: PREVIA });
+      ok('migração v21: o fator da prévia passa a 52,9% com a nova fonte, sem mexer na escolha; o fator editado fica', m1.fator === 0.529 && m1.fonte === prem.ecr.fonte && m1.padrao === 'incluso' &&
+        m2.fator === 0.45 && m2.fonte === PREVIA);
+    } finally {
+      if (velho == null) localStorage.removeItem('gsp.config'); else localStorage.setItem('gsp.config', velho);
+      if (vv == null) localStorage.removeItem('gsp.v'); else localStorage.setItem('gsp.v', vv);
+    }
   })();
 
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };

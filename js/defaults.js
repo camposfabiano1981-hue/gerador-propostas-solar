@@ -147,17 +147,19 @@ window.App = window.App || {};
     // ECR — Encargo Complementar de Recursos (Lei 15.269/2025, art. 7º; REN ANEEL 1.176/2026): a parte do benefício tarifário do SCEE
     // que a CDE deixa de custear passa a ser cobrada do consumidor-gerador (GD II e GD III) sobre a energia compensada; os créditos não o abatem.
     // ECR (R$/kWh) = fator × (tarifa SCEE − Fio B já pago); tarifa SCEE = TUSD + TE sem a parcela de energia (em branco: parcelaSCEE × tarifa).
+    // fator: 52,9% para a MMGD em 2027 (R$ 4,50 bi pagos pelos beneficiários, aprovado pela ANEEL em 15/12/2026; a prévia da NT 192/2026 era 52,4%).
+    // A ANEEL pode revisá-lo no ano, conforme o orçamento da CDE (REN 1.190/2026).
     // padrao: escolha das novas propostas — 'nao' (não incluir), 'incluso' (nos cálculos) ou 'comparativo' (só a página com o efeito)
-    ecr: { padrao: 'nao', fator: 0.524, inicio: 2027, parcelaSCEE: 0.70, fonte: 'prévia da ANEEL para 2027 (NT 192/2026)' },
+    ecr: { padrao: 'nao', fator: 0.529, inicio: 2027, parcelaSCEE: 0.70, fonte: 'ANEEL, orçamento da CDE de 2027 (REH 3.624/2026)' },
     // Controle de injeção (página opcional da proposta): a menor injeção na rede para a menor fatura, sem sair da compensação.
     // gestaoPontos: consumo comandado no horário de sol (automação e hábitos), em fração da geração, quando a proposta não informa as cargas;
     // kitGestao: medidor inteligente + relés, ao cliente. Bateria: módulo LiFePO4 48 V instalado e acréscimo do inversor híbrido por kW, ao cliente.
     otimizacao: { padrao: 'nao', gestaoPontos: 0.25, kitGestao: 1500, bateriaKwh: 5.12, bateriaPreco: 9000, hibridoPorKw: 1000, maxModulos: 6 },
-    // Tarifa Hora Certa (ANEEL, aprovada em 11/12/2026): baixa tensão com três postos (ponta de 3 h no início da noite, intermediário 1 h antes
+    // Tarifa Hora Certa (REN ANEEL 1.192/2026): baixa tensão com três postos (ponta de 3 h no início da noite, intermediário 1 h antes
     // e 1 h depois, fora de ponta no resto e nos fins de semana). Entrada automática por etapas de consumo médio (abril de cada ano) e, para
     // novas conexões de geração distribuída, a partir de 90 dias da publicação, sem opção de saída. padrao: 'auto' | 'sempre' | 'nao'.
     // Perfis: parcela do consumo mensal na ponta e no intermediário, quando a proposta não informa (residencial ≈ simulação da ANEEL).
-    // Tarifa Hora Certa (ANEEL, 11/12/2026; NT Conjuntas 14 e 18/2026): novas conexões de GD a partir de 05/04/2027 entram já, sem saída;
+    // Tarifa Hora Certa (REN ANEEL 1.192/2026; NT Conjuntas 14 e 18/2026): novas conexões de GD a partir de 05/04/2027 entram já, sem saída;
     // as demais, por etapa — pela média mensal do ano de referência (ref1..3): consumo da rede (sem o autoconsumo) ou injeção, o que for maior.
     // Quem entra por etapa pode ficar até `planaAnos` anos na tarifa plana temporária (`plana` acima da convencional: 3,4% a 5,2%).
     // Perfil médio de consumo por posto (ANEEL, NT 18/2026, Tabela 8: B1 10,3%, B2 10,2% e B3 10,8% na ponta).

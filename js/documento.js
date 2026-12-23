@@ -877,6 +877,8 @@ window.App = window.App || {};
       b.push(tabela([{ t: 'Comparativo', w: 3960 },
         { t: ecrIncl ? 'Sem o ECR' : 'Sem o ECR (esta proposta)', w: 2700, jc: 'right', fill: ecrIncl ? '64748B' : '2563EB' },
         { t: ecrIncl ? 'Com o ECR (esta proposta)' : 'Com o ECR (estimativa)', w: 2700, jc: 'right', fill: ecrIncl ? '2563EB' : '64748B' }], linE, { sz: 19 }));
+      if (p1.minimo) b.push(T('Em ' + p1.ano + ', a compensação vai só até a conta chegar ao mínimo (custo de disponibilidade): o ECR incide apenas sobre a energia compensada até ali, ' +
+        'e o restante fica guardado como crédito (REN ANEEL 1.000/2021, arts. 310-A e 655-I).', { before: 80, after: 0 }, { color: CINZA, sz: 16 }));
       b.push(T('Fator de ' + pctTxt(ecrD.fator) + (ecrD.fonte ? ' — ' + ecrD.fonte : '') + '. O fator depende do orçamento da CDE e pode ser revisto pela ANEEL; ' +
         'nesta proposta ele foi mantido constante nos anos seguintes. ' +
         (ecrD.tarifaSCEE > 0 ? 'Tarifa SCEE de ' + U.brl(ecrD.tarifaSCEE) + '/kWh (TUSD + TE sem a parcela de energia), reajustada com a tarifa. '
@@ -891,7 +893,7 @@ window.App = window.App || {};
       const refConv = r.tarifas && r.tarifas.conv ? r.tarifas.conv : 0;
       const varConv = function (v) { return refConv > 0 ? (v >= refConv ? '+' : '−') + U.fmt(Math.abs(v / refConv - 1) * 100, 0) + '%' : '—'; };
       b.push(T('Tarifa Hora Certa na sua conta', { keepNext: true, quebra: true, before: 0, after: 100 }, { b: true, color: AZUL, sz: 26 }));
-      b.push(T('A ANEEL aprovou em 11/12/2026 a Tarifa Hora Certa, que substitui a Tarifa Branca: na baixa tensão, o preço da energia passa a variar com o horário — mais cara na ponta ' +
+      b.push(T('A Tarifa Hora Certa (REN ANEEL 1.192/2026) substitui a Tarifa Branca: na baixa tensão, o preço da energia passa a variar com o horário — mais cara na ponta ' +
         '(3 horas no início da noite), intermediária na hora antes e na hora depois, e mais barata no resto do dia, nos fins de semana e nos feriados. A entrada é automática, em etapas ' +
         'pela média mensal de consumo — para quem já tem geração, pela energia puxada da rede ou pela injetada —, e a geração conectada a partir de ' +
         U.dataBR(hcD.corte || '2027-04-05') + ' entra já, sem opção de saída.', { after: 80 }, { color: GRAFITE, sz: 17 }));
@@ -1173,8 +1175,8 @@ window.App = window.App || {};
       cons.push(comPassos ? 'Os prazos de cada etapa estão no passo a passo desta proposta.' : 'Após a aprovação, combinamos com você as datas de cada etapa.');
     } else {
     cons.push('A economia considera o consumo informado, a tarifa atual da ' + (conc || 'concessionária') + ', reajuste de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano' + (temFV ? ' e a cobrança gradual do Fio B prevista na Lei 14.300/2022' + (ecrIncl ? ', além do ECR' : '') + '.' : '.'));
-    if (hcD) cons.push((hcD.desde != null ? 'A partir de ' + hcD.desde + ', a conta segue a Tarifa Hora Certa (ANEEL, aprovada em 11/12/2026), com o consumo estimado por horário (' +
-      U.fmtSmart(hcD.perfil.p * 100, 1) + '% na ponta)' : 'Com o sistema, a conta continua na tarifa convencional; sem ele, entraria na Tarifa Hora Certa (ANEEL, aprovada em 11/12/2026) em ' +
+    if (hcD) cons.push((hcD.desde != null ? 'A partir de ' + hcD.desde + ', a conta segue a Tarifa Hora Certa (REN ANEEL 1.192/2026), com o consumo estimado por horário (' +
+      U.fmtSmart(hcD.perfil.p * 100, 1) + '% na ponta)' : 'Com o sistema, a conta continua na tarifa convencional; sem ele, entraria na Tarifa Hora Certa (REN ANEEL 1.192/2026) em ' +
       hcD.desdeSem + ', o que a economia estimada já considera') +
       '. Os horários e as tarifas são definidos pela distribuidora; mudanças neles alteram a economia estimada, mas não o preço, os equipamentos nem as garantias desta proposta.');
     if (ecrD) cons.push(ecrIncl

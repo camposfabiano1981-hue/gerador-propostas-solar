@@ -642,7 +642,7 @@ window.App = window.App || {};
   C._somarDias = somarDias;
 
   /**
-   * Tarifa Hora Certa (ANEEL, 11/12/2026; NT Conjuntas 14 e 18/2026) na proposta do grupo B convencional: a partir de que ano a conta passa
+   * Tarifa Hora Certa (REN ANEEL 1.192/2026; NT Conjuntas 14 e 18/2026) na proposta do grupo B convencional: a partir de que ano a conta passa
    * para a tarifa por horário, com e sem o sistema, por quê, as tarifas e os componentes por posto da concessionária (classe da proposta) e o
    * consumo dividido pelos postos (perfil informado ou o médio da classe). Modos: 'auto' (regras da ANEEL), 'sempre', 'ano' e 'nao'.
    * Regras ('auto'): a geração conectada a partir do corte (05/04/2027) entra já, sem opção de saída nem tarifa plana; a conectada antes entra
@@ -1019,6 +1019,11 @@ window.App = window.App || {};
       modo: modoEcr, fator: Math.max(0, U.numOr(prem.ecr.fator, 0)), inicio: parseInt(prem.ecr.inicio, 10) || 2027,
       tarifaSCEE: pos(p.tarifaSCEE) || (r.grupo === 'B' && conc && pos(conc.tarifaSCEE)) || 0, parcelaSCEE: Math.max(0, U.numOr(prem.ecr.parcelaSCEE, 0)), fonte: prem.ecr.fonte || ''
     };
+    // fator da prévia (NT 192/2026): fica nas propostas já feitas; o aviso mostra o fator aprovado. Fator já trocado: a fonte acompanha
+    if (r.ecr && /NT 192\/2026/.test(r.ecr.fonte)) {
+      if (Math.abs(r.ecr.fator - 0.524) < 1e-9) alerta('aviso', 'ECR com o fator da prévia (52,4%). A ANEEL aprovou ' + U.fmtSmart(D.premissas.ecr.fator * 100, 1) + '% para 2027: atualize o fator nesta proposta.');
+      else if (Math.abs(r.ecr.fator - D.premissas.ecr.fator) < 1e-9) r.ecr.fonte = D.premissas.ecr.fonte;
+    }
     if (r.ecr && !(r.ecr.fator > 0)) alerta('aviso', 'ECR escolhido na proposta, mas com fator zero: informe o fator em Premissas financeiras.');
     else if (r.ecr && !(r.ecr.tarifaSCEE > 0)) alerta('info', 'ECR: tarifa SCEE estimada em ' + U.fmtSmart(r.ecr.parcelaSCEE * 100, 1) + '% da tarifa. Informe a tarifa SCEE da resolução da ANEEL (TUSD + TE sem a parcela de energia) na proposta ou no cadastro da concessionária.');
     const cosipP = U.num(p.cosip);
@@ -1438,7 +1443,7 @@ window.App = window.App || {};
     const hcx = C.horaCerta(p, r, prem, conc, classe, anoBase);
     r.horaCerta = hcx && hcx.aplicavel ? hcx : null;
     if (hcx && !hcx.aplicavel && hcx.info) alerta('info', hcx.info);
-    // a outra unidade (beneficiária) na Hora Certa: junto com a geração nova, sem saída (ANEEL, 11/12/2026); senão, pela etapa do consumo dela
+    // a outra unidade (beneficiária) na Hora Certa: junto com a geração nova, sem saída (REN ANEEL 1.192/2026); senão, pela etapa do consumo dela
     const modoHC = p.horaCerta === 'auto' || p.horaCerta === 'sempre' || p.horaCerta === 'ano' ? p.horaCerta : 'nao';
     if (r.destinoCreditos && modoHC !== 'nao' && r.modalidade.id === 'conv') {
       const dcx = r.destinoCreditos, hcO = Object.assign({}, D.premissas.horaCerta, prem.horaCerta || {});
@@ -1861,7 +1866,7 @@ window.App = window.App || {};
       const contaCom = function (n) {
         const gm = n * wp / 1000 * r.hsp * 365 * prem.pr / 12;
         const ap = E.aplicar(r.tarifas, cp, r.demanda, { G: gm, s: r.simultaneidade }, null);
-        return E.conta(r.tarifas, ap.c, ap.d, { cosip: r.cosip, disp: r.disponibilidade, compensada: ap.compensada, fioBTarifa: r.tusdFioB * pct1, regra: prem.regraDisponibilidade, ecrTarifa: ecr1 }, prem).total;
+        return E.contaCompensada(r.tarifas, ap, { cosip: r.cosip, disp: r.disponibilidade, fioBTarifa: r.tusdFioB * pct1, regra: prem.regraDisponibilidade, ecrTarifa: ecr1 }, prem).total;
       };
       let nMin = r.nModulos;
       while (nMin > 1 && contaCom(nMin - 1) <= a1.contaCom + 0.5) nMin--;

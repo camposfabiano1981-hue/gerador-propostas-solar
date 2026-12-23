@@ -410,7 +410,7 @@
       const perfHC = /Rural/i.test(clsHC) ? [hcP.rurPonta, hcP.rurInter] : (/Residencial/i.test(clsHC) ? [hcP.resPonta, hcP.resInter] : [hcP.comPonta, hcP.comInter]);
       const comHC = p.horaCerta !== 'nao';
       c.appendChild(h('h4.secao-form', 'Tarifa Hora Certa (ANEEL)'));
-      c.appendChild(h('p.ajuda-sec', 'Aprovada em 11/12/2026: na baixa tensão, a energia fica mais cara na ponta (3 h no início da noite), intermediária na hora antes e na hora depois, ' +
+      c.appendChild(h('p.ajuda-sec', 'REN ANEEL 1.192/2026: na baixa tensão, a energia fica mais cara na ponta (3 h no início da noite), intermediária na hora antes e na hora depois, ' +
         'e mais barata no resto do dia e nos fins de semana. Entrada automática por etapas — média a partir de ' + U.fmt(U.numOr(hcP.kwh1, 1800), 0) + ' kWh/mês em abril de ' + hcP.ano1 + ', ' +
         U.fmt(U.numOr(hcP.kwh2, 1000), 0) + ' em ' + hcP.ano2 + ' e ' + U.fmt(U.numOr(hcP.kwh3, 500), 0) + ' em ' + hcP.ano3 + '; com geração já ligada, conta a energia puxada da rede ou a injetada, ' +
         'e dá para ficar ' + U.fmt(U.numOr(hcP.planaAnos, 3), 0) + ' anos na tarifa plana temporária. A geração conectada a partir de ' + U.dataBR(hcP.corteNovasGD) +
@@ -420,7 +420,7 @@
           { v: 'auto', t: 'Automático (regras da ANEEL)' }, { v: 'sempre', t: 'Desde o início' }, { v: 'ano', t: 'A partir de um ano' }, { v: 'nao', t: 'Não considerar' }] },
         p.horaCerta === 'ano' ? { k: 'horaCertaAno', label: 'A partir de', type: 'int', suffix: '(ano)' } : null,
         p.horaCerta === 'auto' ? { k: 'horaCertaAmpliacao', label: 'Ampliação de usina já conectada', type: 'checkbox',
-          help: 'A ampliação não conta como nova geração (ANEEL, 11/12/2026): vale a regra da usina existente.' } : null,
+          help: 'A ampliação não conta como nova geração (REN ANEEL 1.192/2026): vale a regra da usina existente.' } : null,
         p.horaCerta === 'auto' ? { k: 'horaCertaConexao', label: 'Conexão prevista', type: 'date',
           help: 'Ligação do sistema pela distribuidora. Em branco = data da proposta + ' + U.fmt(U.numOr(hcP.diasConexao, 60), 0) + ' dias. A partir de ' + U.dataBR(hcP.corteNovasGD) + ', entra já na Hora Certa.' } : null,
         comHC ? { k: 'horaCertaPonta', label: 'Consumo na ponta', type: 'pct', suffix: '% do mês', placeholder: U.fmt(U.numOr(perfHC[0], 0.1) * 100, 1), help: 'Em branco = perfil médio da classe (ANEEL).' } : null,
@@ -1060,7 +1060,7 @@
         const sceeConc = grupoA() ? 0 : U.numOr(concE.tarifaSCEE, 0);
         c.appendChild(h('h4.secao-form', 'ECR — Encargo Complementar de Recursos'));
         c.appendChild(h('p.ajuda-sec', 'Lei 15.269/2025 e REN ANEEL 1.176/2026: a partir de 2027, parte do desconto da energia compensada (GD II e GD III) passa a ser cobrada de quem gera. ' +
-          'Incide só sobre a energia compensada; os créditos não o abatem. Clientes GD I (pedido até 07/01/2023) não pagam, salvo em distribuidoras com mercado abaixo de 700 GWh/ano.'));
+          'Incide só sobre a energia compensada, que vai até a conta chegar ao custo de disponibilidade; os créditos não o abatem. Clientes GD I (pedido até 07/01/2023) não pagam, salvo em distribuidoras com mercado abaixo de 700 GWh/ano.'));
         c.appendChild(UI.grade([
           { k: 'ecrModo', label: 'ECR nesta proposta', type: 'select', cls: 'span2', options: [
             { v: 'nao', t: 'Não incluir' },
@@ -1068,7 +1068,7 @@
             { v: 'comparativo', t: 'Só mostrar o comparativo' }],
             help: p.ecrModo === 'incluso' ? 'Conta, economia, payback e TIR com o ECR, e uma página explicando o encargo.'
               : (p.ecrModo === 'comparativo' ? 'Valores sem o ECR e uma página com o efeito estimado do encargo.' : 'A proposta não menciona o ECR.') },
-          comEcr ? { k: 'premissas.ecr.fator', label: 'Fator ECR', type: 'pct', help: 'Parcela do benefício cobrada. Prévia da ANEEL para 2027: 52,4%.' } : null,
+          comEcr ? { k: 'premissas.ecr.fator', label: 'Fator ECR', type: 'pct', help: 'Parcela do benefício cobrada. Aprovado pela ANEEL para 2027: 52,9%; pode ser revisto no ano.' } : null,
           comEcr ? { k: 'premissas.ecr.inicio', label: 'Cobrança a partir de', type: 'int', suffix: '(ano)' } : null,
           comEcr ? { k: 'tarifaSCEE', label: 'Tarifa SCEE (TUSD + TE sem energia)', type: 'number', prefix: 'R$', suffix: '/kWh',
             placeholder: sceeConc > 0 ? String(sceeConc).replace('.', ',') : '',
