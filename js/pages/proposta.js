@@ -145,7 +145,7 @@
       sujo = true;
       const reDesenho = {
         tipoSistema: ['sistema', 'hibrido', 'cenarios', 'materiais', 'ident', 'local', 'consumo', 'financeiro'], topologia: ['sistema', 'materiais'],
-        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'], otimizacao: ['financeiro'], destinoCreditos: ['financeiro'], horaCerta: ['consumo'],
+        ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'], detalheRegras: ['financeiro'], otimizacao: ['financeiro'], destinoCreditos: ['financeiro'], horaCerta: ['consumo'],
         localidadeId: ['local'], concessionariaId: ['local'], classe: ['local', 'consumo'],
         modalidade: ['local', 'consumo', 'cenarios'], bessComFV: ['sistema', 'cenarios', 'materiais'],
         consumoModo: ['consumo'], clienteId: ['cliente'], precoModo: ['materiais'], kitManual: ['materiais'], data: ['ident'],
@@ -1053,6 +1053,7 @@
       if (!ehOg()) {
         // ECR (Lei 15.269/2025): escolha de cada proposta; as propostas antigas ficam sem o encargo
         if (!p.ecrModo) p.ecrModo = 'nao';
+        if (p.detalheRegras !== 'completo') p.detalheRegras = 'resumo';
         p.premissas.ecr = Object.assign({}, D.premissas.ecr, (S.config().premissas || {}).ecr || {}, p.premissas.ecr || {});
         const concE = ctx.concessionarias.find(function (x) { return x.id === p.concessionariaId; }) || {};
         const comEcr = p.ecrModo !== 'nao';
@@ -1066,13 +1067,17 @@
             { v: 'nao', t: 'Não incluir' },
             { v: 'incluso', t: 'Incluir nos cálculos' },
             { v: 'comparativo', t: 'Só mostrar o comparativo' }],
-            help: p.ecrModo === 'incluso' ? 'Conta, economia, payback e TIR com o ECR, e uma página explicando o encargo.'
-              : (p.ecrModo === 'comparativo' ? 'Valores sem o ECR e uma página com o efeito estimado do encargo.' : 'A proposta não menciona o ECR.') },
+            help: p.ecrModo === 'incluso' ? 'Conta, economia, payback e TIR já com o ECR.'
+              : (p.ecrModo === 'comparativo' ? 'Valores sem o ECR, e a proposta mostra o efeito estimado do encargo.' : 'A proposta não menciona o ECR.') },
           comEcr ? { k: 'premissas.ecr.fator', label: 'Fator ECR', type: 'pct', help: 'Parcela do benefício cobrada. Aprovado pela ANEEL para 2027: 52,9%; pode ser revisto no ano.' } : null,
           comEcr ? { k: 'premissas.ecr.inicio', label: 'Cobrança a partir de', type: 'int', suffix: '(ano)' } : null,
           comEcr ? { k: 'tarifaSCEE', label: 'Tarifa SCEE (TUSD + TE sem energia)', type: 'number', prefix: 'R$', suffix: '/kWh',
             placeholder: sceeConc > 0 ? String(sceeConc).replace('.', ',') : '',
-            help: sceeConc > 0 ? 'Em branco = a do cadastro da concessionária.' : 'Em branco = ' + U.fmtSmart(U.numOr(p.premissas.ecr.parcelaSCEE, 0) * 100, 1) + '% da tarifa (estimativa' + (grupoA() ? '; no grupo A, informe a da resolução' : '') + ').' } : null
+            help: sceeConc > 0 ? 'Em branco = a do cadastro da concessionária.' : 'Em branco = ' + U.fmtSmart(U.numOr(p.premissas.ecr.parcelaSCEE, 0) * 100, 1) + '% da tarifa (estimativa' + (grupoA() ? '; no grupo A, informe a da resolução' : '') + ').' } : null,
+          comEcr || (!grupoA() && p.horaCerta !== 'nao') ? { k: 'detalheRegras', label: 'ECR e Hora Certa na proposta', type: 'select', cls: 'span2', options: [
+            { v: 'resumo', t: 'Resumido (quadros curtos)' },
+            { v: 'completo', t: 'Detalhado (com tabelas)' }],
+            help: 'Os números são os mesmos; muda só o quanto a proposta explica ao cliente.' } : null
         ], p, mudou, 4));
         // créditos que sobram: acumulam nesta unidade (60 meses) ou vão para outra unidade do mesmo titular, na tarifa convencional dela
         if (!grupoA()) {

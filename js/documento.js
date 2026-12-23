@@ -734,6 +734,8 @@ window.App = window.App || {};
     const hcD = !og && temFV && r.horaCerta ? r.horaCerta : null; // Tarifa Hora Certa (a partir de hcD.desde)
     const ecrIncl = !!(ecrD && ecrD.modo === 'incluso');
     const pctTxt = function (v) { return U.fmtSmart(v * 100, 1) + '%'; };
+    // ECR e Hora Certa: resumidos em dois quadros curtos (padrão) ou com as páginas detalhadas (contas, postos e comparativos)
+    const regrasDet = p.detalheRegras === 'completo';
     if (!og) {
     abrir('Quanto você economiza', 'Valores estimados com a tarifa atual, reajuste de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano' + (temFV ? ' e as regras da Lei 14.300/2022' + (ecrIncl ? ' e do ECR (Lei 15.269/2025).' : '.') : '.'), true);
     const caixa = function (rot, valor, sub, fundo, cor, w) {
@@ -755,11 +757,26 @@ window.App = window.App || {};
     infos.push(['Por que a conta não zera?', grupoA
       ? 'No grupo A, a demanda contratada continua sendo cobrada, assim como a energia que não é compensada e a iluminação pública (COSIP).'
       : 'Mesmo gerando toda a energia, a ' + (conc || 'concessionária') + ' cobra um valor mínimo pela conexão (o custo de disponibilidade: ' + U.fmt(disp, 0) + ' kWh na ligação ' +
-        C.LIG_ADJ[r.ligacao] + ') e a prefeitura cobra a iluminação pública. É isso que sobra na conta' + (ecrIncl ? ', mais o ECR a partir de ' + ecrD.inicio + ' (veja adiante).' : '.')]);
+        C.LIG_ADJ[r.ligacao] + ') e a prefeitura cobra a iluminação pública. É isso que sobra na conta' + (ecrIncl ? ', mais o ECR a partir de ' + ecrD.inicio + (regrasDet ? ' (veja adiante).' : '.') : '.')]);
     if (temFV) infos.push(['O que é o Fio B?', 'É a parte da tarifa que paga o uso da rede. Pela Lei 14.300/2022, ela passa a ser cobrada aos poucos sobre a energia que vai para a rede e volta como crédito (' +
       C.fioBTexto(r.anoBase, prem, ', ') + '). Já está incluída nos números desta proposta.']);
+    if (ecrD && !regrasDet) {
+      const pE = ecrD.primeiro, sE = ecrD.sem.anos[pE.n - 1], cE = ecrD.com.anos[pE.n - 1];
+      infos.push(['O que é o ECR?', 'Novo encargo, a partir de ' + ecrD.inicio + ', sobre a energia que vai para a rede e volta como crédito. A energia usada na hora, com o sol, não paga. ' + (ecrIncl
+          ? 'Na sua conta: cerca de ' + reais(pE.ecrMes) + ' por mês em ' + pE.ano + ', já incluídos nesta proposta.'
+          : 'Esta proposta não inclui o ECR; com ele, a economia em ' + pE.ano + ' passaria de ' + reais(sE.economiaMes) + ' para ' + reais(cE.economiaMes) + ' por mês.')]);
+    }
+    if (hcD && !regrasDet) {
+      const cH = hcD.comparativo, dH = cH ? cH.hc.economiaMes - cH.conv.economiaMes : 0;
+      infos.push(['O que é a Tarifa Hora Certa?', hcD.desde != null
+        ? 'A partir de ' + hcD.desde + ', a energia da rede custa mais por 3 horas no início da noite (evite chuveiro e forno) e menos no resto do dia. ' +
+          (hcD.plana && hcD.plana.ate != null ? 'Dá para adiar até ' + hcD.plana.ate + '. ' : '') +
+          (cH ? (Math.abs(dH) < 0.5 ? 'A sua economia fica praticamente igual' : 'A sua economia fica cerca de ' + reais(Math.abs(dH)) + ' por mês ' + (dH < 0 ? 'menor' : 'maior') + ' em ' + cH.ano) +
+            ', já nos números desta proposta.' : 'Já está nos números desta proposta.')
+        : 'É a nova tarifa com preço por horário. Com o sistema, a sua conta continua na tarifa normal, com o mesmo preço o dia todo; sem ele, entraria na nova em ' + hcD.desdeSem + '.']);
+    }
     b.push(P([], { after: 120 }));
-    b.push(grade(infos, 2, function (x, w) {
+    b.push(grade(infos, infos.length === 3 ? 3 : 2, function (x, w) {
       return TC([T(x[0], { after: 40 }, { b: true, color: '92400E', sz: 21 }), T(x[1], null, { color: '57534E', sz: 17 })],
         { w: w, fill: 'FFFBEB', borda: { sz: 6, cor: 'FDE68A' }, mar: { t: 120, b: 120, l: 180, r: 140 }, vAlign: 'top' });
     }));
@@ -771,7 +788,10 @@ window.App = window.App || {};
       ? 'A tarifa sobe quase todo ano (aqui, ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano). Valores mensais médios, com impostos' + (r.cosip > 0 ? ' e a COSIP' : '') + ':'
       : (grupoA
         ? 'Valores mensais médios, com impostos e a COSIP. No grupo A, a conta com o sistema soma a energia, a demanda e o Fio B, que sobe aos poucos pela Lei 14.300/2022:'
-        : 'Valores mensais médios, com impostos. ' + (regraMaior
+        : 'Valores mensais médios, com impostos. ' + (regraMaior && !regrasDet && (ecrD || hcD)
+          ? 'Com o sistema, vale o maior entre o mínimo e a energia + Fio B (em negrito), mais ' + (ecrIncl ? 'o ECR e ' : '') + 'a COSIP' +
+            (hcD && hcD.desde != null ? '. Em roxo, os anos na Tarifa Hora Certa:' : ':')
+          : regraMaior
           ? 'Com o sistema, a conta é o maior valor entre o mínimo (disponibilidade) e a energia + Fio B (o que vale está em negrito; os dois não se somam), mais ' + (ecrIncl ? 'o ECR e ' : '') + 'a COSIP:'
           : 'Com o sistema, a conta soma o mínimo (disponibilidade), o Fio B (que sobe aos poucos pela Lei 14.300/2022)' + (ecrIncl ? ', o ECR' : '') + ' e a COSIP:')),
     { keepNext: true, after: 100 }, { color: GRAFITE, sz: 18 }));
@@ -809,6 +829,7 @@ window.App = window.App || {};
     colsT.forEach(function (c) { c.w = Math.round(c.w * 9360 / somaW); });
     colsT[colsT.length - 1].w += 9360 - colsT.reduce(function (s0, c) { return s0 + c.w; }, 0);
     const LCT = colsT.map(function (c) { return c.w; });
+    const padT = infos.length > 3 ? 60 : 75; // com quatro quadros, linhas um pouco mais baixas: a página inteira cabe em uma folha
     const linhasT = [TR(colsT.map(function (c) {
       return TC([T(c.t, { jc: c.jc || 'right', after: 0 }, { b: true, color: BRANCO, sz: 17 }), T(c.sub, { jc: c.jc || 'right' }, { color: 'E2E8F0', sz: 14 })],
         { w: c.w, fill: c.cor, borda: { sz: 4, cor: c.cor }, mar: { t: 80, b: 80, l: 100, r: 100 } });
@@ -818,14 +839,19 @@ window.App = window.App || {};
       linhasT.push(TR(colsT.map(function (c) {
         const x = c.v(a);
         return TC(T(x[0], { jc: c.jc || 'right' }, Object.assign({ sz: 20 }, x[1])),
-          { w: c.w, fill: c.verde ? (i % 2 ? 'E7F8EE' : 'F0FDF4') : (i % 2 ? 'F8FAFC' : BRANCO), borda: { sz: 4, cor: 'E2E8F0' }, mar: { t: 75, b: 75, l: 100, r: 100 } });
+          { w: c.w, fill: c.verde ? (i % 2 ? 'E7F8EE' : 'F0FDF4') : (i % 2 ? 'F8FAFC' : BRANCO), borda: { sz: 4, cor: 'E2E8F0' }, mar: { t: padT, b: padT, l: 100, r: 100 } });
       }), false, { naoQuebrar: true }));
     });
     linhasT.push(TR([TC(P([R('Somando os ' + f.anos.length + ' anos, a economia na conta de luz chega a ', { color: BRANCO, sz: 20 }), R(valorCurto(somaEco), { b: true, color: BRANCO, sz: 24 })], { jc: 'center' }),
       { w: 9360, span: colsT.length, fill: '15803D', borda: { sz: 4, cor: '15803D' }, mar: { t: 90, b: 90, l: 160, r: 160 } })], false, { naoQuebrar: true }));
     b.push(TBL(LCT, linhasT));
     const crS = r.creditosSobra;
-    if (temFV && crS) {
+    if (temFV && crS && !regrasDet) {
+      const eco25 = f.anos.reduce(function (s0, a) { return s0 + (a.economiaOutraMes || 0) * 12; }, 0);
+      b.push(T('Créditos que sobram: ' + U.fmt(crS.kwh, 0) + ' kWh por mês em ' + crS.ano + (crS.outra > 0.5
+        ? '; a outra unidade do titular usa ' + U.fmt(crS.outra, 0) + ' kWh: + ' + reais(crS.economiaOutra) + ' por mês lá (' + valorCurto(eco25) + ' em ' + f.anos.length + ' anos), fora desta tabela e já somados no retorno do investimento.'
+        : '. Valem por 60 meses e podem ir para outra unidade do mesmo titular.'), { before: 50, after: 0 }, { color: crS.outra > 0.5 ? '15803D' : 'B45309', sz: 15 }));
+    } else if (temFV && crS) {
       const ecoOutra25 = f.anos.reduce(function (s0, a) { return s0 + (a.economiaOutraMes || 0) * 12; }, 0);
       b.push(T(crS.outra > 0.5
         ? 'Créditos que sobram: ' + U.fmt(crS.kwh, 0) + ' kWh por mês em ' + crS.ano + '. Eles vão para a outra unidade do titular e abatem ' + U.fmt(crS.outra, 0) + ' kWh lá (+ ' +
@@ -837,9 +863,9 @@ window.App = window.App || {};
           '. Eles acumulam nesta unidade por até 60 meses e, como sobram todo mês, tendem a expirar; podem ir para outra unidade do mesmo titular.',
       { before: 50, after: 0 }, { color: crS.outra > 0.5 ? '15803D' : 'B45309', sz: 15 }));
     }
-    if (hcD && hcD.desde != null) b.push(T('Anos em roxo: Tarifa Hora Certa (a partir de ' + hcD.desde + ')' +
+    if (regrasDet && hcD && hcD.desde != null) b.push(T('Anos em roxo: Tarifa Hora Certa (a partir de ' + hcD.desde + ')' +
       (hcD.plana && hcD.plana.ate != null ? '; até ' + hcD.plana.ate + ', a tarifa plana temporária nos anos em que ela sai mais barata' : '') + ' — veja adiante.', { before: 40, after: 0 }, { color: '7C3AED', sz: 15 }));
-    if (ecrD) {
+    if (ecrD && regrasDet) {
       // página do ECR: o que é, a conta do encargo no primeiro ano em que ele vale e a comparação sem × com
       const p1 = ecrD.primeiro, s1 = ecrD.sem.anos[p1.n - 1], c1 = ecrD.com.anos[p1.n - 1];
       const benef1 = ecrD.fator > 0 ? p1.ecrTarifa / ecrD.fator : 0;
@@ -887,7 +913,7 @@ window.App = window.App || {};
         'Valores com impostos; o tratamento tributário do ECR ainda não foi definido. Usar a energia no horário de sol, ou guardá-la em baterias, reduz o ECR.',
       { before: 80, after: 40 }, { color: CINZA, sz: 16 }));
     }
-    if (hcD) {
+    if (hcD && regrasDet) {
       // Tarifa Hora Certa: o que é, quando entra, os postos e as tarifas, os créditos por posto e o comparativo com a convencional
       const tH = hcD.t, cpH = hcD.comparativo;
       const refConv = r.tarifas && r.tarifas.conv ? r.tarifas.conv : 0;
@@ -1175,11 +1201,19 @@ window.App = window.App || {};
       cons.push(comPassos ? 'Os prazos de cada etapa estão no passo a passo desta proposta.' : 'Após a aprovação, combinamos com você as datas de cada etapa.');
     } else {
     cons.push('A economia considera o consumo informado, a tarifa atual da ' + (conc || 'concessionária') + ', reajuste de ' + U.fmtSmart(prem.inflacaoTarifa * 100, 1) + '% ao ano' + (temFV ? ' e a cobrança gradual do Fio B prevista na Lei 14.300/2022' + (ecrIncl ? ', além do ECR' : '') + '.' : '.'));
-    if (hcD) cons.push((hcD.desde != null ? 'A partir de ' + hcD.desde + ', a conta segue a Tarifa Hora Certa (REN ANEEL 1.192/2026), com o consumo estimado por horário (' +
+    if (!regrasDet && (ecrD || hcD)) {
+      // uma consideração só para as duas regras: as premissas usadas e o que não muda na proposta
+      const nomes = [ecrD ? 'o ECR (REN ANEEL 1.176/2026)' : null, hcD ? 'a Tarifa Hora Certa (REN ANEEL 1.192/2026)' : null].filter(Boolean);
+      const base = [ecrD ? 'o fator de ' + pctTxt(ecrD.fator) + (ecrD.fonte ? ' (' + ecrD.fonte.replace(/\s*\(.*\)\s*$/, '') + ')' : '') : null, hcD && hcD.desde != null ? 'o consumo estimado por horário' : null].filter(Boolean);
+      const txR = 'As contas d' + nomes.join(' e d') + ' seguem as regras atuais' + (base.length ? ', com ' + base.join(' e ') : '') +
+        '. Se a ANEEL ou a distribuidora mudarem regras, valores ou horários, muda a economia estimada, mas não o preço, os equipamentos nem as garantias desta proposta.';
+      cons.push(txR);
+    }
+    if (hcD && regrasDet) cons.push((hcD.desde != null ? 'A partir de ' + hcD.desde + ', a conta segue a Tarifa Hora Certa (REN ANEEL 1.192/2026), com o consumo estimado por horário (' +
       U.fmtSmart(hcD.perfil.p * 100, 1) + '% na ponta)' : 'Com o sistema, a conta continua na tarifa convencional; sem ele, entraria na Tarifa Hora Certa (REN ANEEL 1.192/2026) em ' +
       hcD.desdeSem + ', o que a economia estimada já considera') +
       '. Os horários e as tarifas são definidos pela distribuidora; mudanças neles alteram a economia estimada, mas não o preço, os equipamentos nem as garantias desta proposta.');
-    if (ecrD) cons.push(ecrIncl
+    if (ecrD && regrasDet) cons.push(ecrIncl
       ? 'O ECR (Lei 15.269/2025 e REN ANEEL 1.176/2026) foi calculado com o fator de ' + pctTxt(ecrD.fator) + (ecrD.fonte ? ', ' + ecrD.fonte : '') +
         '. O fator é definido e revisado pela ANEEL; mudanças nele alteram a economia estimada, mas não o preço, os equipamentos nem as garantias desta proposta.'
       : 'Os valores desta proposta não incluem o ECR (Lei 15.269/2025 e REN ANEEL 1.176/2026); o efeito estimado, com o fator de ' + pctTxt(ecrD.fator) +

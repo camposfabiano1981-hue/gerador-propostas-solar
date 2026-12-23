@@ -4178,14 +4178,14 @@
 
     // documento da proposta
     const logo = { w: 1400, h: 752 };
-    const txI = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso' }), rInc, ctxE, ctxE.clientes[0], logo));
+    const txI = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso', detalheRegras: 'completo' }), rInc, ctxE, ctxE.clientes[0], logo));
     const tI = txI.join('\n');
     ok('proposta com o ECR incluso: coluna ECR na projeção da conta', txI.indexOf('ECR') >= 0 && txI.indexOf('encargo') >= 0 && /mais o ECR e a COSIP/.test(tI));
     ok('proposta com o ECR incluso: página "O ECR na sua conta" com a conta do encargo e o comparativo', txI.indexOf('O ECR na sua conta') >= 0 && txI.indexOf('Sem o ECR') >= 0 &&
       txI.indexOf('Com o ECR (esta proposta)') >= 0 && txI.indexOf('52,9%') >= 0 && /ECR pago em 25 anos/.test(tI) && /Os valores desta proposta já incluem o ECR/.test(tI));
     ok('proposta com o ECR incluso: considerações com o fator e a ressalva', /O ECR \(Lei 15\.269\/2025 e REN ANEEL 1\.176\/2026\) foi calculado com o fator de 52,9%/.test(tI) &&
       /não o preço, os equipamentos nem as garantias desta proposta/.test(tI) && /Lei 14\.300\/2022 e do ECR \(Lei 15\.269\/2025\)/.test(tI));
-    const txC = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo' }), rCmp, ctxE, ctxE.clientes[0], logo));
+    const txC = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo', detalheRegras: 'completo' }), rCmp, ctxE, ctxE.clientes[0], logo));
     const tC = txC.join('\n');
     ok('proposta só com o comparativo: sem a coluna ECR e com a página do efeito', txC.indexOf('encargo') < 0 && txC.indexOf('E o ECR? O efeito do novo encargo') >= 0 &&
       txC.indexOf('Sem o ECR (esta proposta)') >= 0 && txC.indexOf('Com o ECR (estimativa)') >= 0 && /não incluem o ECR; abaixo, o efeito estimado/.test(tC) && /Os valores desta proposta não incluem o ECR \(Lei 15\.269/.test(tC));
@@ -4275,7 +4275,7 @@
   (function () {
     const ctxE = ctxReferencia();
     const logo = { w: 1400, h: 752 };
-    const pI = Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso' }); // proposta de 2026, ECR a partir de 2027
+    const pI = Object.assign(propostaReferencia(ctxE), { ecrModo: 'incluso', detalheRegras: 'completo' }); // proposta de 2026, ECR a partir de 2027
     const rI = C.calcular(pI, ctxE), fI = rI.fin, a27 = fI.anos[1];
     ok('ano de referência: proposta de 2026 com o ECR incluído usa 2027, o 1º ano com o encargo', C.anoReferencia(fI) === a27 && a27.ano === 2027 && a27.ecrMes > 0);
     const rN = C.calcular(propostaReferencia(ctxE), ctxE), rC = C.calcular(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo' }), ctxE);
@@ -4298,7 +4298,7 @@
     const tN = textoModelo(App.Documento.montar(propostaReferencia(ctxE), rN, ctxE, ctxE.clientes[0], logo));
     const pct26 = Math.round(C.reducaoConta(rN.fin.anos[0]) * 100);
     ok('sem o ECR: capa e quadros continuam no 1º ano', (tN.indexOf('conta de luz ' + pct26 + '% menor') >= 0 || tN.indexOf('Conta ' + pct26 + '% menor') >= 0) && tN.indexOf('Conta hoje') >= 0 && tN.indexOf('Economia no 1º ano') >= 0);
-    const tC = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo' }), rC, ctxE, ctxE.clientes[0], logo));
+    const tC = textoModelo(App.Documento.montar(Object.assign(propostaReferencia(ctxE), { ecrModo: 'comparativo', detalheRegras: 'completo' }), rC, ctxE, ctxE.clientes[0], logo));
     ok('só o comparativo: destaques no 1º ano, sem o ECR, e a redução sem × com na página do ECR', tC.indexOf('Conta hoje') >= 0 && tC.indexOf('Redução da conta de luz em 2027') >= 0);
     // instalação criada da proposta: a mesma redução prevista
     const inst = App.Instalacao && App.Instalacao.deProposta ? App.Instalacao.deProposta(Object.assign(U.clone(pI), { id: 'p-ecr' }), Object.assign(ctxE, { clientes: ctxE.clientes })) : null;
@@ -4457,7 +4457,7 @@
       C.horaCerta({ horaCerta: 'sempre', data: '2026-12-14' }, { grupo: 'B', modalidade: { id: 'conv' }, consumoMedio: 650 }, prem, ctxHC.concessionarias[0], D.CLASSES.find(function (x) { return x.id === 'Comercial B3'; }), 2026).perfil.i === 0.076 &&
       enq(650, 650, { horaCertaPonta: 0.2 }).perfil.p === 0.2);
     // propostas completas
-    const pBase = function (x) { return Object.assign(propostaReferencia(ctxHC), x); };
+    const pBase = function (x) { return Object.assign(propostaReferencia(ctxHC), { detalheRegras: 'completo' }, x); };
     const hcDe = function (x) { return C.calcular(pBase(x), ctxHC).horaCerta; };
     ok('modos "desde o início", "a partir de um ano" e "não considerar"', hcDe({ horaCerta: 'sempre' }).desde === 2026 && hcDe({ horaCerta: 'ano', horaCertaAno: 2030 }).desde === 2030 &&
       !hcDe({ horaCerta: 'nao' }) && !hcDe({}) && !hcDe({ horaCerta: 'sempre' }).plana);
@@ -4568,7 +4568,7 @@
     // destino da sobra: sistema maior que o consumo (650 kWh/mês)
     const ctx = ctxReferencia();
     ctx.concessionarias = [Object.assign(U.clone(em), { id: 'c1' })];
-    const pB = function (x) { return Object.assign(propostaReferencia(ctx), { nModulos: 20 }, x); };
+    const pB = function (x) { return Object.assign(propostaReferencia(ctx), { nModulos: 20, detalheRegras: 'completo' }, x); };
     const rA = C.calcular(pB({}), ctx);
     ok('sobra de créditos todo mês: aviso para destinar a outra unidade ou reduzir o sistema', rA.creditosSobra && rA.creditosSobra.kwh > 100 &&
       rA.alertas.some(function (a) { return a.nivel === 'aviso' && /Sobram [\d.]+ kWh de crédito por mês em 2026/.test(a.msg) && /tendem a expirar/.test(a.msg); }), rA.creditosSobra);
@@ -4605,7 +4605,7 @@
     ok('ampliação de usina já conectada depois do corte: não é nova GD (regra da usina existente)', rAm.horaCerta && !rAm.horaCerta.novaGD &&
       /^ampliação de usina já conectada \(não conta como nova geração\)/.test(rAm.horaCerta.motivo), rAm.horaCerta && rAm.horaCerta.motivo);
     // Hora Certa: a tabela "Para onde vão os seus créditos"
-    const pY = Object.assign(propostaReferencia(ctx), { horaCerta: 'ano', horaCertaAno: 2031 });
+    const pY = Object.assign(propostaReferencia(ctx), { horaCerta: 'ano', horaCertaAno: 2031, detalheRegras: 'completo' });
     const rY = C.calcular(pY, ctx), aY = rY.fin.anos.find(function (x) { return x.ano === 2031; });
     const tx = textoModelo(App.Documento.montar(pY, rY, ctx, ctx.clientes[0], logo)), t = tx.join('\n');
     const kq = function (v) { return U.fmt(v || 0, 0) + ' kWh'; };
@@ -4761,6 +4761,36 @@
       if (velho == null) localStorage.removeItem('gsp.config'); else localStorage.setItem('gsp.config', velho);
       if (vv == null) localStorage.removeItem('gsp.v'); else localStorage.setItem('gsp.v', vv);
     }
+  })();
+
+  // ---------------------------------------------------------------- ECR e Hora Certa resumidos na proposta (padrão): dois quadros curtos, sem as páginas detalhadas
+  (function () {
+    const em = D.concessionarias.find(function (c) { return c.id === 'energisa-ms'; }), logo = { w: 1400, h: 752 };
+    const cx = ctxReferencia(); cx.concessionarias = [Object.assign(U.clone(em), { id: 'c1' })];
+    const texto = function (x) {
+      const pr = Object.assign(propostaReferencia(cx), x), r = C.calcular(pr, cx);
+      return { r: r, t: textoModelo(App.Documento.montar(pr, r, cx, cx.clientes[0], logo)).join('\n') };
+    };
+    const re = function (v) { return U.brl(Math.round(v)).replace(/,00$/, ''); };
+    const DET = /O ECR na sua conta|Benefício por kWh|Tarifa Hora Certa na sua conta|Os seus créditos na Hora Certa|Para onde vão os seus créditos|O que a Hora Certa muda|VPL em 25 anos\n|veja adiante|TE Energia/;
+    const a = texto({ ecrModo: 'incluso', horaCerta: 'ano', horaCertaAno: 2031 });
+    ok('resumo: um quadro para o ECR e outro para a Hora Certa, sem as páginas detalhadas', /O que é o ECR\?/.test(a.t) && /O que é a Tarifa Hora Certa\?/.test(a.t) && !DET.test(a.t), (a.t.match(DET) || [''])[0]);
+    ok('resumo: o quadro do ECR traz o valor do mês no 1º ano com o encargo', a.t.indexOf('Na sua conta: cerca de ' + re(a.r.fin.ecr.primeiro.ecrMes) + ' por mês em 2027, já incluídos nesta proposta') >= 0);
+    const cH = a.r.horaCerta.comparativo, dH = cH.hc.economiaMes - cH.conv.economiaMes;
+    ok('resumo: o quadro da Hora Certa diz quando entra e quanto muda a economia', /A partir de 2031, a energia da rede custa mais por 3 horas/.test(a.t) &&
+      a.t.indexOf('cerca de ' + re(Math.abs(dH)) + ' por mês ' + (dH < 0 ? 'menor' : 'maior') + ' em ' + cH.ano) >= 0, [dH, cH.ano]);
+    ok('resumo: uma consideração só, com o fator, as resoluções e a ressalva', (a.t.match(/As contas do ECR \(REN ANEEL 1\.176\/2026\) e da Tarifa Hora Certa \(REN ANEEL 1\.192\/2026\) seguem as regras atuais, com o fator de 52,9%/g) || []).length === 1 &&
+      /mas não o preço, os equipamentos nem as garantias desta proposta/.test(a.t) && !/foi calculado com o fator de/.test(a.t));
+    const b = texto({ ecrModo: 'incluso', horaCerta: 'ano', horaCertaAno: 2031, detalheRegras: 'completo' });
+    ok('resumo × detalhado: os mesmos números; o detalhado mantém as páginas e não repete os quadros', b.r.fin.vpl === a.r.fin.vpl && /O ECR na sua conta/.test(b.t) && /Tarifa Hora Certa na sua conta/.test(b.t) && !/O que é o ECR\?/.test(b.t));
+    const c = texto({ ecrModo: 'comparativo', horaCerta: 'nao' }), pC = c.r.fin.ecr.primeiro;
+    ok('resumo: "só o comparativo" mostra a economia sem e com o ECR em uma frase', c.t.indexOf('passaria de ' + re(c.r.fin.ecr.sem.anos[pC.n - 1].economiaMes) + ' para ' + re(c.r.fin.ecr.com.anos[pC.n - 1].economiaMes) + ' por mês') >= 0 &&
+      !/Tarifa Hora Certa/.test(c.t) && !DET.test(c.t));
+    const o = texto({ ecrModo: 'incluso', horaCerta: 'nao', nModulos: 20, destinoCreditos: 'outra', outraConsumo: 150, outraLigacao: 'mono', outraTarifa: 1.2813 }), cS = o.r.creditosSobra;
+    ok('resumo: créditos que vão para a outra unidade em uma linha, com o que ela usa de fato', cS && cS.outra > 0.5 && cS.outra < cS.kwh && o.t.indexOf('Créditos que sobram: ' + U.fmt(cS.kwh, 0) +
+      ' kWh por mês em ' + cS.ano + '; a outra unidade do titular usa ' + U.fmt(cS.outra, 0) + ' kWh: + ' + re(cS.economiaOutra) + ' por mês lá') >= 0);
+    const d = texto({ ecrModo: 'nao', horaCerta: 'nao' });
+    ok('resumo: sem o ECR e sem a Hora Certa, a proposta não os menciona', !/ECR|Hora Certa/.test(d.t));
   })();
 
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
