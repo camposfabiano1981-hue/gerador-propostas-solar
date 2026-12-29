@@ -557,7 +557,11 @@ window.App = window.App || {};
     /** Vista pronta: 'frente' (a água principal, em perspectiva) ou 'topo'. */
     function vista(q) {
       const asp = cam.aspect, alvo = centro(), dir = q === 'topo' ? new THREE.Vector3(0, 1, 0.002).normalize() : direcao(C.T.az - 24, 38);
-      const d = q === 'topo' ? distancia(dir, alvo, asp, 0.69, 0.85) : distancia(dir, alvo, asp, asp < 1.05 || asp >= 1.4 ? 0.95 : 0.84, asp < 1.05 ? 0.96 : 0.86);
+      let d = q === 'topo' ? distancia(dir, alvo, asp, 0.69, 0.85) : distancia(dir, alvo, asp, asp < 1.05 || asp >= 1.4 ? 0.95 : 0.84, asp < 1.05 ? 0.96 : 0.86);
+      // árvores e postes do lote também aparecem: a câmera recua (até 35%) e mira entre eles e a casa
+      d *= lim(Math.max.apply(null, ocupa(dir, alvo, d, asp).map(function (x) { return (x[3] - x[2]) / 2 / 0.95; })), 1, 1.35);
+      const m = desvio(dir, alvo, d, asp), lado = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
+      alvo.addScaledVector(lado, m[0]).addScaledVector(dir.clone().cross(lado), m[1]);
       ctl.minDistance = Math.min(7, d * 0.4); ctl.maxDistance = Math.max(62, d * 2.4);
       ctl.target.copy(alvo); cam.position.copy(alvo).addScaledVector(dir, d); ctl.update(); pedir();
     }
@@ -618,11 +622,14 @@ window.App = window.App || {};
 
     /* ---------------- fotos para a proposta */
 
-    /** Quanto puxar o centro da foto para o lado e para baixo (m), para caberem também os obstáculos do lote, sem cortar a casa. */
-    function desvio(dir, alv, d, asp) {
+    /**
+     * Onde a casa e os obstáculos do lote caem no quadro (−1 a 1): [para o lado, para cima], cada um com o mínimo e o máximo da casa e o
+     * mínimo e o máximo com os obstáculos. Prédio vizinho e o que está fora do lote não contam.
+     */
+    function ocupa(dir, alv, d, asp) {
       const tv = Math.tan(cam.fov / 2 * RAD), lado = new THREE.Vector3(0, 1, 0).cross(dir).normalize(), cima = dir.clone().cross(lado), t = C.T;
-      return [[lado, tv * asp, 0.4], [cima, tv, 0.3]].map(function (e) {
-        const x = [0, 0, 0, 0];                              // casa: mínimo e máximo; com os obstáculos: mínimo e máximo (−1 a 1 no quadro)
+      return [[lado, tv * asp], [cima, tv]].map(function (e) {
+        const x = [0, 0, 0, 0];
         const ver = function (u, v, y, r, i) {
           const q = S.noTerreno(t, u, v), p = new THREE.Vector3(q.x, y, q.z).sub(alv), z = (d - p.dot(dir)) * e[1], k = p.dot(e[0]);
           for (let j = i; j < 4; j += 2) { x[j] = Math.min(x[j], (k - r) / z); x[j + 1] = Math.max(x[j + 1], (k + r) / z); }
@@ -633,8 +640,15 @@ window.App = window.App || {};
           const q = S.noTerreno(t, o.u, o.v), y = S.alturaEm(t, C.ag, q.x, q.z);
           ver(o.u, o.v, T.noTelhado(o.tipo) ? y : 0.3, 0.3, 2); ver(o.u, o.v, T.noTelhado(o.tipo) ? y + (o.base || 0) + o.alt : o.alt * 0.75, o.tipo === 'arvore' ? o.copa / 2 : 0.4, 2);
         });
+        return x;
+      });
+    }
+    /** Quanto puxar o centro do quadro para o lado e para baixo (m), para caberem também os obstáculos do lote, sem cortar a casa. */
+    function desvio(dir, alv, d, asp) {
+      const tv = Math.tan(cam.fov / 2 * RAD), l = [[tv * asp, 0.4], [tv, 0.3]];
+      return ocupa(dir, alv, d, asp).map(function (x, i) {
         const s = (x[2] + x[3]) / 2 - (x[0] + x[1]) / 2;
-        return (s < 0 ? Math.max(s, x[1] - 0.95, -e[2]) : Math.min(s, x[0] + 0.95, e[2])) * d * e[1];
+        return (s < 0 ? Math.max(s, x[1] - 0.95, -l[i][1]) : Math.min(s, x[0] + 0.95, l[i][1])) * d * l[i][0];
       });
     }
     /** Foto de w × h (com o céu ao fundo), da direção dada; extra(ctx2d, w, h) desenha por cima. Devolve o JPEG (data URL). */
