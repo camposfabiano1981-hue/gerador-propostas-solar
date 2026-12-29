@@ -184,7 +184,9 @@ window.App = window.App || {};
           cil(o.id, o.x, o.z, y + o.base, y + o.base + o.alt, o.diam / 2);
           if (o.base > 0.05) caixa(o.id, o.x, o.z, y - 0.3, y + o.base, o.diam * 0.36, o.diam * 0.36, -T.az);
         } else if (o.tipo === 'chamine') caixa(o.id, o.x, o.z, y - 0.3, y + o.alt, o.lado / 2, o.lado / 2, -T.az);
-        else if (o.tipo === 'predio') caixa(o.id, o.x, o.z, 0, o.alt, o.larg / 2, o.prof / 2, -T.az);
+        else if (o.tipo === 'predio') {                       // até a altura do beiral, não alcança o telhado; giro: direção em relação à casa
+          if (o.alt > T.beiral + 0.01) caixa(o.id, o.x, o.z, 0, o.alt, o.larg / 2, o.prof / 2, -T.az - (o.giro || 0));
+        }
         else if (o.tipo === 'poste') cil(o.id, o.x, o.z, 0, o.alt, 0.13);
       });
       if (T.tipo === 'laje' && T.platibanda > 0) {
@@ -617,6 +619,7 @@ window.App = window.App || {};
       const base = f(q), k = micro ? 2 : 1;
       manda({ id: d.id, parte: 2, melhor: m, outra: f({ mods: por(melhor ? S.emBloco(pos, ids.length) : m), salto: salto }), base: base.total, nua: f(Object.assign({}, q, { solidos: sem(null) })).total,
         obst: d.obs.map(function (o) {
+          if (!sol.some(function (s) { return s.id === o.id; })) return { id: o.id, t: base.total, horas: new Array(24).fill(0) };
           const x = f(Object.assign({}, q, { solidos: sem(o) })), horas = new Array(24).fill(0);
           for (let i = 0; i < 12 * 24; i++) horas[i % 24] += x.mh[i * 3 + k] - base.mh[i * 3 + k];
           return { id: o.id, t: x.total, horas: horas };

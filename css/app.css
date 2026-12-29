@@ -1237,6 +1237,8 @@ tr.linha-cancelada td strong { text-decoration: line-through; }
 
 /* ------------------------------------------------------------ telhado 3D (sombras do ano no telhado da proposta) */
 .t3d { --t3d-perda: #F28A1A; --t3d-linha: #EEF2F7; display: grid; gap: 16px; }
+.t3d-mesa, .t3d-abas, .t3d-palco { scroll-margin-top: 12px; }
+@media (max-width: 960px) { .t3d-mesa, .t3d-abas, .t3d-palco { scroll-margin-top: 48px; } }
 .t3d .card { margin: 0; }
 .t3d .card h3 { margin-bottom: 10px; }
 .t3d [hidden] { display: none !important; }
@@ -1388,4 +1390,51 @@ tr.linha-cancelada td strong { text-decoration: line-through; }
   .t3d-ano { grid-template-columns: minmax(0, 1fr); }
   .t3d-palco { margin: 0 -16px; border-radius: 0; }
   .t3d-barra-usar { margin: 0 -16px; border-radius: 0; }
+}
+
+/* ---------- telhado pelo satélite */
+.t3d-satbox { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--azul-borda); border-radius: 10px; background: var(--azul-claro); }
+.t3d-satbox p { margin: 0; font-size: 13.5px; color: var(--texto-2); }
+.t3d-satbox .btn.primario { min-height: 44px; }
+.t3d-credito { margin: 0; font-size: 11.5px; color: var(--muted); text-align: right; }
+.t3d-vistas button.sat.novo { background: #F6A81C; color: #1F2937; }
+.t3d-pisos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.t3d-editor .t3d-pisos button { font-size: 13.5px; padding: 4px; }
+.t3d-editor .t3d-pisos button[aria-pressed=true] { background: #F6A81C; color: #1F2937; }
+.t3d-sat { width: min(1000px, 94vw); height: min(780px, 92vh); max-width: none; max-height: none; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: var(--card); color: var(--texto); }
+.t3d-sat[open] { display: flex; flex-direction: column; }
+.t3d-sat::backdrop { background: rgba(10, 18, 45, .6); }
+.t3d-sat header { display: grid; grid-template: "titulo busca sair" auto / auto minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 8px 8px 8px 16px; background: #0F1F4D; color: #fff; }
+.t3d-sat header b { grid-area: titulo; font-size: 17px; }
+.t3d-sat header form { grid-area: busca; justify-self: end; display: flex; gap: 6px; width: min(460px, 100%); margin: 0; }
+.t3d-sat header input { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: #fff; color: #10204a; font: inherit; font-size: 16px; }
+.t3d-sat header input::placeholder { color: #5b6783; opacity: 1; }
+.t3d-sat header button { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .16); color: #fff; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.t3d-sat header button:disabled { opacity: .5; }
+.t3d-sat header .sair { grid-area: sair; background: none; font-size: 18px; }
+.t3d-sat header :is(input, button):focus-visible { outline: 3px solid #F6A81C; outline-offset: 1px; }
+.t3d-sat-foto { position: relative; flex: 1 1 0; min-height: 0; background: #2b3327; overflow: hidden; }
+.t3d-sat-foto canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.t3d-sat-foto canvas:focus { outline: none; }
+.t3d-sat-foto canvas:focus-visible { outline: 3px solid #F6A81C; outline-offset: -3px; }
+.t3d-sat-foto .zoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 6px; }
+.t3d-sat-foto .zoom button { width: 44px; height: 44px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .94); color: #10204a; font-size: 22px; font-weight: 600; line-height: 1; cursor: pointer; }
+.t3d-sat-foto small { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 10px; font-size: 10.5px; line-height: 1.35; color: #fff; background: rgba(15, 31, 77, .72); pointer-events: none; }
+.t3d-sat-ficha { display: grid; gap: 10px; padding: 14px 16px 16px; }
+.t3d-sat-ficha p { margin: 0; color: var(--texto-2); }
+.t3d-sat-ficha .medidas { display: grid; gap: 2px; }
+.t3d-sat-ficha .medidas b { font-size: 26px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.t3d-sat-ficha .btn { min-height: 48px; font-size: 15px; justify-content: center; }
+.t3d-sat-ficha .t3d-opcoes button { min-height: 44px; }
+@media (max-height: 620px) { .t3d-sat-ficha .ajuda { display: none; } }
+@media (min-width: 701px) {
+  .t3d-sat[open] { display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto minmax(0, 1fr); }
+  .t3d-sat header { grid-column: 1 / -1; }
+  .t3d-sat-ficha { align-content: start; padding: 20px; }
+}
+@media (max-width: 700px) {
+  .t3d-sat { width: 100vw; height: 100dvh; border-radius: 0; margin: 0; }
+  .t3d-sat header { grid-template: "titulo sair" auto "busca busca" auto / minmax(0, 1fr) auto; gap: 2px 8px; padding: 4px 12px 10px 16px; }
+  .t3d-sat header form { width: 100%; }
+  .t3d-sat header .sair { margin-right: -8px; }
 }

@@ -1160,6 +1160,7 @@ window.App = window.App || {};
           (p.sombraModo === 'pagina' ? ' e a página das sombras fica fora da proposta' : '') + ' até você abrir o 3D e salvar de novo.');
       }
       if (!t3.ignorado && !t3.est.medido) alerta('aviso', 'Telhado 3D: as medidas do telhado ainda são as de exemplo. Informe as do local antes de enviar a proposta.');
+      if (!t3.ignorado && t3.est.medido === 'satelite') alerta('info', 'Telhado 3D: as medidas do telhado vieram do satélite. Confira na visita.');
       if (!t3.ignorado && t3.perda > 0.2) alerta('aviso', 'Telhado 3D: a sombra tira ' + U.fmt(t3.perda * 100, 0) + '% da geração. Avalie outro lugar para os módulos ou microinversores.');
     }
     r.geracaoAnual = r.kwp * r.hsp * 365 * prem.pr;

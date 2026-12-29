@@ -38,6 +38,9 @@ window.App = window.App || {};
   const n2 = function (x) { return Math.round(x * 100) / 100; };
   const soma = function (l) { return l.reduce(function (a, b) { return a + b; }, 0); };
 
+  /** Nome do obstáculo nas listas: os que vieram do satélite são "Vizinho" (casa ou prédio). */
+  T.nome = function (o) { return o.sat ? 'Vizinho' : T.NOMES[o.tipo]; };
+
   /** Obstáculos apoiados no telhado (a posição fica dentro da casa). */
   T.noTelhado = function (tipo) { return tipo === 'caixa' || tipo === 'chamine'; };
 
@@ -94,10 +97,13 @@ window.App = window.App || {};
     q.obs = (Array.isArray(q.obs) ? q.obs : []).filter(function (o) { return o && T.NOMES[o.tipo]; }).map(function (o) {
       const x = Object.assign(T.novoObstaculo(o.tipo, t), o);
       T.MEDIDAS[o.tipo].forEach(function (d) { x[d[0]] = lim(U.numOr(x[d[0]], d[2]), d[2], d[3]); });
+      if (x.giro != null) x.giro = lim(U.numOr(x.giro, 0), -45, 45);
       return T.dentro(x, t);
     });
     if (['bloco', 'melhor', 'mao'].indexOf(q.arr) < 0) q.arr = 'bloco';
     if (!Array.isArray(q.chaves)) q.chaves = null;
+    const s = q.sat;                                       // a casa escolhida na foto de satélite (App.Satelite)
+    q.sat = s && isFinite(s.lat) && isFinite(s.lon) ? { lat: +s.lat, lon: +s.lon, contorno: !!s.contorno, vistos: !!s.vistos } : null;
     return q;
   };
 
@@ -443,7 +449,7 @@ window.App = window.App || {};
     const c = T.culpados(est, micro), m = c.obst[0], o = m && est.obs.find(function (x) { return x.id === m.id; });
     if (m && m.frac >= 0.005) {
       const lado = T.lado(o, est.tel);
-      return 'A maior perda vem ' + DE[o.tipo] + (lado ? ' ' + lado : '') + (m.hora ? ', ' + m.hora : '') + '. ' +
+      return 'A maior perda vem ' + (o.sat ? 'da construção vizinha' : DE[o.tipo]) + (lado ? ' ' + lado : '') + (m.hora ? ', ' + m.hora : '') + '. ' +
         (o.tipo === 'arvore' ? 'Se ela crescer ou houver obra ao lado, a perda pode mudar.' : 'Se uma árvore crescer ou houver obra ao lado, a perda pode mudar.');
     }
     if (c.proprio >= 0.005) return 'A perda vem ' + (S.emSuporte(est.tel) ? 'da sombra de uma fileira de módulos na outra' + (est.tel.platibanda > 0 && est.tel.tipo === 'laje' ? ' e da mureta da laje' : '') : 'do próprio telhado') + '. Se uma árvore crescer ou houver obra ao lado, ela pode aumentar.';

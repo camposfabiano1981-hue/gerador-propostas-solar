@@ -116,10 +116,12 @@ window.App = window.App || {};
     luz.castShadow = true; luz.shadow.mapSize.set(2048, 2048); luz.shadow.normalBias = 0.04;
     cena.add(amb, luz, luz.target);
     const g = {};
-    ['lote', 'casa', 'mods', 'vagas', 'mapa', 'obst', 'arcos', 'dia', 'sol'].forEach(function (k) { g[k] = new THREE.Group(); cena.add(g[k]); });
+    ['lote', 'foto', 'casa', 'mods', 'vagas', 'mapa', 'obst', 'arcos', 'dia', 'sol'].forEach(function (k) { g[k] = new THREE.Group(); cena.add(g[k]); });
     const anis = Math.min(8, r.capabilities.getMaxAnisotropy()), letras = {}, cobre = {};
     let C = null, ids = [], mods = [], obs = [], medida = null, chaoDe = '', arcoDe = '', arcoFixo = '', pintado = '', alturaTela = 600, coberto = 0, vivo = true, sujo = false, visto = false, morta = false;
 
+    // foto de satélite no lugar do terreno desenhado (App.Satelite.chao): a mesma imagem cobre o chão e o telhado dos vizinhos
+    let fundo = null, fundoDe = '', fundoMapa = null, fundoR = 0;
     let semente = 7;
     const rnd = function () { return (semente = (semente * 16807) % 2147483647) / 2147483647; };
     const textura = function (c, rep) { const x = new THREE.CanvasTexture(c); if (rep) x.wrapS = x.wrapT = THREE.RepeatWrapping; x.anisotropy = anis; return x; };
@@ -140,7 +142,7 @@ window.App = window.App || {};
         f.traverse(function (x) {
           if (x.geometry && !x.isSprite && !x.geometry.userData.fixa) x.geometry.dispose();
           if (x.isInstancedMesh) x.dispose();
-          [].concat(x.material || []).forEach(function (m) { if (m.map && m.map.userData && m.map.userData.solta) m.map.dispose(); m.dispose(); });
+          [].concat(x.material || []).forEach(function (m) { [m.map, m.alphaMap].forEach(function (t) { if (t && t.userData && t.userData.solta) t.dispose(); }); m.dispose(); });
         });
       }
     }
@@ -179,10 +181,20 @@ window.App = window.App || {};
       cam.near = 0.5 * Math.min(4, medida.k); cam.far = Math.max(200, 330 * medida.k); cam.updateProjectionMatrix();
     }
 
-    /** O chão: lote com calçada e rua à frente da casa; no solo, só o campo. */
+    /** O chão: lote com calçada e rua à frente da casa; no solo, só o campo. Com os vizinhos do satélite, sem o lote de desenho (não é o deles). */
     function chao() {
-      const m = medida, solo = C.T.tipo === 'solo', a = [solo, m.k, m.lu, m.lt, m.lf, m.hu, m.hv].map(function (x) { return +(+x).toFixed(2); }).join();
-      g.lote.rotation.y = -C.T.az * RAD;
+      const m = medida, solo = C.T.tipo === 'solo', real = obs.some(function (x) { return x.sat; }), a = [solo, real, m.k, m.lu, m.lt, m.lf, m.hu, m.hv].map(function (x) { return +(+x).toFixed(2); }).join();
+      g.lote.rotation.y = -C.T.az * RAD; g.lote.visible = !fundo; g.foto.visible = !!fundo;
+      if (fundo) {
+        const L = Math.ceil(56 * m.k / 6) * 6, b = fundo.chave + '|' + L;
+        if (b === fundoDe) return;
+        fundoDe = b; fundoR = L; limpar(g.foto); if (fundoMapa) fundoMapa.dispose();
+        fundoMapa = textura(pano(1536, 1536, function (q, W) { fundo.pinta(q, W, L); }));
+        const fim = textura(pano(128, 128, function (q) { const d = q.createRadialGradient(64, 64, 42, 64, 64, 63); d.addColorStop(0, '#fff'); d.addColorStop(1, '#000'); q.fillStyle = d; q.fillRect(0, 0, 128, 128); })); fim.userData.solta = true;
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(2 * L, 2 * L).rotateX(-Math.PI / 2), cor(0xffffff, { map: fundoMapa, alphaMap: fim, transparent: true, emissive: 0x3a3a3a, emissiveMap: fundoMapa }));
+        p.receiveShadow = true; g.foto.add(p);
+        return;
+      }
       if (a === chaoDe) return;
       chaoDe = a; limpar(g.lote); semente = 7;
       const R = 38 * m.k, c = pano(1216, 1216, function (q, W, H) {
@@ -190,7 +202,7 @@ window.App = window.App || {};
         const ret = function (u0, v0, u1, v1, f) { q.fillStyle = f; q.fillRect(PX(u0), PY(v1), (u1 - u0) * k, (v1 - v0) * k); };
         ret(-R, -R, R, R, '#aebf8d');
         for (let i = 0; i < 5000; i++) { q.fillStyle = rnd() > 0.5 ? 'rgba(255,255,230,.12)' : 'rgba(70,95,45,.12)'; q.fillRect(rnd() * W, rnd() * H, 5, 5); }
-        if (solo) ret(-m.hu - 0.6, -m.hv - 0.6, m.hu + 0.6, m.hv + 0.6, '#cfc7b4');
+        if (solo || real) ret(-m.hu - 0.6, -m.hv - 0.6, m.hu + 0.6, m.hv + 0.6, solo ? '#cfc7b4' : '#d9d4c8');
         else {
           const f = m.lf;
           ret(-m.lu, -m.lt, m.lu, f, '#c0cf9f'); ret(-m.hu - 0.4, -m.hv - 1, m.hu + 0.4, m.hv + 1, '#d9d4c8');
@@ -208,7 +220,7 @@ window.App = window.App || {};
       const p = new THREE.Mesh(new THREE.PlaneGeometry(2 * R, 2 * R).rotateX(-Math.PI / 2), cor(0xffffff, { map: t, transparent: true }));
       p.receiveShadow = true; g.lote.add(p);
       // muros do lote: abaixo do telhado, não fazem sombra nos módulos
-      if (solo || C.T.beiral < 2.3) return;
+      if (solo || real || C.T.beiral < 2.3) return;
       const mv = (m.lf - m.lt) / 2, cv = m.lf + m.lt;
       [-1, 1].forEach(function (s) { bloco(g.lote, 0.15, 1.9, cv, s * m.lu, 0.95, -mv, 0xe9e1d2); });
       bloco(g.lote, 2 * m.lu, 1.9, 0.15, 0, 0.95, m.lt, 0xe9e1d2);
@@ -437,7 +449,19 @@ window.App = window.App || {};
             const q = janela.clone(); q.needsUpdate = true; q.repeat.set(Math.max(1, Math.round(n / 3)), Math.max(1, Math.round(x.alt / 3))); q.userData = { solta: true };
             return cor(0xffffff, { map: q });
           }, a = jan(x.larg), b = jan(x.prof), c = cor(0xbfb6a5);
+          const q = (C.T.az + (x.giro || 0)) * RAD, ar = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(x.larg, x.alt, x.prof)), new THREE.LineBasicMaterial({ color: 0x3f4a5f }));
           add(new THREE.BoxGeometry(x.larg, x.alt, x.prof), [b, b, c, c, a, a], x.alt / 2); raio = Math.hypot(x.larg, x.prof) / 2;
+          G.rotation.y = -q;
+          ar.position.y = x.alt / 2; ar.visible = false; ar.raycast = function () {}; G.add(ar);
+          G.userData.predio = { x: t.x, z: t.z, c: Math.cos(q), s: Math.sin(q), a: x.larg / 2, b: x.prof / 2, h: x.alt, mats: [a, b, c], arestas: ar, vidro: false };
+          if (x.sat && fundo && fundoMapa) {                     // o telhado do vizinho é o da foto, na altura informada
+            const P = [], V = [], topo = cor(0xffffff, { map: fundoMapa, emissive: 0x3a3a3a, emissiveMap: fundoMapa });
+            [[-1, 1], [1, 1], [1, -1], [-1, 1], [1, -1], [-1, -1]].forEach(function (e) {
+              const i = e[0] * x.larg / 2, j = e[1] * x.prof / 2, X0 = t.x + i * Math.cos(q) - j * Math.sin(q), Z0 = t.z + i * Math.sin(q) + j * Math.cos(q);
+              P.push(i, 0, j); V.push((X0 + fundoR) / (2 * fundoR), (fundoR - Z0) / (2 * fundoR));
+            });
+            add(malha(P, V), topo, x.alt + 0.02); G.userData.predio.mats.push(topo);
+          }
         }
         if (x.id === sel) {
           const q = new THREE.Mesh(new THREE.RingGeometry(raio + 0.25, raio + 0.6, 48).rotateX(-Math.PI / 2),
@@ -445,6 +469,31 @@ window.App = window.App || {};
           q.position.y = base ? base + 0.1 : 0.06; G.add(q);
         }
         g.obst.add(G);
+      });
+    }
+
+    /** Prédio entre a câmera e o telhado (com tudo, também as paredes) fica de vidro, com as arestas: o telhado e a sombra continuam à vista. */
+    function vidros(tudo) {
+      const l = g.obst.children.filter(function (G) { return G.userData.predio; }), o = cam.position, P = [];
+      if (!l.length) return;
+      [-0.8, 0, 0.8].forEach(function (i) { [-0.8, 0, 0.8].forEach(function (j) { const t = S.noTerreno(C.T, i * medida.hu, j * medida.hv); P.push([t.x, S.alturaEm(C.T, C.ag, t.x, t.z), t.z]); }); });
+      if (tudo) [-1, 1].forEach(function (i) { [-1, 0, 1].forEach(function (j) { const t = S.noTerreno(C.T, j * medida.hu, i * medida.hv); P.push([t.x, C.T.beiral, t.z], [t.x, C.T.beiral / 2, t.z]); }); });
+      l.forEach(function (G) {
+        const q = G.userData.predio, no = function (x, z) { return [(x - q.x) * q.c + (z - q.z) * q.s, (z - q.z) * q.c - (x - q.x) * q.s]; }, A = no(o.x, o.z);
+        const tapa = q.h > C.T.beiral && P.some(function (p) {   // a linha da câmera ao ponto do telhado atravessa a caixa do prédio?
+          const B = no(p[0], p[2]);
+          let de = 0, ate = 1;
+          return [[A[0], B[0], -q.a, q.a], [A[1], B[1], -q.b, q.b], [o.y, p[1], 0, q.h]].every(function (e) {
+            const d = e[1] - e[0];
+            if (Math.abs(d) < 1e-6) return e[0] > e[2] && e[0] < e[3];
+            const m = (e[2] - e[0]) / d, n = (e[3] - e[0]) / d;
+            de = Math.max(de, Math.min(m, n)); ate = Math.min(ate, Math.max(m, n));
+            return de < ate;
+          });
+        });
+        if (tapa === q.vidro) return;
+        q.vidro = q.arestas.visible = tapa;
+        q.mats.forEach(function (m) { m.transparent = tapa; m.opacity = tapa ? 0.3 : 1; m.depthWrite = !tapa; m.needsUpdate = true; });
       });
     }
 
@@ -555,13 +604,14 @@ window.App = window.App || {};
     let ctl = null, obser = null;
     const centro = function () { return new THREE.Vector3(0, medida.topo * 0.47, 0); };
     /** Vista pronta: 'frente' (a água principal, em perspectiva) ou 'topo'. */
-    function vista(q) {
+    function vista(q, longe) {
       const asp = cam.aspect, alvo = centro(), dir = q === 'topo' ? new THREE.Vector3(0, 1, 0.002).normalize() : direcao(C.T.az - 24, 38);
       let d = q === 'topo' ? distancia(dir, alvo, asp, 0.69, 0.85) : distancia(dir, alvo, asp, asp < 1.05 || asp >= 1.4 ? 0.95 : 0.84, asp < 1.05 ? 0.96 : 0.86);
       // árvores e postes do lote também aparecem: a câmera recua (até 35%) e mira entre eles e a casa
       d *= lim(Math.max.apply(null, ocupa(dir, alvo, d, asp).map(function (x) { return (x[3] - x[2]) / 2 / 0.95; })), 1, 1.35);
       const m = desvio(dir, alvo, d, asp), lado = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
       alvo.addScaledVector(lado, m[0]).addScaledVector(dir.clone().cross(lado), m[1]);
+      d *= longe || 1;
       ctl.minDistance = Math.min(7, d * 0.4); ctl.maxDistance = Math.max(62, d * 2.4);
       ctl.target.copy(alvo); cam.position.copy(alvo).addScaledVector(dir, d); ctl.update(); pedir();
     }
@@ -573,6 +623,7 @@ window.App = window.App || {};
       const p = cam.position, q = ctl.target, v = vivo && Math.atan2(p.y - q.y, Math.hypot(p.x - q.x, p.z - q.z)) < 64 * RAD;
       g.arcos.visible = g.dia.visible = g.sol.visible = v;
       if (v) afinar();
+      vidros();
       r.render(cena, cam);
       if (o.aoMover) o.aoMover();
     }
@@ -600,12 +651,18 @@ window.App = window.App || {};
       k.setFromCamera({ x: (ev.clientX - b.left) / b.width * 2 - 1, y: 1 - (ev.clientY - b.top) / b.height * 2 }, cam);
       return k;
     }
-    /** {obs: id do obstáculo} ou {pos: posição do telhado} no ponto tocado (o que estiver mais perto da câmera). */
-    function alvo(ev) {
+    /** {obs: id do obstáculo} ou {pos: posição do telhado} no ponto tocado (o mais perto da câmera; com atravessa, o prédio de vidro não conta). */
+    function alvo(ev, atravessa) {
       cena.updateMatrixWorld();                              // o que acabou de ser refeito ainda não foi desenhado: sem isto, estaria na origem
-      const k = raio(ev), h = k.intersectObjects(g.obst.children, true)[0], or = k.ray.origin, d = k.ray.direction;
+      const k = raio(ev), or = k.ray.origin, d = k.ray.direction;
       let m = { d: Infinity };
-      if (h) { let q = h.object; while (q && !q.userData.id) q = q.parent; if (q) m = { d: h.distance, obs: q.userData.id }; }
+      k.intersectObjects(g.obst.children, true).some(function (h) {
+        let q = h.object;
+        while (q && !q.userData.id) q = q.parent;
+        if (!q || (atravessa && q.userData.predio && q.userData.predio.vidro)) return false;
+        m = { d: h.distance, obs: q.userData.id };
+        return true;
+      });
       const t = k.intersectObjects(g.casa.children, true)[0], dt = t ? t.distance + 0.4 : Infinity;
       C.pos.forEach(function (p) {
         const dn = p.n[0] * d.x + p.n[1] * d.y + p.n[2] * d.z;
@@ -626,7 +683,7 @@ window.App = window.App || {};
      * Onde a casa e os obstáculos do lote caem no quadro (−1 a 1): [para o lado, para cima], cada um com o mínimo e o máximo da casa e o
      * mínimo e o máximo com os obstáculos. Prédio vizinho e o que está fora do lote não contam.
      */
-    function ocupa(dir, alv, d, asp) {
+    function ocupa(dir, alv, d, asp, predios) {
       const tv = Math.tan(cam.fov / 2 * RAD), lado = new THREE.Vector3(0, 1, 0).cross(dir).normalize(), cima = dir.clone().cross(lado), t = C.T;
       return [[lado, tv * asp], [cima, tv]].map(function (e) {
         const x = [0, 0, 0, 0];
@@ -636,7 +693,8 @@ window.App = window.App || {};
         };
         [-1, 1].forEach(function (a) { ver(a * medida.hu, 0, medida.topo, 0, 0); [-1, 1].forEach(function (b) { ver(a * medida.hu, b * medida.hv, 0, 0, 0); ver(a * medida.hu, b * medida.hv, t.beiral, 0, 0); }); });
         obs.forEach(function (o) {
-          if (Math.abs(o.u) > medida.lu + 1 || o.v > medida.lf + 1 || o.v < -medida.lt - 1 || o.tipo === 'predio') return;
+          if (o.tipo === 'predio') { if (predios && o.alt > t.beiral) [-1, 1].forEach(function (a) { [-1, 1].forEach(function (b) { ver(o.u + a * o.larg / 2, o.v + b * o.prof / 2, o.alt, 0, 2); }); }); return; }
+          if (Math.abs(o.u) > medida.lu + 1 || o.v > medida.lf + 1 || o.v < -medida.lt - 1) return;
           const q = S.noTerreno(t, o.u, o.v), y = S.alturaEm(t, C.ag, q.x, q.z);
           ver(o.u, o.v, T.noTelhado(o.tipo) ? y : 0.3, 0.3, 2); ver(o.u, o.v, T.noTelhado(o.tipo) ? y + (o.base || 0) + o.alt : o.alt * 0.75, o.tipo === 'arvore' ? o.copa / 2 : 0.4, 2);
         });
@@ -644,22 +702,23 @@ window.App = window.App || {};
       });
     }
     /** Quanto puxar o centro do quadro para o lado e para baixo (m), para caberem também os obstáculos do lote, sem cortar a casa. */
-    function desvio(dir, alv, d, asp) {
+    function desvio(dir, alv, d, asp, predios) {
       const tv = Math.tan(cam.fov / 2 * RAD), l = [[tv * asp, 0.4], [tv, 0.3]];
-      return ocupa(dir, alv, d, asp).map(function (x, i) {
+      return ocupa(dir, alv, d, asp, predios).map(function (x, i) {
         const s = (x[2] + x[3]) / 2 - (x[0] + x[1]) / 2;
         return (s < 0 ? Math.max(s, x[1] - 0.95, -l[i][1]) : Math.min(s, x[0] + 0.95, l[i][1])) * d * l[i][0];
       });
     }
     /** Foto de w × h (com o céu ao fundo), da direção dada; extra(ctx2d, w, h) desenha por cima. Devolve o JPEG (data URL). */
     function foto(w, h, c, extra) {
-      const alv = centro(), dir = direcao(c.az, c.alt), asp = w / h, d = distancia(dir, alv, asp, 0.94, 0.86);
+      const alv = centro(), dir = direcao(c.az, c.alt), asp = w / h, d = distancia(dir, alv, asp, 0.94, 0.86) * (obs.some(function (x) { return x.tipo === 'predio' && x.alt > C.T.beiral && Math.hypot(x.u, x.v) < 20; }) ? 1.22 : 1);
       cam.aspect = asp; cam.updateProjectionMatrix();
-      const m = desvio(dir, alv, d, asp), lado = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
+      const m = desvio(dir, alv, d, asp, true), lado = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
       alv.addScaledVector(lado, m[0]).addScaledVector(dir.clone().cross(lado), m[1]);
       cam.position.copy(alv).addScaledVector(dir, d); cam.lookAt(alv);
       r.setSize(w * 2, h * 2, false);
       ['arcos', 'dia', 'sol', 'vagas'].forEach(function (k) { g[k].visible = false; });
+      vidros(true);
       r.render(cena, cam);
       return pano(w, h, function (q) {
         const f = q.createLinearGradient(0, 0, 0, h); f.addColorStop(0, '#a9cdea'); f.addColorStop(1, '#eaf2f8'); q.fillStyle = f; q.fillRect(0, 0, w, h);
@@ -671,7 +730,7 @@ window.App = window.App || {};
     const api = {
       grupos: g,
       /** A casa e o terreno. x: {cob: App.Telhado.cobertura, aberta: carport, leve: arrastando (o chão espera o fim)}. */
-      telhado: function (montada, lista, x) { C = montada; obs = lista || []; medir(); casa(x.cob, x.aberta); if (!x.leve || !chaoDe) chao(); else g.lote.rotation.y = -C.T.az * RAD; if (palco && !visto) tamanho(); pedir(); },
+      telhado: function (montada, lista, x) { C = montada; obs = lista || []; if (x.foto !== undefined && (x.foto && x.foto.chave) !== (fundo && fundo.chave)) { fundo = x.foto; fundoDe = chaoDe = ''; } medir(); casa(x.cob, x.aberta); if (!x.leve || !(fundo ? fundoDe : chaoDe)) chao(); else g.lote.rotation.y = -C.T.az * RAD; if (palco && !visto) tamanho(); pedir(); },
       obstaculos: function (montada, lista, sel, leve) { C = montada; obs = lista || []; medir(); obstaculos(sel); if (!leve) chao(); pedir(); },
       modulos: function (montada, l) { C = montada; ids = l.slice(); mods = ids.map(function (i) { return C.pos[i]; }); placas(); pintar(null); pedir(); },
       pintar: function (vals) { const t = pintar(vals); pedir(); return t; },
@@ -694,7 +753,7 @@ window.App = window.App || {};
         Object.keys(g).forEach(function (k) { limpar(g[k]); });
         Object.keys(letras).forEach(function (k) { letras[k].dispose(); });
         Object.keys(cobre).forEach(function (k) { cobre[k].dispose(); });
-        janela.dispose(); if (at) at.t.dispose(); if (bola) { bola.dispose(); tubo.dispose(); }
+        janela.dispose(); if (fundoMapa) fundoMapa.dispose(); if (at) at.t.dispose(); if (bola) { bola.dispose(); tubo.dispose(); }
         r.dispose();
         if (r.forceContextLoss) r.forceContextLoss();
       }
@@ -745,11 +804,12 @@ window.App = window.App || {};
     if (ultima && ultima.chave === chave) return ultima.fotos;
     await X.carregar();
     const C = T.montar(est, { comp: est.res.comp, larg: est.res.larg }), ids = T.escolher(est, C, est.res.n), mods = ids.map(function (i) { return C.pos[i]; });
+    const obs = est.obs.filter(function (x) { return !x.sat || x.alt > est.tel.beiral + 0.01; });      // vizinho baixo não faz sombra: fica fora da imagem
     if (!mods.length) throw new Error('Nenhum módulo no telhado do estudo.');
     const cena = X.criar({ tela: document.createElement('canvas') }), loc = est.local, c = camera(C, mods), dia = T.solsticio(loc.lat);
     try {
-      cena.telhado(C, est.obs, { cob: T.cobertura(o.telhado), aberta: o.telhado === 'Carport' });
-      cena.obstaculos(C, est.obs, null);
+      cena.telhado(C, obs, { cob: T.cobertura(o.telhado), aberta: o.telhado === 'Carport' });
+      cena.obstaculos(C, obs, null);
       cena.modulos(C, ids);
       cena.mapa(S.mapaTelhado(S.pedidoMapa(loc, C.sol, C.ag)));
       cena.sol({ loc: loc, vivo: false });

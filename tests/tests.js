@@ -1593,6 +1593,7 @@
   async function testarDocx() {
     await testarFotos();
     await testarTelhado();
+    await testarSatelite();
     const out = { ref: null, hib: null };
     try {
       const gc = await K.gerarDocx(ctK, ctxK);
@@ -4985,6 +4986,115 @@
       guarda.forEach(function (g) { if (g[1] == null) localStorage.removeItem(g[0]); else localStorage.setItem(g[0], g[1]); });
     }
   })();
+
+  /* ------------------------------------------------------------ telhado pelo satélite */
+
+  (function () {
+    const G = App.Satelite, R = Math.PI / 180, copia = function (x) { return JSON.parse(JSON.stringify(x)); };
+    // retângulo a × b com o lado a no rumo dado (graus a partir do norte), em metros: x = leste, y = norte
+    const ret = function (cx, cy, a, b, rumo) {
+      const g = (90 - rumo) * R, c = Math.cos(g), z = Math.sin(g);
+      return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (q) { return [cx + q[0] * a / 2 * c - q[1] * b / 2 * z, cy + q[0] * a / 2 * z + q[1] * b / 2 * c]; });
+    };
+    const lado = function (a, b) { return Math.abs(((a - b + 540) % 360) - 180); };                 // ângulo entre dois rumos
+    const direcao = function (tel, o) { return (tel.az + 90 + o.giro + (o.larg >= o.prof ? 0 : 90) + 720) % 180; }, eixo = function (a, b) { const d = lado(a, b); return Math.min(d, 180 - d); };
+
+    const m = G.mundo(-19.0095, -57.6525), g = G.globo(m.x, m.y), gr = G.grau(-19), e = G.escala(-19.0095);
+    ok('satélite: coordenada → foto → coordenada, com 7 cm por ponto em Corumbá', Math.abs(g.lat + 19.0095) < 1e-9 && Math.abs(g.lon + 57.6525) < 1e-9 && Math.abs(e.x - 0.0706) < 0.0002 && Math.abs(e.y / e.x - 1) < 0.007, JSON.stringify([g, e]));
+    ok('satélite: metros por grau conferem com o elipsoide', Math.abs(gr.x - 105292) < 60 && Math.abs(gr.y - 110692) < 60, JSON.stringify(gr));
+    ok('satélite: bloco de contornos guarda as diferenças a partir do canto', JSON.stringify(G.decifrar([[5, 7, 10, 0, 0, 4]], 100, 200)) === '[[[105,207],[115,207],[115,211]]]');
+
+    const rumos = [0, 15, 75, 90, 110, 163].map(function (rumo) {
+      const r = G.emVolta(ret(30, -12, 14, 9, rumo)), a = G.telhado(r, false, -19), v = G.telhado(r, true, -19), n = G.telhado(r, false, 40);
+      return { rumo: rumo, a: a, v: v, n: n, certo: Math.abs(r.x - 30) < 0.01 && Math.abs(r.y + 12) < 0.01 && r.cheio > 0.999 && a.comp === 14 && a.larg === 9 && v.comp === 9 && v.larg === 14 &&
+        eixo(a.az, rumo + 90) <= 1 && lado(a.az, 0) <= 90.5 && lado(n.az, 180) <= 90.5 && eixo(v.az, rumo) <= 1 };
+    });
+    ok('satélite: comprimento, largura e direção de um retângulo em seis rumos; a água principal vai para o lado do sol', rumos.every(function (x) { return x.certo; }), JSON.stringify(rumos.filter(function (x) { return !x.certo; })));
+
+    const emL = [[0, 0], [16, 0], [16, 7], [8, 7], [8, 15], [0, 15]].map(function (p) { const a = 15 * R; return [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a)]; }), L = G.casa(emL);
+    ok('satélite: casa em L oferece a casa toda e a parte maior; o retângulo, só a casa toda', L.maior && Math.abs(L.maior.a * L.maior.b - 120) < 4 && Math.abs(L.area - 176) < 1e-6 && Math.abs(L.toda.a * L.toda.b - 240) < 1 && G.casa(ret(0, 0, 14, 9, 20)).maior === null, JSON.stringify(L));
+    const tl = function (q, vira) { return Object.assign({ tipo: 'duas', beiral: 3, inc: 17, platibanda: 0 }, G.telhado(L[q], vira, -19)); };
+    ok('satélite: ao reabrir, volta a parte e a cumeeira do estudo', [['maior', false], ['maior', true], ['toda', false], ['toda', true]].every(function (x) { const q = G.comoEsta(L, tl(x[0], x[1]), -19); return q.qual === x[0] && q.vira === x[1]; }) && G.comoEsta(L, null, -19).qual === 'maior');
+    ok('satélite: ponto dentro e distância até a borda do contorno', G.contem(ret(0, 0, 10, 6, 90), 4.9, 2.9) && !G.contem(ret(0, 0, 10, 6, 90), 5.1, 0) && Math.abs(G.borda(ret(0, 0, 10, 6, 90), 8, 0) - 3) < 1e-9);
+
+    /* vizinhos: no lugar e na direção deles */
+    const eu = ret(0, 0, 14, 9, 75), tel = Object.assign({ tipo: 'duas', beiral: 3, inc: 17, platibanda: 0 }, G.telhado(G.emVolta(eu), false, -19));
+    const viz = G.vizinhos({ x: 0, y: 0 }, tel, [eu, ret(17, 6, 12, 6, 150), ret(60, 0, 9, 9, 0), ret(12, -9, 3, 3, 0)], eu, 3), o = viz[0], p = SB.noTerreno(tel, o.u, o.v);
+    ok('satélite: só os vizinhos de perto (com 12 m² ou mais) entram, na altura dada, no lugar e na direção certos', viz.length === 1 && o.tipo === 'predio' && o.sat === true && o.alt === 3 && Math.abs(p.x - 17) < 0.1 && Math.abs(-p.z - 6) < 0.1 && eixo(direcao(tel, o), 150) < 1.1 && Math.abs(o.giro) <= 45, JSON.stringify([viz, p]));
+    const gal = G.vizinhos({ x: 0, y: 0 }, tel, [ret(50, 25, 140, 20, 90)], null, 3)[0], pg = gal && SB.noTerreno(tel, gal.u, gal.v);
+    ok('satélite: do galpão muito comprido fica o trecho de 80 m mais perto da casa', gal && Math.max(gal.larg, gal.prof) === 80 && Math.abs(pg.x - 20) < 0.2 && Math.abs(-pg.z - 25) < 0.2, JSON.stringify([gal, pg]));
+    const t2 = copia(tel), o2 = copia(viz).concat({ id: 'c', tipo: 'caixa', u: 2, v: 1, alt: 1, diam: 1, base: 0 }); G.virar(t2, o2, tel.az + 90);
+    const p2 = SB.noTerreno(t2, o2[0].u, o2[0].v);
+    ok('satélite: girar a casa não tira o vizinho do lugar nem muda a direção dele; a caixa-d\'água gira com o telhado', Math.abs(p2.x - p.x) < 0.02 && Math.abs(p2.z - p.z) < 0.02 && eixo(direcao(t2, o2[0]), direcao(tel, o)) < 0.3 && o2[1].u === 2 && o2[1].v === 1, JSON.stringify([p, p2, o2]));
+
+    /* escolher de novo: a mesma casa guarda o que foi informado; outra casa começa limpa */
+    const sat = { lat: -19.0095, lon: -57.6525 }, dela = G.plano(sat.lat, sat.lon), em = function (x, y) { return G.globo(dela.X(x), dela.Y(y)); };
+    const tinha = [{ id: 'a', tipo: 'arvore', u: 3, v: 9, alt: 7, copa: 4 }, { id: 'c', tipo: 'caixa', u: 2, v: 1, alt: 1, diam: 1, base: 0 }, Object.assign(copia(o), { alt: 9.5 })];
+    const novoTel = Object.assign({}, tel, { comp: 13, larg: 8, az: (tel.az + 10) % 360 }), pe = SB.noTerreno(tel, 3, 9);
+    const perto1 = em(1, 0), nv = G.vizinhos({ x: 0, y: 0 }, novoTel, [ret(16, 6, 12, 6, 150), ret(-15, 0, 8, 8, 0)], null, 3), q1 = G.trocarCasa({ tel: tel, sat: sat }, { tel: novoTel, sat: perto1 }, copia(tinha), copia(nv)), a1 = q1.find(function (x) { return x.id === 'a'; }), pa = a1 && SB.noTerreno(novoTel, a1.u, a1.v);
+    ok('satélite: na mesma casa, a árvore fica no mesmo lugar do terreno, e o vizinho, com a altura informada', q1.length === 4 && Math.abs(pa.x + 1 - pe.x) < 0.05 && Math.abs(pa.z - pe.z) < 0.05 && q1.some(function (x) { return x.id === 'c'; }) && q1.filter(function (x) { return x.sat; }).map(function (x) { return x.alt; }).sort().join() === '3,9.5', JSON.stringify([q1, pe, pa]));
+    const q2 = G.trocarCasa({ tel: tel, sat: sat }, { tel: novoTel, sat: em(40, 0) }, copia(tinha), copia(nv));
+    ok('satélite: outra casa leva só os vizinhos dela', q2.length === 2 && q2.every(function (x) { return x.sat && x.alt === 3; }), JSON.stringify(q2));
+    const q3 = G.trocarCasa({ tel: tel, sat: null }, { tel: novoTel, sat: sat }, copia(tinha.slice(0, 2)), copia(nv));
+    ok('satélite: escolher a casa depois de desenhar guarda o que já estava no estudo', q3.length === 4 && q3[0].id === 'a' && q3[1].id === 'c', JSON.stringify(q3));
+
+    /* a foto: encaixe dos contornos, ampliação, data e crédito */
+    const W = 200, img = new ImageData(W, W), casas = [];
+    for (let i = 0; i < W * W; i++) { img.data[i * 4] = 60; img.data[i * 4 + 1] = 90; img.data[i * 4 + 2] = 50; img.data[i * 4 + 3] = 255; }
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      const x = 22 + i * 42 + (j % 2) * 5, y = 20 + j * 43 + (i % 3) * 4, w = 16 + (i * 7 + j * 3) % 9, a = 12 + (i * 5 + j * 11) % 8;
+      casas.push([[x, y], [x + w, y], [x + w, y + a], [x, y + a]]);
+      for (let k = y - 2; k < y - 2 + a; k++) for (let l = x + 3; l < x + 3 + w; l++) { img.data[(k * W + l) * 4] = 190; img.data[(k * W + l) * 4 + 1] = 90 + 20 * (i % 2); img.data[(k * W + l) * 4 + 2] = 70; }
+    }
+    const enc = G.encaixe(img, casas), liso = new ImageData(W, W);
+    for (let i = 0; i < W * W * 4; i++) liso.data[i] = 120;
+    ok('satélite: acha o deslocamento entre os contornos e a foto; em foto lisa, não inventa', enc.certo && Math.abs(enc.x - 3) <= 0.5 && Math.abs(enc.y + 2) <= 0.5 && !G.encaixe(liso, casas).certo && !G.encaixe(img, []).certo, JSON.stringify(enc));
+    const peq = new ImageData(8, 6);
+    for (let i = 0; i < 48; i++) { peq.data[i * 4] = 100; peq.data[i * 4 + 1] = 150; peq.data[i * 4 + 2] = 200; peq.data[i * 4 + 3] = 255; }
+    const amp = G.ampliar(peq, 3), px = amp.getContext('2d').getImageData(11, 7, 1, 1).data;
+    ok('satélite: a ampliação mantém as cores', amp.width === 24 && amp.height === 18 && Math.abs(px[0] - 100) < 2 && Math.abs(px[1] - 150) < 2 && Math.abs(px[2] - 200) < 2 && px[3] === 255, JSON.stringify([amp.width, amp.height, Array.from(px)]));
+    const inf = function (d, de, ate) { return { attributes: { 'DATE (YYYYMMDD)': d, FROM_CACHE_LEVEL: String(de), TO_CACHE_LEVEL: String(ate) } }; };
+    const s1 = G.lerSobre({ results: [inf('20250328', 12, 17), inf('20230108', 18, 18)] }), s2 = G.lerSobre(null), s3 = G.lerSobre({ results: [inf('Null', 12, 23)] });
+    ok('satélite: data da foto por aproximação e o zoom mais fino do lugar (17 a 19)', s1.ate === 18 && s1.data(17) === '28/03/2025' && s1.data(18) === '08/01/2023' && s1.data(19) === '' && s2.ate === 17 && s2.data(17) === '' && s3.ate === 19 && s3.data(17) === '');
+    ok('satélite: os créditos das fontes aparecem', G.credito({ data: '21/03/2025', ruas: true, contornos: true }) === 'Foto: Esri, Vantor, Earthstar Geographics e comunidade GIS, 21/03/2025 · Ruas: Esri, HERE, Garmin, © OpenStreetMap · Contornos: Microsoft' && G.credito({}) === 'Foto: Esri, Vantor, Earthstar Geographics e comunidade GIS');
+
+    /* no motor de sombra e no estudo */
+    const T0 = plano3({}), ag = SB.aguas(T0), pr = function (x) { return SB.solidos([Object.assign({ id: 'v', tipo: 'predio', u: 0, v: 12, larg: 10, prof: 4, alt: 3, sat: true }, x)], T0, ag).filter(function (q) { return q.id === 'v'; }); };
+    ok('satélite: até a altura do beiral, o vizinho não entra na conta da sombra; acima dele, entra', pr({}).length === 0 && pr({ alt: 3.5 }).length === 1 && SB.solidos([{ id: 'v', tipo: 'predio', u: 0, v: 12, larg: 10, prof: 4, alt: 3 }], plano3({ tipo: 'solo', beiral: 0 }), SB.aguas(plano3({ tipo: 'solo', beiral: 0 }))).length === 1);
+    const pad = TL.padrao({ telhado: 'Cerâmico' }, { n: 10, mod: { comp: 2.38, larg: 1.13 } });
+    const nrm = TL.normalizar({ sat: { lat: '-19.01', lon: -57.65, contorno: 1, vistos: 0, outro: 'x' }, medido: 'satelite', obs: [{ id: 'v', tipo: 'predio', u: 0, v: 12, larg: 10, prof: 4, alt: 3, giro: 200, sat: true }] }, pad);
+    ok('satélite: estudo guardado volta com a casa, os vizinhos e a direção deles; casa inválida é descartada', JSON.stringify(nrm.sat) === '{"lat":-19.01,"lon":-57.65,"contorno":true,"vistos":false}' && nrm.medido === 'satelite' && nrm.obs[0].sat === true && nrm.obs[0].giro === 45 && TL.normalizar({ sat: { lat: 'x' } }, pad).sat === null && TL.normalizar({}, pad).sat === null, JSON.stringify(nrm.sat));
+    ok('satélite: nas listas, "Vizinho"; o que a pessoa incluiu continua "Prédio vizinho"', TL.nome({ tipo: 'predio', sat: true }) === 'Vizinho' && TL.nome({ tipo: 'predio' }) === 'Prédio vizinho');
+  })();
+
+  /** Contornos reais (dados/contornos), data da foto e falhas de internet, com os pedidos conferidos. */
+  async function testarSatelite() {
+    const G = App.Satelite, f0 = window.fetch, pedidos = [];
+    G.CONTORNOS = '../dados/contornos/';
+    try {
+      const em = function (lat, lon, r) { const m = G.mundo(lat, lon); return [m.x - r, m.y - r, m.x + r, m.y + r]; };
+      window.fetch = function () { return Promise.reject(new TypeError('sem internet')); };
+      const falhou = await G.contornos.apply(null, em(-19.0095, -57.6525, 100)).then(function () { return false; }, function () { return true; });
+      window.fetch = function (u) { pedidos.push(String(u)); return f0(u); };
+      const m = G.mundo(-19.009423, -57.651609), l = await G.contornos.apply(null, em(-19.009423, -57.651609, 1500)), c = l.casas.filter(function (z) { return G.contem(z.P, m.x, m.y); }), L = G.plano(-19.009423, -57.651609);
+      const t = c.length && G.telhado(G.casa(c[0].P.map(function (p) { return [L.x(p[0]), L.y(p[1])]; })).toda, false, -19);
+      ok('satélite: sem internet, os contornos avisam e o pedido é refeito depois', falhou && l.coberta && l.casas.length > 100, l.casas.length);
+      ok('satélite: contorno real de Corumbá no lugar certo, com as medidas', c.length === 1 && t.comp === 13.2 && t.larg === 9.5 && t.az === 339, JSON.stringify([c.length, t]));
+      const n = pedidos.length;
+      await G.contornos.apply(null, em(-19.0094, -57.6516, 1200));
+      const lad = await G.contornos.apply(null, em(-19.005, -57.602, 2500)), cg = await G.contornos.apply(null, em(-20.4697, -54.6201, 1500));
+      ok('satélite: cada bloco é lido uma vez só; Ladário tem contornos, Campo Grande ainda não', n <= 6 && new Set(pedidos).size === pedidos.length && lad.casas.length > 100 && !cg.coberta && cg.casas.length === 0, JSON.stringify([n, pedidos.length, lad.casas.length]));
+      const idx = await (await f0('../dados/contornos/indice.json')).json(), lic = await (await f0('../dados/contornos/LICENCA.txt')).text();
+      ok('satélite: os contornos vão com a fonte, a versão e a licença', /Microsoft/.test(idx.fonte) && idx.licenca === 'CDLA-Permissive-2.0' && idx.casas > 50000 && /Community Data License Agreement - Permissive - Version 2\.0/.test(lic) && /AS IS/.test(lic));
+
+      const q = [];
+      window.fetch = function (u, o) { q.push([String(u), o]); return q.length === 1 ? Promise.reject(new TypeError('sem internet')) : Promise.resolve(new Response(JSON.stringify({ results: [{ attributes: { 'DATE (YYYYMMDD)': '20250321', FROM_CACHE_LEVEL: '12', TO_CACHE_LEVEL: '17' } }] }), { status: 200 })); };
+      const s0 = await G.sobre(-19.00951, -57.65249), s1 = await G.sobre(-19.00951, -57.65249), s2 = await G.sobre(-19.00962, -57.65231);
+      ok('satélite: a data da foto vem da Esri, com a coordenada arredondada e sem dizer de onde vem o pedido; se falhar, tenta de novo', s0.data(17) === '' && s1.data(17) === '21/03/2025' && s2.data(17) === '21/03/2025' && q.length === 2 &&
+        /^https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/identify\?f=json&/.test(q[1][0]) && /&geometry=-57\.652,-19\.010&/.test(q[1][0]) && q[1][1].referrerPolicy === 'no-referrer', JSON.stringify([q.length, q[1] && q[1][0]]));
+    } catch (e) { ok('satélite: contornos sem erro', false, String(e && e.stack || e)); }
+    finally { window.fetch = f0; }
+  }
 
   /** Localização do estudo: tabela de municípios do app, irradiação guardada, da NASA e a reserva sem internet. */
   async function testarTelhado() {

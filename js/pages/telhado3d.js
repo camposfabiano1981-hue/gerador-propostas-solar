@@ -72,7 +72,7 @@
     let cena = null, ids = [], mods = [], R = null, partes = [], K = null, res = null, por = 0, refs = null, mapa = null, fino = false, depois = null, g3 = null, inicial = '';
     const kwp = function () { return ids.length * mod.wp / 1000; }, escala = function () { return kwp() * base.hsp * 365; };
     const completo = function () { return !!E.medido && (E.obs.length > 0 || !!E.semObst); }, querPagina = function () { return pagina == null ? completo() : pagina; };
-    const assinatura = function () { return JSON.stringify([E.tel, E.obs, E.mont, E.arr, E.arr === 'bloco' ? 0 : E.chaves, !!E.medido, !!E.semObst, n, pagina, E.local && [E.local.lat, E.local.lon]]); };
+    const assinatura = function () { return JSON.stringify([E.tel, E.obs, E.mont, E.arr, E.arr === 'bloco' ? 0 : E.chaves, E.medido || false, !!E.semObst, E.sat ? [E.sat.lat, E.sat.lon, !!E.sat.vistos] : 0, n, pagina, E.local && [E.local.lat, E.local.lon]]); };
 
     /* ------------------------------------------------------------ peças da tela */
 
@@ -81,9 +81,10 @@
     const ceu = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     ceu.setAttribute('viewBox', '-60 -60 120 120'); ceu.setAttribute('class', 't3d-ceu'); ceu.setAttribute('role', 'img'); ceu.setAttribute('aria-label', 'Posição do sol vista de cima, com os pontos cardeais');
     const bEditar = h('button', { type: 'button', 'aria-pressed': 'false', onclick: function () { editar(!editando); } }, 'Editar');
+    const bSat = h('button.sat', { type: 'button', onclick: satelite }, 'Satélite'), credito = h('p.t3d-credito', { hidden: true });
     const legenda = h('div.t3d-legenda'), editor = h('div.t3d-editor', { hidden: true });
     const palco = h('section.t3d-palco', { 'aria-label': 'Telhado em 3D' }, tela3, aviso, agora, ceu,
-      h('div.t3d-vistas', h('button', { type: 'button', onclick: function () { if (g3) g3.vista('frente'); } }, 'Frente'), h('button', { type: 'button', onclick: function () { if (g3) g3.vista('topo'); } }, 'De cima'), bEditar), legenda, editor);
+      h('div.t3d-vistas', h('button', { type: 'button', onclick: function () { if (g3) g3.vista('frente'); } }, 'Frente'), h('button', { type: 'button', onclick: function () { if (g3) g3.vista('topo'); } }, 'De cima'), bEditar, bSat), legenda, editor);
     const opcoes = function (l, atual, f, rot) {
       return h('div.t3d-opcoes', { role: 'group', 'aria-label': rot || null }, l.map(function (x) { return h('button', { type: 'button', 'aria-pressed': String(x[0] === atual), onclick: function () { f(x[0]); } }, x[1]); }));
     };
@@ -106,7 +107,7 @@
 
     U.append(raiz, [avisos,
       h('div.t3d-mesa',
-        h('div.t3d-cena', palco, modosBox, fala, tempo),
+        h('div.t3d-cena', palco, credito, modosBox, fala, tempo),
         h('div.t3d-lado', numerosBox, dicaBox, h('section.card', abasBox, painelBox, h('div.acoes', bDesfazer, botao('Começar de novo', recomecar, '.pequeno'))), naProposta)),
       h('div.t3d-ano',
         h('section.card', h('h3', 'O que muda na geração'), degraus, textoPR),
@@ -166,13 +167,14 @@
     const foto = function () { return JSON.stringify({ e: E, n: n, pagina: pagina }); };
     function guardar() { pilha.push(foto()); if (pilha.length > 60) pilha.shift(); bDesfazer.disabled = false; }
     const lembrar = U.debounce(function () { if (vivo() && inicial) porRascunho(id, assinatura() !== inicial ? { em: Date.now(), e: E, n: n, pagina: pagina } : null); }, 300);
+    function casaNoDesenho(leve) { g3.telhado(cena, E.obs, { cob: T.cobertura(p.telhado), aberta: p.telhado === 'Carport' && E.tel.tipo !== 'solo' && E.tel.tipo !== 'laje', leve: leve, foto: chaoFoto() }); }
     /** Refaz tudo depois de uma mudança. o: {casa: false mantém a casa, painel: false mantém o painel, leve: arrastando}. */
     function mudou(o) {
       o = o || {}; depois = null;
       preparar(); rapido(o.leve);
       if (o.casa !== false) mapa = null;
       if (g3) {
-        if (o.casa !== false) g3.telhado(cena, E.obs, { cob: T.cobertura(p.telhado), aberta: p.telhado === 'Carport' && E.tel.tipo !== 'solo' && E.tel.tipo !== 'laje', leve: o.leve });
+        if (o.casa !== false) casaNoDesenho(o.leve);
         g3.obstaculos(cena, E.obs, sel, o.leve); g3.modulos(cena, ids);
       }
       pintura(); numeros();
@@ -217,6 +219,8 @@
         l.push(h('span', mapa ? 'Sol que chega ao telhado no ano' : 'Calculando o sol de cada ponto do telhado…'), h('i', { style: 'background:' + X.faixa(X.LUZ) }), h('div', h('span', 'menos sol'), h('span', 'mais sol')),
           h('div.chave', E.arr === 'melhor' ? h('span', h('u.b'), 'módulos no melhor lugar') : [h('span', h('u.a'), 'módulos agora'), h('span', h('u.b'), 'melhor lugar')]));
       }
+      if (modo === 'sombra' && E.sat && !E.sat.vistos && E.obs.some(function (x) { return x.sat; })) l.push(h('span', 'Toque nos vizinhos mais altos e informe os pisos.'));
+      bSat.classList.toggle('novo', !E.medido && !E.sat);
       legenda.replaceChildren.apply(legenda, l);
       marcas();
     }
@@ -291,7 +295,7 @@
       toque = { x: ev.clientX, y: ev.clientY, t: performance.now() };
       if (editando) return;
       const a = g3.alvo(ev), o = a.obs && acha(a.obs);
-      if (!o || !(ev.pointerType === 'mouse' || a.obs === sel)) return;     // no toque, primeiro escolhe; depois arrasta
+      if (!o || o.sat || !(ev.pointerType === 'mouse' || a.obs === sel)) return;     // no toque, primeiro escolhe; depois arrasta. O vizinho do satélite não sai do lugar
       g3.girar(false);
       const t = M.noTerreno(cena.T, o.u, o.v), y = T.noTelhado(o.tipo) ? M.alturaEm(cena.T, cena.ag, t.x, t.z) : 0, q = g3.noPlano(ev, y);
       arr = { o: o, y: y, dx: q ? t.x - q.x : 0, dz: q ? t.z - q.z : 0, foi: false };
@@ -317,7 +321,7 @@
       if (g3) g3.girar(true);
       if (a && a.foi) { mudou({ casa: false }); return; }
       if (!t || !g3 || ev.type !== 'pointerup' || ev.target !== tela3 || Math.hypot(ev.clientX - t.x, ev.clientY - t.y) > 7 || performance.now() - t.t > 500) return;
-      const q = g3.alvo(ev);
+      const q = g3.alvo(ev, editando);
       if (editando) { if (q.pos != null) alternar(q.pos); return; }
       escolher(q.obs || null); abriu = ev.pointerType !== 'mouse' && !!q.obs;
     }
@@ -346,14 +350,17 @@
     function mostrarEditor() { montarEditor(); if (g3 && !arr) g3.margem(editor.hidden ? 0 : editor.offsetHeight); }   // arrastando, a cena não pula
     function montarEditor() {
       const o = acha(sel);
-      editor.hidden = !o && !editando; legenda.style.display = editor.hidden ? '' : 'none';
+      editor.hidden = !o && !editando; legenda.style.display = bSat.style.display = editor.hidden ? '' : 'none'; bEditar.style.display = o ? 'none' : '';      // o quadro ocupa o lugar deles
       if (editando) { editor.replaceChildren(h('div.topo', h('b', 'Toque no telhado para pôr ou tirar módulos'), h('span', mods_(ids.length)))); return; }
       if (!o) return;
       const mais = function (m, s) {
         return h('button', { type: 'button', 'aria-label': (s > 0 ? 'Aumentar ' : 'Diminuir ') + m[1].toLowerCase(), onclick: function () { trocar(function () { o[m[0]] = Math.round(lim(o[m[0]] + s * m[4], m[2], m[3]) * 100) / 100; }, { casa: false }); } }, s > 0 ? '+' : '−');
       };
-      editor.replaceChildren(h('div.topo', h('b', T.NOMES[o.tipo]), h('button.sai', { type: 'button', onclick: function () { tirar(o); } }, 'Retirar'), h('button', { type: 'button', onclick: function () { escolher(null); } }, 'Pronto')),
-        h('div.linha', T.MEDIDAS[o.tipo].slice(0, 2).map(function (m) { return h('div', mais(m, -1), h('span', m[1], h('b', U.fmtSmart(o[m[0]], 2) + ' m')), mais(m, 1)); })), h('small', 'Arraste no desenho para mudar de lugar.'));
+      editor.replaceChildren(h('div.topo', h('b', T.nome(o)), h('button.sai', { type: 'button', onclick: function () { tirar(o); } }, 'Retirar'), h('button', { type: 'button', onclick: function () { escolher(null); } }, 'Pronto')),
+        h('div.linha', T.MEDIDAS[o.tipo].slice(0, o.sat ? 1 : 2).map(function (m) { return h('div', mais(m, -1), h('span', m[1], h('b', U.fmtSmart(o[m[0]], 2) + ' m')), mais(m, 1)); })), o.sat ? h('div.t3d-pisos', { role: 'group', 'aria-label': 'Altura pelo número de pavimentos' }, [[1, 'Térreo'], [2, '2 pisos'], [3, '3 pisos'], [4, '4 pisos']].map(function (x) {
+          const a = x[0] === 1 ? terreo() : 3 * x[0] + 0.5;
+          return h('button', { type: 'button', 'aria-pressed': String(Math.abs(o.alt - a) < 0.01), onclick: function () { trocar(function () { o.alt = a; if (E.sat) E.sat.vistos = true; }, { casa: false }); } }, x[1]);
+        })) : null, h('small', o.sat ? 'Informe a altura do vizinho.' + (E.tel.beiral > 0 ? ' Até a altura do seu beiral, ele não faz sombra.' : '') : 'Arraste no desenho para mudar de lugar.'));
     }
     function tirar(o) { sel = null; trocar(function () { E.obs = E.obs.filter(function (x) { return x !== o; }); }, { casa: false }); }
 
@@ -401,11 +408,13 @@
 
     function painel() {
       const t = E.tel, tl = [], L = T.LIMITES, sup = M.emSuporte(t);
-      const med = function (k, r, s, m, ex) { return campo({ r: r, v: t[k], a: L[k][0], b: L[k][1], s: s, m: m, extra: ex, u: k === 'az' || k === 'inc' ? '°' : 'm', muda: function (v) { t[k] = v; if (k === 'comp' || k === 'larg') E.medido = true; if (k !== 'az' && k !== 'inc') E.obs.forEach(function (o) { T.dentro(o, t); }); } }); };
+      const med = function (k, r, s, m, ex) { return campo({ r: r, v: t[k], a: L[k][0], b: L[k][1], s: s, m: m, extra: ex, u: k === 'az' || k === 'inc' ? '°' : 'm', muda: function (v) { if (k === 'az' && E.sat) App.Satelite.virar(t, E.obs, v); else t[k] = v; if (k === 'comp' || k === 'larg') E.medido = true; if (k === 'beiral' && E.sat && !E.sat.vistos) E.obs.forEach(function (o) { if (o.sat) o.alt = terreo(); }); if (k !== 'az' && k !== 'inc') E.obs.forEach(function (o) { T.dentro(o, t); }); } }); };
       abasBox.replaceChildren.apply(abasBox, [['telhado', 'Telhado'], ['modulos', 'Módulos'], ['obst', 'Obstáculos'], ['local', 'Local']].map(function (x) {
         return h('button', { type: 'button', role: 'tab', 'aria-selected': String(aba === x[0]), onclick: function () { aba = x[0]; painel(); } }, x[1]);
       }));
       if (aba === 'telhado') {
+        tl.push(E.sat && E.sat.contorno ? h('div.t3d-satbox', h('p', h('b', 'Casa escolhida no satélite. '), 'Comprimento, largura e direção vieram do contorno.'), h('div.acoes', botao('Girar a cumeeira', cumeeira, '.pequeno'), botao('Escolher outra casa', satelite, '.pequeno')))
+          : h('div.t3d-satbox', botao(E.sat ? 'Escolher outra casa' : 'Pegar do satélite', satelite, E.sat ? '.pequeno' : '.primario'), h('p', E.sat ? 'Este ponto não tem contorno: digite as medidas e compare com a foto.' : 'Toque na casa, e o comprimento, a largura e a direção entram sozinhos.')));
         tl.push(rot('Tipo'), opcoes(T.TIPOS, t.tipo, function (v) {
           trocar(function () {
             const era = t.tipo; t.tipo = v;
@@ -442,11 +451,11 @@
           return h('button', { type: 'button', onclick: function () { trocar(function () { const x = T.dentro(T.novoObstaculo(k, E.tel), E.tel); E.obs.push(x); sel = x.id; editar(false, true); }, { casa: false }); } }, '+ ' + T.NOMES[k]);
         })));
         if (o) {
-          tl.push(h('h4', T.NOMES[o.tipo]));
+          tl.push(h('h4', T.nome(o)));
           T.MEDIDAS[o.tipo].forEach(function (m) { tl.push(campo({ r: m[1], v: o[m[0]], a: m[2], b: m[3], s: m[4], m: Math.min(m[3], { alt: 20, copa: 12, larg: 30, prof: 30 }[m[0]] || m[3]), casa: false, muda: function (v) { o[m[0]] = v; } })); });
           tl.push(posicao(o, 'u'), posicao(o, 'v'), h('div.acoes', botao('Retirar', function () { tirar(o); }, '.pequeno.perigo'), botao('Pronto', function () { escolher(null); }, '.pequeno')));
         } else if (E.obs.length) {
-          tl.push(h('ul.t3d-lista', E.obs.map(function (x) { const d = T.lado(x, E.tel); return h('li', h('button', { type: 'button', onclick: function () { escolher(x.id); } }, h('span', T.NOMES[x.tipo] + (d ? ' ' + d : '')), h('b', U.fmtSmart(x.alt, 1) + ' m'))); })));
+          tl.push(h('ul.t3d-lista', E.obs.slice().sort(function (a, b) { return !!a.sat - !!b.sat || b.alt - a.alt; }).map(function (x) { const d = T.lado(x, E.tel); return h('li', h('button', { type: 'button', onclick: function () { escolher(x.id); } }, h('span', T.nome(x) + (d ? ' ' + d : '')), h('b', U.fmtSmart(x.alt, 1) + ' m'))); })));
         } else tl.push(h('p.t3d-peq', 'Inclua o que faz sombra no telhado: árvores, prédio ao lado, caixa-d\'água, chaminé e poste. Sem isso, a perda sai menor que a real.'));
       } else tl.push.apply(tl, painelLocal());
       painelBox.replaceChildren.apply(painelBox, tl);
@@ -459,7 +468,7 @@
       const txt = h('input', { type: 'text', placeholder: 'Link do Google Maps ou latitude, longitude', 'aria-label': 'Localização da obra' });
       const usa = function () { const q = App.Coordenadas.lerLatLon(txt.value); if (!q) { UI.toast('Não entendi essa localização. Cole o link do Google Maps ou digite latitude e longitude.', 'erro'); return; } mudarLocal({ lat: q.lat, lon: q.lon, origem: 'digitada' }); };
       txt.addEventListener('keydown', function (e) { if (e.key === 'Enter') usa(); });
-      const origem = { cep: 'do CEP do cliente', cidade: 'centro da cidade', estado: 'capital do estado (aproximada)', digitada: 'informada', gps: 'do GPS' }[c.origem] || '';
+      const origem = { cep: 'do CEP do cliente', cidade: 'centro da cidade', estado: 'capital do estado (aproximada)', digitada: 'informada', gps: 'do GPS', satelite: 'da foto de satélite' }[c.origem] || '';
       return [
         c.aviso ? h('p.nota.aviso', c.aviso) : null,
         h('dl.t3d-ficha', h('dt', 'Cidade'), h('dd', [c.cidade, c.uf].filter(Boolean).join('/')), h('dt', 'Latitude e longitude'), h('dd', U.fmt(c.lat, 3) + '; ' + U.fmt(c.lon, 3) + (origem ? ' (' + origem + ')' : '')),
@@ -467,7 +476,7 @@
           h('dt', 'Sol em 21 de junho'), h('dd', d(172)), h('dt', 'Sol em 21 de dezembro'), h('dd', d(355))),
         nasa && Math.abs(dif) > 0.12 ? h('p.nota.aviso', 'O HSP da proposta está ' + pct(Math.abs(dif), 0) + (dif > 0 ? ' acima' : ' abaixo') + ' do que a NASA mede neste ponto. Confira a localidade no cadastro.') : null,
         rot('Mudar o ponto da obra'), h('div.t3d-ponto', txt, botao('Usar', usa)),
-        h('div.acoes', botao('Usar o GPS deste aparelho', async function (ev) {
+        h('div.acoes', botao('Escolher na foto', satelite, '.pequeno'), botao('Usar o GPS deste aparelho', async function (ev) {
           const b = ev.currentTarget; b.disabled = true;
           try { const q = await App.Coordenadas.posicaoAtual(); if (vivo()) await mudarLocal({ lat: q.lat, lon: q.lon, origem: 'gps' }); } catch (e) { UI.toast(e.message, 'erro'); }
           b.disabled = false;
@@ -476,11 +485,15 @@
       ].filter(Boolean);
     }
     const localizar = function (ponto) { return T.localizar({ ponto: ponto || null, cidade: loc ? loc.cidade : base.cidade, uf: loc ? loc.uf : '', cliente: cli, base: { hsp: base.hsp, fatores: base.fatores, plano: plano } }); };
+    const metros = function (a, b) { return Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * RAD)) * 111195; };
     async function mudarLocal(ponto) {
-      const l = await localizar(ponto);
+      const l = await localizar(ponto), outra = E.sat && metros(E.sat, l) > 100;      // a casa escolhida no satélite era de outro lugar
       if (!vivo()) return;
-      trocar(function () { E.local = l; refs = M.referencia(l); });
-      UI.toast(l.aviso || 'Sol do novo ponto aplicado.', l.aviso ? 'info' : 'ok');
+      trocar(function () {
+        E.local = l; refs = M.referencia(l);
+        if (outra) { E.sat = null; E.obs = E.obs.filter(function (o) { return !o.sat; }); if (E.medido === 'satelite') E.medido = false; }
+      });
+      UI.toast(l.aviso || 'Sol do novo ponto aplicado.' + (outra ? ' Escolha a casa deste lugar no satélite.' : ''), l.aviso ? 'info' : 'ok');
     }
     function porLugar(v) {
       if (v === 'mao') return;
@@ -505,9 +518,13 @@
       const falta = function (t, d, a, f, b, g) {
         return h('div', h('p', h('b', t), d), h('div.acoes', botao(a, function () { aba = f; painel(); abasBox.scrollIntoView({ block: 'start' }); }, '.pequeno'), botao(b, function () { trocar(g, { casa: false }); }, '.pequeno')));
       };
-      const f = [!E.medido ? falta('Medidas de exemplo. ', 'Informe o comprimento e a largura do telhado.', 'Informar', 'telhado', 'São estas mesmo', function () { E.medido = true; }) : null,
+      const baixos = E.obs.filter(function (x) { return x.sat; }).length;
+      const f = [!E.medido ? h('div', h('p', h('b', 'Medidas de exemplo. '), E.sat ? 'Digite o comprimento e a largura do telhado.' : 'Pegue da foto de satélite ou digite o comprimento e a largura do telhado.'), h('div.acoes', E.sat ? null : botao('Pegar do satélite', satelite, '.primario.pequeno'),
+          botao('Digitar', function () { aba = 'telhado'; painel(); abasBox.scrollIntoView({ block: 'start' }); }, '.pequeno'), botao('São estas mesmo', function () { trocar(function () { E.medido = true; }, { casa: false }); }, '.pequeno'))) : null,
+        E.sat && baixos && !E.sat.vistos ? falta('Vizinhos sem altura. ', (baixos === 1 ? 'O vizinho entrou como casa térrea' : 'Os ' + baixos + ' vizinhos entraram como casas térreas') + (E.tel.beiral > 0 ? ', sem fazer sombra no telhado' : '') + '. Toque nos mais altos, no desenho, e informe os pisos.', 'Ver a lista', 'obst', baixos === 1 ? 'É baixo' : 'São todos baixos', function () { E.sat.vistos = true; }) : null,
         !E.obs.length && !E.semObst ? falta('Nenhum obstáculo. ', 'Inclua árvores, prédios, caixa-d\'água e postes que fazem sombra.', 'Incluir', 'obst', 'Não há nenhum', function () { E.semObst = true; }) : null].filter(Boolean);
       if (f.length) l.push(h('div.nota.aviso', f));
+      if (E.medido === 'satelite') l.push(h('div.nota', h('div', h('p', 'Medidas tiradas do satélite: confira na visita.'), h('div.acoes', botao('Já conferi', function () { trocar(function () { E.medido = true; }, { casa: false }); }, '.pequeno')))));
       if (!ids.length) l.push(h('h3', 'Nenhum módulo no telhado'), peq(cena.pos.length ? 'Toque em Editar no desenho para colocar.' : 'Nenhum módulo cabe nestas medidas.'));
       else if (!partes[1]) l.push(h('h3', 'Procurando o melhor lugar…'));
       else {
@@ -576,7 +593,9 @@
         return h('li', h('button', { type: 'button', disabled: !q, onclick: function () { escolher(q); palco.scrollIntoView({ block: 'nearest' }); } }, h('span', nome), h('b', f * g < 1 ? 'sem efeito' : num(f * g) + ' kWh por ano'),
           h('span.trilho', h('i', { style: 'width:' + lim(100 * f / topo, 0, 100).toFixed(1) + '%' }))));
       };
-      const l = c.obst.map(function (x) { const d = T.lado(acha(x.id), E.tel); return linha(x.id, T.NOMES[x.tipo] + (d ? ' ' + d : ''), x.frac); });
+      const sem = c.obst.filter(function (x) { return acha(x.id).sat && x.frac * g < 1; });      // vizinhos sem efeito: uma linha só
+      const l = c.obst.filter(function (x) { return sem.indexOf(x) < 0; }).map(function (x) { const o = acha(x.id), d = T.lado(o, E.tel); return linha(x.id, T.nome(o) + (d ? ' ' + d : ''), x.frac); });
+      if (sem.length) l.push(h('li.t3d-peq', { style: 'padding:9px 2px' }, sem.length === 1 ? '1 vizinho não faz sombra no telhado.' : sem.length + ' vizinhos não fazem sombra no telhado.'));
       if (c.proprio > 0.003) l.push(linha(null, M.emSuporte(E.tel) ? (E.tel.tipo === 'laje' && E.tel.platibanda > 0 ? 'Mureta e fileiras de módulos' : 'Fileiras de módulos') : 'O próprio telhado', c.proprio));
       culpadosBox.replaceChildren.apply(culpadosBox, l.length ? l : [h('li.t3d-peq', 'Nenhum obstáculo. Inclua em Obstáculos.')]);
     }
@@ -590,10 +609,56 @@
       ['Limites: ', 'obstáculos com formas simples, sem morros distantes nem sujeira. O resultado depende das medidas tiradas no local.']
     ].map(function (x) { return h('li', h('b', x[0]), x[1]); }));
 
+    /* ------------------------------------------------------------ satélite */
+
+    /** Altura dos vizinhos que vêm do satélite: casa térrea, sem passar do beiral (até ele, não há sombra no telhado). */
+    const terreo = function () { return E.tel.beiral > 0 ? Math.min(3, E.tel.beiral) : 3; };
+    let chao = null, chaoDe = '';                          // a foto sob a casa, já pronta, e de que casa ela é
+    /** A foto sob a casa escolhida, como chão do desenho (com o crédito embaixo); null = o terreno desenhado. A que falta buscar entra depois. */
+    function chaoFoto() {
+      const k = E.sat ? E.sat.lat + ',' + E.sat.lon : '';
+      if (k !== chaoDe) {
+        chaoDe = k; chao = null;
+        if (k) App.Satelite.chao(E.sat).then(function (f) {
+          if (!f || !vivo() || k !== chaoDe) return;
+          chao = f;
+          if (g3) { casaNoDesenho(); g3.obstaculos(cena, E.obs, sel); marcas(); }
+        });
+      }
+      credito.hidden = !chao; if (chao) credito.textContent = chao.credito;
+      return chao;
+    }
+    /** Abre a foto na casa já escolhida ou no ponto da obra. */
+    function satelite() { if (E.local) App.Satelite.escolher({ sat: E.sat, ponto: E.local, cidade: E.local.cidade, tel: E.tel, aoUsar: usarCasa }); }
+    /** A casa tocada: medidas, direção, vizinhos e o ponto da obra. */
+    async function usarCasa(r) {
+      const c = E.local, perto = c.fonte === 'nasa' && Math.hypot(c.lat - r.lat, c.lon - r.lon) < 0.05;      // a poucos quilômetros, o sol é o mesmo
+      const l = perto ? Object.assign({}, c, { lat: U.round(r.lat, 4), lon: U.round(r.lon, 4), origem: 'satelite' }) : await localizar({ lat: r.lat, lon: r.lon, origem: 'satelite' });
+      if (!vivo()) return;
+      if (perto) delete l.aviso;
+      sel = null; editar(false, true); aba = 'telhado'; chaoDe = '';
+      trocar(function () {
+        const L = T.LIMITES, antes = { tel: U.clone(E.tel), sat: E.sat }, sat = { lat: r.lat, lon: r.lon, contorno: r.contorno, vistos: !!E.sat && E.sat.vistos && metros(E.sat, r) < 15 };
+        if (r.contorno) { E.tel.comp = lim(r.comp, L.comp[0], L.comp[1]); E.tel.larg = lim(r.larg, L.larg[0], L.larg[1]); E.tel.az = r.az; E.medido = 'satelite'; }
+        else if (E.medido === 'satelite') E.medido = false;                                                  // as medidas eram de outra casa
+        E.obs = App.Satelite.trocarCasa(antes, { tel: E.tel, sat: sat }, E.obs, r.vizinhos(E.tel, terreo()));
+        E.sat = sat; E.local = l; refs = M.referencia(l);
+      });
+      if (g3) g3.vista('frente', 1.75);                      // de mais longe: a casa no quarteirão
+      palco.closest('.t3d-mesa').scrollIntoView({ block: 'start' });
+    }
+    /** A cumeeira no outro lado da casa: trocam comprimento e largura, e a água principal vai para o lado mais perto do norte. */
+    function cumeeira() {
+      trocar(function () {
+        const t = E.tel, c = t.comp, norte = function (a) { return Math.abs(((a - (E.local.lat > 0 ? 180 : 0) + 540) % 360) - 180); }, a = (t.az + 90) % 360, b = (t.az + 270) % 360;
+        App.Satelite.virar(t, E.obs, norte(a) <= norte(b) ? a : b); t.comp = t.larg; t.larg = c;
+      });
+    }
+
     /* ------------------------------------------------------------ na proposta */
 
     function estudo() {
-      return { v: 1, tel: U.clone(E.tel), obs: U.clone(E.obs), mont: U.clone(E.mont), arr: E.arr, chaves: mods.map(T.chave), medido: !!E.medido, semObst: !!E.semObst, local: U.clone(E.local), res: res, clienteId: p.clienteId || null, localidadeId: p.localidadeId || null };
+      return { v: 1, tel: U.clone(E.tel), obs: U.clone(E.obs), mont: U.clone(E.mont), arr: E.arr, chaves: mods.map(T.chave), medido: E.medido || false, sat: E.sat || null, semObst: !!E.semObst, local: U.clone(E.local), res: res, clienteId: p.clienteId || null, localidadeId: p.localidadeId || null };
     }
     /** A proposta calculada com o estudo atual. */
     function resultado() { return calcular({ telhado3d: estudo(), sombraModo: 'calculo', nModulos: ids.length }); }
@@ -648,8 +713,7 @@
         if (!vivo()) return;
         g3 = X.criar({ tela: tela3, palco: palco, aoMover: bussola });
         aviso.replaceChildren();
-        g3.telhado(cena, E.obs, { cob: T.cobertura(p.telhado), aberta: p.telhado === 'Carport' && E.tel.tipo !== 'solo' && E.tel.tipo !== 'laje' });
-        g3.obstaculos(cena, E.obs, sel); g3.modulos(cena, ids); pintura(); relogio();
+        casaNoDesenho(); g3.obstaculos(cena, E.obs, sel); g3.modulos(cena, ids); pintura(); relogio();
       } catch (e) {
         g3 = null;
         const rede = !window.THREE;
