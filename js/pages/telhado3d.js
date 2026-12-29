@@ -282,7 +282,7 @@
     /* ------------------------------------------------------------ toque no desenho: escolher, arrastar, pôr e tirar módulos */
 
     const dedos = new Set();
-    let toque = null, arr = null, quadroArr = 0;
+    let toque = null, arr = null, quadroArr = 0, abriu = false;
     const acha = function (i) { return E.obs.find(function (o) { return o.id === i; }); };
     function desce(ev) {
       if (!g3 || ev.target !== tela3) return;
@@ -319,8 +319,10 @@
       if (!t || !g3 || ev.type !== 'pointerup' || ev.target !== tela3 || Math.hypot(ev.clientX - t.x, ev.clientY - t.y) > 7 || performance.now() - t.t > 500) return;
       const q = g3.alvo(ev);
       if (editando) { if (q.pos != null) alternar(q.pos); return; }
-      escolher(q.obs || null);
+      escolher(q.obs || null); abriu = ev.pointerType !== 'mouse' && !!q.obs;
     }
+    /** O quadro abre no soltar do dedo, e o navegador ainda entrega o clique a quem estiver ali: sem isto, o toque apertaria um botão dele. */
+    function semClique(ev) { if (abriu && ev.cancelable) ev.preventDefault(); abriu = false; }
     function alternar(i) {
       const s = new Set(ids);
       if (s.has(i)) s.delete(i); else if (s.size < T.MAX) s.add(i); else { UI.toast('O estudo vai até ' + T.MAX + ' módulos.', 'erro'); return; }
@@ -636,7 +638,7 @@
     }
     const observador = new MutationObserver(function () { if (!vivo()) fechar(); });
     observador.observe(cont, { childList: true });
-    palco.addEventListener('pointerdown', desce, true);
+    palco.addEventListener('pointerdown', desce, true); palco.addEventListener('touchend', semClique, { passive: false });
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', solta); window.addEventListener('pointercancel', solta);
 
     async function desenho() {
