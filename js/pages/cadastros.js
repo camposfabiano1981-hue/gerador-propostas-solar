@@ -813,10 +813,13 @@
         return n ? 'Localidade usada em ' + n + ' proposta(s).' : null;
       },
       campos: function (l) {
+        if (!l.hspPlano) l.hspPlano = 'inclinado';
         return [
           { k: 'cidade', label: 'Cidade', required: true },
           { k: 'uf', label: 'UF', type: 'select', options: UF_OPTS },
           { k: 'hsp', label: 'HSP médio anual', type: 'number', suffix: 'kWh/m²/dia', required: true, help: 'Consulte o SunData/CRESESB para a cidade.' },
+          { k: 'hspPlano', label: 'HSP medido no plano', type: 'select', options: [{ v: 'inclinado', t: 'Inclinado (ângulo igual à latitude)' }, { v: 'horizontal', t: 'Horizontal' }],
+            help: 'Usado no telhado em 3D, para a inclinação não contar duas vezes. No SunData, é a linha de onde saiu o HSP.' },
           { k: 'fonte', label: 'Fonte do dado' },
           { k: 'cosip', label: 'COSIP padrão', type: 'money', help: 'Contribuição de iluminação pública (pode ser ajustada por proposta).' },
           { k: 'concessionariaId', label: 'Concessionária', type: 'select', options: function () { return S.list('concessionarias').map(function (c) { return { v: c.id, t: c.nome }; }); } },

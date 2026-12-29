@@ -81,7 +81,7 @@ window.App = window.App || {};
       const alvo = a.getAttribute('href').replace(/^#/, '');
       a.classList.toggle('ativo', caminho === alvo || (alvo !== '/painel' && alvo !== '/financeiro' && caminho.indexOf(alvo + '/') === 0) ||
         (alvo === '/financeiro/contas' && caminho.indexOf('/financeiro/conta/') === 0) ||
-        (alvo === '/propostas' && caminho.indexOf('/proposta/') === 0 && caminho !== '/proposta/nova') ||
+        (alvo === '/propostas' && caminho.indexOf('/proposta/') === 0 && caminho !== '/proposta/nova') || (alvo === '/propostas' && caminho.indexOf('/telhado/') === 0) ||
         (alvo === '/instalacoes' && caminho.indexOf('/instalacao/') === 0) || (alvo === '/ordens' && caminho.indexOf('/ordem/') === 0) ||
         (alvo === '/compras' && caminho.indexOf('/compra/') === 0) || (alvo === '/leads' && caminho.indexOf('/lead/') === 0) ||
         (alvo === '/quadros' && caminho.indexOf('/quadro/') === 0) ||

@@ -254,7 +254,7 @@ window.App = window.App || {};
     return [
       mod ? r.nModulos + ' Módulos ' + mod.fabricante + ' ' + U.fmt(mod.potencia, 0) + 'W' : '',
       inv ? r.nInversores + (r.nInversores > 1 ? (r.micro ? ' Microinversores ' : ' Inversores ') : (r.micro ? ' Microinversor ' : ' Inversor ')) + inv.fabricante + ' ' + U.fmtSmart(inv.potencia, 2) + 'kW' : '',
-      'Perdas: ' + U.fmtSmart((1 - prem.pr) * 100, 1) + '%',
+      'Perdas: ' + U.fmtSmart((1 - prem.pr) * 100, 1) + '%' + (r.telhado3d && !r.telhado3d.ignorado ? ', já com as sombras' : ''),
       [r.cidade, r.uf].filter(Boolean).join('–')
     ].filter(Boolean).join('  |  ');
   };
@@ -945,7 +945,7 @@ window.App = window.App || {};
   /** Premissas completas (com valores padrão para chaves novas). */
   C.premissas = function (p, ctx) {
     const prem = App.Store.ajustarPremissas(U.clone(p.premissas || ctx.premissas || D.premissas));
-    ['fdgMin', 'fdgMax', 'fdgAlvo', 'regraDisponibilidade'].forEach(function (k) { if (prem[k] == null) prem[k] = D.premissas[k]; });
+    ['fdgMin', 'fdgMax', 'fdgAlvo', 'regraDisponibilidade', 'sombraPR'].forEach(function (k) { if (prem[k] == null) prem[k] = D.premissas[k]; });
     prem.hibrido = Object.assign({}, D.premissas.hibrido, prem.hibrido || {});
     prem.armazenamento = Object.assign({}, D.premissas.armazenamento, prem.armazenamento || {});
     prem.offgrid = Object.assign({}, D.premissas.offgrid, prem.offgrid || {});
@@ -1117,10 +1117,18 @@ window.App = window.App || {};
     const dimExtra = p._dimExtra || { proprio: r.hibridoAtivo && r.permiteFV ? C.kwhMes(prem.hibrido.consumoProprioW) : 0, perdas: 0 };
     r.dimensionamento = { consumo: r.consumoMedio, proprio: dimExtra.proprio, perdas: dimExtra.perdas };
     r.consumoDimensionamento = r.consumoMedio + dimExtra.proprio + dimExtra.perdas;
+    // estudo do telhado em 3D (App.Telhado), quando a proposta usa: a sombra, a inclinação e a orientação dos módulos entram no rendimento
+    // (PR sem a sombra que já incluía × sol aproveitado no telhado) e no perfil do ano; o HSP continua o da localidade
+    r.prBase = prem.pr;
+    const invEsc = porId(eqs, p.inversorId);
+    r.telhado3d = r.permiteFV && App.Telhado ? App.Telhado.naProposta(p, prem, {
+      micro: invEsc ? invEsc.tipo === 'micro' : !r.hibridoAtivo && p.topologia === 'micro', fatores: r.fatores, plano: loc && loc.hspPlano, modulo: modulo
+    }) : null;
+    if (r.telhado3d && !r.telhado3d.ignorado) { prem.pr = r.telhado3d.pr; r.fatores = r.telhado3d.fatores; }
     // mês médio de 365 ÷ 12 dias: a geração mensal é a anual ÷ 12 (o HSP é a média diária do ano)
     r.kwpNecessario = r.permiteFV && r.hsp > 0 ? r.consumoDimensionamento / (r.hsp * C.DIAS_MES_MEDIO * prem.pr) : 0;
-    if (r.permiteFV && (prem.pr < 0.65 || prem.pr > 0.9)) {
-      alerta('aviso', 'Performance Ratio de ' + U.fmtSmart(prem.pr * 100, 1) + '% fora da faixa usual (65–90%): confira o valor no Dimensionamento.');
+    if (r.permiteFV && (r.prBase < 0.65 || r.prBase > 0.9)) {
+      alerta('aviso', 'Performance Ratio de ' + U.fmtSmart(r.prBase * 100, 1) + '% fora da faixa usual (65–90%): confira o valor no Dimensionamento.');
     }
     if (og) {
       // Off-grid (IEEE 1562; CRESESB): o gerador atende o MÊS CRÍTICO — a maior razão demanda ÷ sol — com toda a energia passando
@@ -1144,6 +1152,16 @@ window.App = window.App || {};
     r.nModulosSugerido = wp > 0 ? Math.ceil((r.kwpNecessario * 1000) / wp - 1e-9) : 0;
     r.nModulos = !r.permiteFV ? 0 : (pos(p.nModulos) ? Math.round(U.num(p.nModulos)) : r.nModulosSugerido);
     r.kwp = (r.nModulos * wp) / 1000;
+    if (r.telhado3d) {
+      const t3 = App.Telhado.conferir(r.telhado3d, r.nModulos);
+      if (t3.ignorado) alerta('aviso', 'Telhado 3D: o estudo ' + t3.ignorado + ' e não foi usado. Refaça o estudo ou retire-o da proposta.');
+      else if (t3.mudou.length) {
+        alerta('aviso', 'Telhado 3D: o estudo ' + t3.mudou.join('; ') + '. A perda por sombra continua a do estudo' +
+          (p.sombraModo === 'pagina' ? ' e a página das sombras fica fora da proposta' : '') + ' até você abrir o 3D e salvar de novo.');
+      }
+      if (!t3.ignorado && !t3.est.medido) alerta('aviso', 'Telhado 3D: as medidas do telhado ainda são as de exemplo. Informe as do local antes de enviar a proposta.');
+      if (!t3.ignorado && t3.perda > 0.2) alerta('aviso', 'Telhado 3D: a sombra tira ' + U.fmt(t3.perda * 100, 0) + '% da geração. Avalie outro lugar para os módulos ou microinversores.');
+    }
     r.geracaoAnual = r.kwp * r.hsp * 365 * prem.pr;
     r.geracaoMensal = r.geracaoAnual / 12;
     r.geracaoMeses = r.fatores.map(function (f) { return r.geracaoMensal * f; });
@@ -2115,6 +2133,8 @@ window.App = window.App || {};
       comissaoValor: '',
       outrosValor: '',
       outrosDescricao: '',
+      telhado3d: null,
+      sombraModo: 'nao',
       pagamentosIds: (ctx.pagamentos || []).filter(function (p) { return p.ativo !== false; }).map(function (p) { return p.id; }),
       premissas: U.clone(ctx.premissas),
       tecnologiaTexto: '',

@@ -116,6 +116,12 @@
     const resumo = h('aside.resumo-col');
     cont.appendChild(h('div.form-layout', h('div', nav, colForm), resumo));
 
+    /** Rola até a seção sem deixar o título atrás da barra de seções, que fica fixa no topo em telas largas. */
+    function irPara(el, modo) {
+      el.style.scrollMarginTop = getComputedStyle(nav).position === 'sticky' ? nav.offsetHeight + 8 + 'px' : '';
+      el.scrollIntoView({ behavior: modo || 'smooth', block: 'start' });
+    }
+
     function secao(chave, tituloSec, construir, visivel) {
       const corpo = h('div.secao-corpo');
       const titulo = typeof tituloSec === 'function' ? tituloSec : function () { return tituloSec; };
@@ -123,7 +129,7 @@
       const el = h('section.card.secao#sec-' + chave, h2, corpo);
       secoes[chave] = { el: el, corpo: corpo, construir: construir, visivel: visivel, titulo: titulo, h2: h2 };
       colForm.appendChild(el);
-      nav.appendChild(h('a', { href: 'javascript:void 0', 'data-sec': chave, onclick: function () { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, titulo()));
+      nav.appendChild(h('a', { href: 'javascript:void 0', 'data-sec': chave, onclick: function () { irPara(el); } }, titulo()));
     }
 
     function desenhar(chave) {
@@ -144,10 +150,10 @@
     function mudou(k) {
       sujo = true;
       const reDesenho = {
-        tipoSistema: ['sistema', 'hibrido', 'cenarios', 'materiais', 'ident', 'local', 'consumo', 'financeiro'], topologia: ['sistema', 'materiais'],
+        tipoSistema: ['sistema', 'telhado3d', 'hibrido', 'cenarios', 'materiais', 'ident', 'local', 'consumo', 'financeiro'], topologia: ['sistema', 'materiais'],
         ogDemanda: ['consumo'], ogCompararDiesel: ['financeiro'], ecrModo: ['financeiro'], detalheRegras: ['financeiro'], otimizacao: ['financeiro'], destinoCreditos: ['financeiro'], horaCerta: ['consumo'],
         localidadeId: ['local'], concessionariaId: ['local'], classe: ['local', 'consumo'],
-        modalidade: ['local', 'consumo', 'cenarios'], bessComFV: ['sistema', 'cenarios', 'materiais'],
+        modalidade: ['local', 'consumo', 'cenarios'], bessComFV: ['sistema', 'telhado3d', 'cenarios', 'materiais'], sombraModo: ['telhado3d'],
         consumoModo: ['consumo'], clienteId: ['cliente'], precoModo: ['materiais'], kitManual: ['materiais'], data: ['ident'],
         precificacao: ['materiais'], instalacaoFaixa: ['materiais'], lucroModo: ['materiais'], infraModo: ['materiais'],
         'cenarios.ativo': ['cenarios']
@@ -475,6 +481,54 @@
       infos.balanco = ehOg() ? h('div.og-balanco') : null;
       if (infos.balanco) c.appendChild(infos.balanco);
     });
+
+    /* ---------------- seção: telhado em 3D e sombras (o estudo é feito na tela #/telhado/<proposta>) */
+    secao('telhado3d', 'Telhado 3D e sombras', function (c) {
+      const abrir3D = function () {
+        atualizar();
+        if ((sujo || !p.id) && !salvar(false)) return;
+        UI.ir('#/telhado/' + p.id);
+      };
+      const est = p.telhado3d && p.telhado3d.res ? p.telhado3d : null;
+      infos.telhado3d = est ? h('div.info') : null;
+      if (!est) {
+        c.appendChild(h('p.ajuda-sec', 'Monte o telhado com as árvores e os prédios em volta, veja as sombras do ano inteiro e ache o melhor lugar dos módulos. A perda por sombra entra na geração e na economia desta proposta.'));
+        c.appendChild(h('div.acoes', h('button.btn.primario', { type: 'button', onclick: abrir3D }, '🏠 Abrir o Telhado 3D')));
+        return;
+      }
+      infos.telhadoPR = h('p.ajuda-sec');
+      c.appendChild(infos.telhado3d);
+      c.appendChild(infos.telhadoPR);
+      c.appendChild(UI.grade([
+        { k: 'sombraModo', label: 'O estudo nesta proposta', type: 'select', cls: 'span2', options: [{ v: 'pagina', t: 'Descontar a perda e mostrar a página das sombras' },
+          { v: 'calculo', t: 'Descontar a perda, sem a página' }, { v: 'nao', t: 'Não usar' }] },
+        p.sombraModo === 'nao' ? null : { k: 'premissas.sombraPR', label: 'Sombra já incluída no PR', type: 'pct', help: 'Sai do PR, para a sombra não ser descontada duas vezes.' }
+      ].filter(Boolean), p, mudou, 3));
+      c.appendChild(h('div.acoes', h('button.btn.primario', { type: 'button', onclick: abrir3D }, '🏠 Abrir o Telhado 3D'),
+        h('button.btn', { type: 'button', onclick: async function () {
+          if (!await UI.confirmar('Retirar o estudo do telhado desta proposta? A geração volta a ser calculada sem ele.', 'Retirar', true)) return;
+          p.telhado3d = null; p.sombraModo = 'nao';
+          sujo = true; desenhar('telhado3d'); atualizar();
+        } }, 'Retirar o estudo')));
+    }, function () { return p.tipoSistema !== 'bess' || p.bessComFV !== false; });
+
+    /** Resumo do estudo no formulário: a perda, a geração, a posição e o que mais faz sombra. */
+    function resumoTelhado() {
+      const est = p.telhado3d, T3 = App.Telhado, uso = r.telhado3d && !r.telhado3d.ignorado, t = uso ? r.telhado3d : C.calcular(Object.assign({}, p, { sombraModo: 'calculo' }), ctx).telhado3d;
+      const quando = linhaInfo('Estudo', est.res.n + (est.res.n === 1 ? ' módulo' : ' módulos') + ', ' + U.dataBR(est.res.em));
+      infos.telhadoPR.textContent = '';
+      if (!t || t.ignorado) return [quando, linhaInfo('Situação', t ? 'Fora do cálculo: ' + t.ignorado : 'Fora do cálculo', 'alerta')];
+      const ger = function (pr) { return U.fmt(r.kwp * r.hsp * 365 * pr / 12, 0); }, c = T3.culpados(est, r.micro).obst[0], pc = function (x) { return U.fmtSmart(x * 100, 1) + '%'; };
+      infos.telhadoPR.textContent = 'PR de ' + pc(t.prBase) + ': sem a sombra que ele já incluía, ' + pc(t.prSemSombra) + '; com o sol que os módulos aproveitam neste telhado (' + pc(t.fator) + '), ' + pc(t.pr) + '.';
+      return [
+        linhaInfo('Perda por sombra no ano', U.fmt(t.perda * 100, 1) + '%', uso ? 'destaque' : null),
+        linhaInfo('Geração mensal', ger(t.pr) + ' kWh (sem o estudo: ' + ger(t.prBase) + ')'),
+        linhaInfo('Rendimento (PR)', pc(t.prBase) + ' → ' + pc(t.pr)),
+        linhaInfo('Lugar dos módulos', { melhor: 'O melhor do telhado', mao: 'Escolhido no desenho' }[est.arr] || 'No meio do telhado'),
+        c && c.frac >= 0.0005 ? linhaInfo('O que mais faz sombra', T3.NOMES[c.tipo] + (c.hora ? ', ' + c.hora : '')) : null,
+        quando, uso ? null : linhaInfo('Situação', 'Fora do cálculo', 'alerta')
+      ].filter(Boolean);
+    }
 
     /* ---------------- kit salvo (Cadastros › Kits) */
     const K = App.Kit;
@@ -1199,7 +1253,7 @@
         if (placeI) placeI.placeholder = r.inversor ? 'Auto: ' + r.nInversores : '';
         const sug = r.inversorSugerido;
         const itensInfo = [
-          linhaInfo('Potência necessária', U.fmt(r.kwpNecessario, 2) + ' kWp (PR ' + U.fmtSmart(r.premissas.pr * 100, 1) + '%)'),
+          linhaInfo('Potência necessária', U.fmt(r.kwpNecessario, 2) + ' kWp (PR ' + U.fmtSmart(r.premissas.pr * 100, 1) + '%' + (r.telhado3d && !r.telhado3d.ignorado ? ', com o estudo do telhado' : '') + ')'),
           r.dimensionamento && (r.dimensionamento.proprio || r.dimensionamento.perdas)
             ? linhaInfo('Consumo do dimensionamento', U.fmt(r.dimensionamento.consumo, 0) + ' + ' + U.fmt(r.dimensionamento.proprio, 0) + ' inversor' +
               (r.dimensionamento.perdas ? ' + ' + U.fmt(r.dimensionamento.perdas, 0) + ' perdas da bateria' : '') + ' = ' + U.fmt(r.consumoDimensionamento, 0) + ' kWh/mês') : null,
@@ -1236,6 +1290,7 @@
         }
         infos.sistema.replaceChildren.apply(infos.sistema, itensInfo.filter(Boolean));
       }
+      if (infos.telhado3d) infos.telhado3d.replaceChildren.apply(infos.telhado3d, resumoTelhado());
       if (infos.balanco && og && og.meses) {
         // balanço mês a mês: geração entregue às cargas × demanda (kWh/dia)
         const tb = h('tbody');
@@ -1643,6 +1698,20 @@
       UI.toast('Custos atualizados pelos pedidos de compra (' + custosNovos.n + (custosNovos.n === 1 ? ' material' : ' materiais') + ')' +
         (r && resumoSalvo && Math.abs(r.total - resumoSalvo) >= 0.01 ? ': valor da proposta ' + U.brl(resumoSalvo) + ' → ' + U.brl(r.total) : '') + '. Salve para manter.', 'ok');
       desenhar('materiais');
+    }
+    // volta do Telhado 3D ("Usar na proposta"): o estudo entra no cálculo e a proposta é gravada
+    const t3 = App.Telhado && App.Telhado.pendente;
+    if (App.Telhado) App.Telhado.pendente = null;
+    if (t3 && id && t3.id === id) {
+      const total = r.total;
+      p.telhado3d = t3.telhado3d; p.sombraModo = t3.sombraModo;
+      if (C.calcular(p, ctx).nModulos !== t3.nModulos) { p.nModulos = t3.nModulos; desenhar('sistema'); }
+      sujo = true;
+      desenhar('telhado3d'); atualizar();
+      const gravada = !kitNovo && !custosNovos && p.status !== 'aprovada' && salvar(false);   // proposta aprovada só muda com o Salvar
+      UI.toast('Estudo do telhado na proposta: ' + U.fmt(r.geracaoMensal, 0) + ' kWh por mês, com ' + U.fmt(r.telhado3d ? r.telhado3d.perda * 100 : 0, 1) + '% de perda por sombra.' +
+        (Math.abs(r.total - total) >= 0.01 ? ' Valor da proposta ' + U.brl(total) + ' → ' + U.brl(r.total) + '.' : '') + (gravada ? '' : ' Salve para manter.'), 'ok', 6000);
+      setTimeout(function () { if (document.body.contains(secoes.telhado3d.el)) irPara(secoes.telhado3d.el, 'auto'); }, 80);
     }
   }
 })(window.App);

@@ -173,7 +173,7 @@ window.App = window.App || {};
    * @param logo {w, h} dimensões do logotipo em pixels (para manter a proporção)
    * @returns {{papel, k, corpo, cabecalho, rodape}}
    */
-  function montar(p, r, ctx, cliente, logo) {
+  function montar(p, r, ctx, cliente, logo, sombras) {
     const emp = ctx.empresa;
     const textos = Object.assign({}, ctx.textos, p.textos || {});
     const prem = r.premissas;
@@ -476,6 +476,35 @@ window.App = window.App || {};
       }));
       b.push(P([R('Entenda os termos: ', { b: true, color: '475569', sz: 17 }), R('kWp — potência máxima dos módulos em condições de teste (sol forte e temperatura padrão).  kWh — quantidade de energia' + (og ? ' que os aparelhos consomem.' : ': é a unidade que aparece na sua conta de luz.'), { color: '475569', sz: 17 })],
         { left: { sz: 18, space: 6, color: 'F6A81C' }, shd: 'F8FAFC', before: 200, after: 80 }));
+    }
+
+    /* ---------- AS SOMBRAS NO SEU TELHADO (estudo em 3D, quando a proposta mostra a página; as imagens vêm de App.Telhado3D.fotos) */
+    const t3 = temFV && r.telhado3d && !r.telhado3d.ignorado ? r.telhado3d : null;
+    if (t3 && t3.pagina && sombras) {
+      const est = t3.est, larg = Math.round(9360 * 635 * k), wh = Math.round(2960 * 635 * k), onde = [est.local.cidade, est.local.uf].filter(Boolean).join('/');
+      const ganho = est.arr === 'melhor' && t3.outra > 0 && t3.fator > t3.outra * 1.01 ? r.kwp * r.hsp * 365 * t3.prSemSombra * (t3.fator - t3.outra) : 0;
+      const nenhuma = t3.perda < 0.0005, noMelhor = est.arr === 'melhor' || (t3.outra > 0 && t3.outra <= t3.fator * 1.01);
+      abrir('As sombras no seu telhado', 'Simulação em 3D com o sol' + (onde ? ' de ' + onde : ' da sua região') + ' nos 365 dias do ano.', true);
+      imagens.telhado3d = sombras.telhado;
+      b.push(P(IMG('telhado3d', larg, Math.round(larg * 800 / 1650), 'Telhado em 3D com o sol do ano'), { after: 60, jc: 'center', keepNext: true }));
+      b.push(T('Quanto mais claro o telhado, mais sol ele recebe no ano.' + (noMelhor ? ' Os módulos ficam onde o sistema gera mais.' : ''), { after: 200 }, { color: CINZA, sz: 18 }));
+      const cartoes3 = [
+        { rot: 'Perda por sombra no ano', valor: nenhuma ? 'Nenhuma' : U.fmt(t3.perda * 100, 1) + '%', sub: nenhuma ? 'os módulos ficam livres de sombra' : 'já descontada nesta proposta', tom: t3.perda < 0.08 ? 'verde' : 'ouro' },
+        { rot: nenhuma ? 'Geração neste telhado' : 'Geração com as sombras', valor: U.fmt(r.geracaoMensal, 0) + ' kWh', sub: 'por mês, em média' }
+      ];
+      if (ganho) cartoes3.push({ rot: 'Ganho pela posição escolhida', valor: '+ ' + U.fmt(ganho, 0) + ' kWh', sub: 'por ano, comparado ao meio do telhado', tom: 'verde' });
+      b.push(grade(cartoes3, cartoes3.length, cartao));
+      b.push(subtitulo('O telhado em 21 de ' + (sombras.dia > 200 ? 'dezembro' : 'junho') + ', quando as sombras são mais longas', 280));
+      b.push(TBL([2960, 240, 2960, 240, 2960], [TR(sombras.horas.reduce(function (l, x, i) {
+        const ref = 'sombra3d' + i;
+        imagens[ref] = x.img;
+        if (i) l.push(espaco(240));
+        l.push(TC([P(IMG(ref, wh, Math.round(wh * 560 / 780), 'Sombras às ' + x.hora + 'h'), { after: 40, jc: 'center' }),
+          P([R(x.hora + 'h  ', { b: true, color: AZUL, sz: 20 }), R(x.n ? x.n + (x.n > 1 ? ' módulos' : ' módulo') + ' com sombra' : 'nenhum módulo com sombra', { color: '475569', sz: 17 })], { jc: 'center', after: 0 })],
+        { w: 2960, semBorda: true, mar: { t: 0, b: 0, l: 0, r: 0 } }));
+        return l;
+      }, []), false, { naoQuebrar: true })]));
+      b.push(T(App.Telhado.frase(est, r.micro), { before: 240, after: 0 }, { color: GRAFITE }));
     }
 
     /* ---------- BATERIAS E AUTONOMIA (off-grid) */
@@ -1193,6 +1222,7 @@ window.App = window.App || {};
     b.push(subtitulo('Considerações importantes'));
     const cons = [];
     if (temFV) cons.push('A geração foi estimada com dados de irradiação solar' + (r.cidade ? ' de ' + cidadeUF.replace(' / ', '/') : '') + (r.localidade && r.localidade.fonte ? ' (' + r.localidade.fonte + ')' : '') + ' e varia conforme o clima de cada mês.');
+    if (t3 && t3.perda >= 0.0005) cons.push('A geração já desconta ' + U.fmt(t3.perda * 100, 1) + '% de perda por sombra, calculada com as medidas do telhado e o que existe hoje em volta dele.');
     if (og) {
       cons.push('O sistema foi dimensionado para as cargas informadas, pelo mês de menor sol (' + C.MESES_CURTOS[og.mesCritico] + ') e para ' + U.fmtSmart(og.autonomiaDesejada, 1) +
         ' dia(s) sem sol. Cargas novas ou maiores pedem a ampliação do gerador e das baterias.');
@@ -1304,7 +1334,16 @@ window.App = window.App || {};
     const cliente = (ctx.clientes || []).find(function (c) { return c.id === p.clienteId; }) || p.clienteSnapshot || null;
     const logo = await prepararLogo(ctx.empresa.logo);
     const grafico = r.permiteFV && r.kwp > 0 ? App.Chart.producaoDataURL(dadosGrafico(r, ctx)) : null;
-    const modelo = montar(p, r, ctx, cliente, logo);
+    // página "As sombras no seu telhado": as imagens saem do estudo em 3D; se o aparelho não desenhar, a proposta sai sem ela e avisa
+    let sombras = null;
+    if (r.telhado3d && r.telhado3d.pagina && App.Telhado3D) {
+      try { sombras = await App.Telhado3D.fotos(r.telhado3d.est, { telhado: p.telhado }); }
+      catch (e) {
+        console.warn('página das sombras:', e && e.message);
+        if (App.UI && App.UI.toast) App.UI.toast('A página "As sombras no seu telhado" ficou fora deste arquivo: o desenho em 3D não abriu. Verifique a internet e gere de novo.', 'erro', 8000);
+      }
+    }
+    const modelo = montar(p, r, ctx, cliente, logo, sombras);
     const nomeCliente = (cliente && cliente.nome) || 'Cliente';
     const nomeBase = 'Proposta_Solar_' + U.slug(nomeCliente) + '_' + String(p.data || U.todayISO()).replace(/-/g, '');
     return { ctx: ctx, r: r, cliente: cliente, nomeCliente: nomeCliente, logo: logo, grafico: grafico, modelo: modelo, nomeBase: nomeBase };

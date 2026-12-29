@@ -110,6 +110,8 @@ window.App = window.App || {};
 
   D.premissas = {
     pr: 0.80,
+    // parte do PR que já é sombra: com o estudo do telhado em 3D ela sai do PR, para não ser descontada duas vezes (3%: padrão do PVWatts, NREL)
+    sombraPR: 0.03,
     degradacao: 0.005,
     inflacaoTarifa: 0.05,
     reajusteCosip: 0.05,
@@ -609,7 +611,7 @@ window.App = window.App || {};
 
   D.localidades = [
     {
-      id: 'corumba-ms', cidade: 'Corumbá', uf: 'MS', hsp: 5.2, cosip: 61.0, fonte: 'CRESESB',
+      id: 'corumba-ms', cidade: 'Corumbá', uf: 'MS', hsp: 5.2, hspPlano: 'inclinado', cosip: 61.0, fonte: 'CRESESB',
       fatores: [1.03, 0.98, 0.97, 0.99, 0.94, 0.88, 0.90, 0.96, 1.00, 1.05, 1.08, 1.12],
       concessionariaId: 'energisa-ms'
     }

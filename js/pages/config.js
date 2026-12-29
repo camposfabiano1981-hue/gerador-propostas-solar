@@ -198,6 +198,7 @@
 
     cont.appendChild(h('div.card', h('h3', 'Geração e dimensionamento'), UI.grade([
       { k: 'pr', label: 'Performance Ratio (PR)', type: 'pct', suffix: '%', vazio: D.premissas.pr, help: 'Rendimento após as perdas (temperatura, sujeira, cabos, inversor). Ex.: 80%. Vale para as NOVAS propostas; cada proposta pode ajustar o seu no Dimensionamento.' },
+      { k: 'sombraPR', label: 'Sombra já incluída no PR', type: 'pct', suffix: '%', help: 'Só entra com o estudo do telhado em 3D: esta parte sai do PR e vale a sombra calculada, para não descontar duas vezes. 3% é o padrão do PVWatts (NREL).' },
       { k: 'degradacao', label: 'Degradação anual dos módulos', type: 'pct' },
       { k: 'simultaneidade', label: 'Simultaneidade (autoconsumo direto)', type: 'pct', help: 'Parcela da geração consumida na hora (não paga Fio B); o restante é injetado e paga Fio B quando compensado.' },
       { k: 'areaModulo', label: 'Área por módulo (padrão)', type: 'number', suffix: 'm²', help: 'Quando o módulo não tem área nem dimensões cadastradas.' },

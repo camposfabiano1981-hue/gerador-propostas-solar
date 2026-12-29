@@ -1592,6 +1592,7 @@
 
   async function testarDocx() {
     await testarFotos();
+    await testarTelhado();
     const out = { ref: null, hib: null };
     try {
       const gc = await K.gerarDocx(ctK, ctxK);
@@ -4792,6 +4793,203 @@
     const d = texto({ ecrModo: 'nao', horaCerta: 'nao' });
     ok('resumo: sem o ECR e sem a Hora Certa, a proposta não os menciona', !/ECR|Hora Certa/.test(d.t));
   })();
+
+  // ---------------------------------------------------------------- telhado em 3D: motor de sombreamento e estudo da proposta
+  const SB = App.Sombra, TL = App.Telhado;
+  const COR = TL.CIDADES[0], LOC3 = { lat: COR.lat, lon: COR.lon, fuso: -4, ghi: COR.ghi, dif: COR.dif, cidade: 'Corumbá', uf: 'MS' };
+  const soma3 = function (l) { return l.reduce(function (a, b) { return a + b; }, 0); };
+  const plano3 = function (x) { return Object.assign({ tipo: 'duas', comp: 14, larg: 11.2, beiral: 3, inc: 17, az: 0, platibanda: 0 }, x); };
+  const MOD3 = { wp: 625, comp: 2.382, larg: 1.134 };
+  /** Roda o estudo (as três partes, ou só a 1ª com o.leve) de um telhado e devolve o estudo pronto para a proposta. */
+  function estudo3(x, n, o) {
+    o = o || {};
+    const e = Object.assign({ v: 1, tel: plano3(), obs: [], mont: { paisagem: false, incLaje: 10, passo: 0 }, arr: 'bloco', chaves: null, medido: true, local: LOC3 }, x);
+    const c = TL.montar(e, MOD3), partes = [];
+    if (o.leve) {
+      const ids = TL.escolher(e, c, n);
+      partes.push({ parte: 1, ids: ids, base: SB.referencia(LOC3), r: SB.simular({ local: LOC3, mods: ids.map(function (i) { return c.pos[i]; }), solidos: c.sol, entreFilas: c.fil, passo: 30, salto: 4 }) });
+    } else SB.trabalho(TL.pedido(e, c, { ids: TL.escolher(e, c, n), n: n, micro: o.micro, por: o.por }), function (m) { partes.push(m); });
+    e.chaves = partes[0].ids.map(function (i) { return TL.chave(c.pos[i]); });
+    e.res = TL.resumir(partes, { mod: MOD3, por: o.por });
+    return { e: e, c: c, partes: partes, t: partes[0].r.total };
+  }
+  (function () {
+    // posição do sol: referência do SPA (NREL) pela biblioteca pvlib, ano de 2027: [lat, lon, fuso, dia do ano, hora, altura, azimute]
+    const ref = [[-19.01, -57.65, -4, 172, 9, 30.256, 46.526], [-19.01, -57.65, -4, 355, 15.5, 38.535, 254.728], [-23.55, -46.63, -3, 266, 12, 66.593, 359.314],
+      [-30.03, -51.23, -3, 20, 17, 30.139, 262.995], [-3.72, -38.54, -3, 100, 8, 34.994, 77.596], [2.82, -60.67, -4, 355, 11, 59.87, 151.428]];
+    let pior = 0;
+    ref.forEach(function (x) {
+      const q = SB.sol({ lat: x[0], lon: x[1], fuso: x[2] }, x[3], x[4]), daz = Math.abs(((q.az - x[6] + 540) % 360) - 180) * Math.cos(x[5] * Math.PI / 180);
+      pior = Math.max(pior, Math.abs(q.alt - x[5]), daz);
+    });
+    ok('sombra: posição do sol a menos de 0,03° da referência (SPA/pvlib) em 6 lugares e datas', pior < 0.03, pior.toFixed(4) + '°');
+    const jun = SB.nascerPor(LOC3, 172), dez = SB.nascerPor(LOC3, 355);
+    ok('sombra: em Corumbá o dia de junho tem 10h56 e o de dezembro 13h09 (geométrico)', Math.abs(jun.por - jun.nascer - 10.87) < 0.05 && Math.abs(dez.por - dez.nascer - 13.13) < 0.05, [jun.por - jun.nascer, dez.por - dez.nascer].join(' | '));
+    const A = SB.ano(LOC3, 30, 1);
+    ok('sombra: a irradiação de cada mês soma a média mensal × dias', A.horizontal.every(function (x, i) { return Math.abs(x - LOC3.ghi[i] * SB.DIAS[i]) < 1e-6; }), Array.from(A.horizontal).map(U.round).join(' '));
+    // módulo na horizontal, sem nada em volta: recebe o mesmo que o plano horizontal
+    const deitado = { w: 1.134, h: 2.382, c: [0, 0.5, 0], u: [0.567, 0, 0], v: [0, 0, 1.191], n: [0, 1, 0], s: [1, 0, 0], t: [0, 0, 1], inc: 0, agua: 0 };
+    const h0 = SB.simular({ local: LOC3, mods: [deitado], solidos: [], passo: 30, salto: 1 }).total;
+    ok('sombra: módulo na horizontal e sem obstáculos recebe a irradiação horizontal', Math.abs(h0.livre / h0.horizontal - 1) < 1e-6 && Math.abs(h0.string / h0.livre - 1) < 1e-9, h0.livre + ' | ' + h0.horizontal);
+    // sombra de um prédio de 10 m ao meio-dia solar de 21 de junho: comprimento = altura ÷ tan(altura do sol)
+    const T0 = plano3({ tipo: 'solo', comp: 60, larg: 60, beiral: 0 }), ag0 = SB.aguas(T0), pr0 = SB.solidos([{ id: 'x', tipo: 'predio', u: 0, v: 5, larg: 40, prof: 2, alt: 10 }], T0, ag0);
+    const s0 = SB.sol(LOC3, 172, jun.meio), alcance = 10 / Math.tan(s0.alt * Math.PI / 180), em = function (z) { return Object.assign({}, deitado, { c: [0, 0.001, z] }); };
+    const z0 = -4 + alcance, inst = SB.instante([em(z0 - 1.5), em(z0 + 1.5)], pr0, false, s0);
+    ok('sombra: a sombra do prédio termina onde a geometria manda (altura ÷ tangente do sol)', Math.abs(s0.alt - 47.56) < 0.05 && inst[0] > 0.99 && inst[1] < 0.01, [s0.alt, alcance, inst].join(' | '));
+    // fileiras compridas, com o sol de frente na altura A: parte coberta = 1 − (passo ÷ comprimento) × sen A ÷ sen(A + inclinação)
+    const TS = plano3({ tipo: 'solo', comp: 40, larg: 12, beiral: 0 }), agS = SB.aguas(TS), passoS = 2.9, incS = 20, psS = SB.posicoes(TS, agS, Object.assign({ incLaje: incS, passoLaje: passoS, lat: -19 }, MOD3), []);
+    const RD = Math.PI / 180, frente = function (alt, az) { return { x: Math.sin((az || 0) * RD) * Math.cos(alt * RD), y: Math.sin(alt * RD), z: -Math.cos((az || 0) * RD) * Math.cos(alt * RD) }; };
+    const meioS = psS.filter(function (q) { return q.fila === 0 && Math.abs(q.col - (q.cols - 1) / 2) < 1; })[0], dif = [6, 9, 12, 16, 30].map(function (alt) {
+      const v = SB.instante(psS, [], true, frente(alt))[psS.indexOf(meioS)], esperado = Math.max(0, 1 - passoS / MOD3.comp * Math.sin(alt * RD) / Math.sin((alt + incS) * RD));
+      return Math.abs(v - esperado);
+    });
+    ok('sombra: a sombra de uma fileira na outra segue a geometria das fileiras (dentro de meio ponto da malha)', psS.length > 90 && dif.every(function (x) { return x <= 1 / 16 + 0.01; }), dif.map(function (x) { return x.toFixed(3); }).join(' '));
+    // a conta direta das fileiras contra a força bruta (raio de cada ponto contra cada módulo), em pé e deitado, com o sol em várias posições
+    const bruta = function (mods, d) {
+      return mods.map(function (m, a) {
+        let c = 0;
+        for (let j = 0; j < SB.NY; j++) for (let i = 0; i < SB.NX; i++) {
+          const x = (i + 0.5) / SB.NX * 2 - 1, y = (j + 0.5) / SB.NY * 2 - 1, q = [0, 1, 2].map(function (k) { return m.c[k] + m.u[k] * x + m.v[k] * y + m.n[k] * 0.02; }), D = [d.x, d.y, d.z];
+          c += mods.some(function (o, b) {
+            const e = function (u, v) { return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]; }, r = [0, 1, 2].map(function (k) { return q[k] - o.c[k]; }), t = -e(r, o.n) / e(D, o.n);
+            if (a === b || t < 0.02) return false;
+            const h = r.map(function (z, k) { return z + t * D[k]; });
+            return Math.abs(e(h, o.u)) < e(o.u, o.u) && Math.abs(e(h, o.v)) < e(o.v, o.v);
+          }) ? 1 : 0;
+        }
+        return c / (SB.NX * SB.NY);
+      });
+    };
+    let piorF = 0, comSombra = 0;
+    [[false, 2.7, 15, 25], [true, 1.4, 340, 30]].forEach(function (x) {
+      const T1 = plano3({ tipo: 'laje', comp: 9, larg: 8, az: x[2] }), ps = SB.posicoes(T1, SB.aguas(T1), Object.assign({ incLaje: x[3], passoLaje: x[1], paisagem: x[0], lat: -19 }, MOD3), []);
+      [[8, 350], [12, 60], [20, 300], [25, 15], [40, 0]].forEach(function (s) {
+        const d = frente(s[0], s[1]), v = SB.instante(ps, [], true, d), w = bruta(ps, d);
+        v.forEach(function (y, k) { piorF = Math.max(piorF, Math.abs(y - w[k])); if (w[k]) comSombra++; });
+      });
+    });
+    ok('sombra: a conta direta das fileiras é igual à força bruta', piorF < 1e-12 && comSombra > 20, piorF + ' | ' + comSombra);
+    // mureta: alcança (altura acima do ponto) ÷ tangente do sol; um palmo além, nada
+    const TL1 = plano3({ tipo: 'laje', comp: 20, larg: 20, beiral: 3, platibanda: 1 }), agL = SB.aguas(TL1), mur = SB.solidos([], TL1, agL), plana = function (v) { const q = SB.noTerreno(TL1, 0, v); return Object.assign({}, deitado, { c: [q.x, 3.3, q.z], h: 0.4, v: [0, 0, 0.2] }); };
+    const s45 = frente(35), alcL = (4 - 3.32) / Math.tan(35 * RD), mu = SB.instante([plana(9.85 - alcL + 0.3), plana(9.85 - alcL - 0.3)], mur, false, s45);
+    ok('sombra: a mureta da laje cobre só até onde a altura dela alcança', mu[0] === 1 && mu[1] === 0, alcL + ' | ' + mu.join(' '));
+  })();
+
+  (function () {
+    const LEVE = { leve: true }, livre = estudo3({ tel: plano3({ inc: 19.01 }) }, 10, LEVE), arv = [{ id: 'a', tipo: 'arvore', u: 4.6, v: 8.4, alt: 8, copa: 5.4, dens: 0.9 }, { id: 'p', tipo: 'predio', u: -13.5, v: 0, larg: 6.5, prof: 9, alt: 6 }];
+    const f = TL.contas(livre.e.res, { micro: false, pr: 0.8, sombraPR: 0.03 });
+    ok('telhado: inclinado pela latitude e para o norte, sem sombra, o fator é 1 (a inclinação do HSP não conta duas vezes)', Math.abs(f.fator - 1) < 0.004 && f.perda < 0.001, f.fator + ' | ' + f.perda);
+    const hz = TL.contas(livre.e.res, { micro: false, pr: 0.8, sombraPR: 0.03, plano: 'horizontal' });
+    ok('telhado: com o HSP medido na horizontal, o ganho da inclinação entra', hz.fator > 1.03 && hz.fator < 1.06, String(hz.fator));
+    perto('telhado: a sombra já incluída (3%) sai do PR de 80%', f.prSemSombra, 0.8 / 0.97, 1e-9);
+    const sul = estudo3({ tel: plano3({ az: 180 }) }, 10, LEVE), leste = estudo3({ tel: plano3({ az: 90 }) }, 10, LEVE);
+    ok('telhado: a água sul gera menos que a leste, e a leste menos que a norte', sul.t.livre < leste.t.livre && leste.t.livre < livre.t.livre, [sul.t.livre, leste.t.livre, livre.t.livre].join(' < '));
+    const b = estudo3({ obs: arv }, 10), m = estudo3({ obs: arv, arr: 'melhor' }, 10), c = function (x, micro) { return TL.contas(x.e.res, { micro: micro, pr: 0.8, sombraPR: 0.03 }); };
+    ok('telhado: string ≤ microinversor ≤ luz ≤ sem sombra', b.t.string < b.t.micro && b.t.micro <= b.t.luz && b.t.luz < b.t.livre, [b.t.string, b.t.micro, b.t.luz, b.t.livre].join(' | '));
+    ok('telhado: o melhor lugar gera mais que o bloco no meio e guarda a comparação', m.t.string > b.t.string * 1.01 && Math.abs(c(m).outra - c(b).fator) < 1e-9 && Math.abs(c(b).outra - c(m).fator) < 1e-9, [m.t.string, b.t.string].join(' | '));
+    const cul = TL.culpados(b.e, false);
+    ok('telhado: aponta a árvore como a maior causa e a hora em que ela pega', cul.obst[0].tipo === 'arvore' && cul.obst[0].frac > cul.obst[1].frac && /manhã/.test(cul.obst[0].hora), JSON.stringify(cul));
+    ok('telhado: a frase da proposta diz de onde vem a perda, pelo ponto cardeal', /^A maior perda vem da árvore a nordeste da casa, pela manhã\. Se ela crescer/.test(TL.frase(b.e, false)), TL.frase(b.e, false));
+    ok('telhado: sem obstáculos, a frase diz que quase não há sombra', /^O telhado quase não recebe sombra/.test(TL.frase(livre.e, false)));
+    const laje = estudo3({ tel: plano3({ tipo: 'laje', platibanda: 1.2, comp: 10, larg: 9 }), mont: { incLaje: 25, passo: 0.1 } }, 12);
+    ok('telhado: na laje, a mureta e as fileiras juntas demais fazem sombra', c(laje).perda > 0.01 && /da sombra de uma fileira de módulos na outra e da mureta da laje/.test(TL.frase(laje.e, false)), c(laje).perda + ' ' + TL.frase(laje.e, false));
+    const HR = function (o) { const l = Array(24).fill(0); Object.keys(o).forEach(function (h) { l[h] = o[h]; }); return TL.periodo(l); };
+    ok('telhado: parte do dia em que a sombra pega', HR({ 7: 5, 8: 3, 12: 2 }) === 'no começo da manhã' && HR({ 9: 5, 10: 3, 15: 2 }) === 'pela manhã' && HR({ 11: 3, 12: 4, 13: 3, 8: 1 }) === 'no meio do dia' &&
+      HR({ 14: 4, 15: 4, 16: 2 }) === 'à tarde' && HR({ 16: 5, 17: 4, 9: 1 }) === 'no fim da tarde' && HR({ 8: 3, 12: 3, 17: 3 }) === '' && HR({}) === '');
+    // o trabalho em segundo plano recebe o motor em texto: tem de compilar e dar o mesmo resultado
+    let volta = null;
+    const w = {}, pedLeve = TL.pedido(b.e, b.c, { ids: b.partes[0].ids.slice(0, 2), n: 2 });
+    let direto = null;
+    SB.trabalho(pedLeve, function (x) { if (x.parte === 1) direto = x.r.total; });
+    new Function('w', App.Sombra.fonte.replace('onmessage=', 'w.f=').replace('postMessage(m)', 'w.r(m)'))(w);
+    w.r = function (x) { if (x.parte === 1) volta = x.r.total; };
+    w.f({ data: pedLeve });
+    ok('telhado: o motor em texto (Web Worker) dá o mesmo resultado da página', volta && direto && volta.string === direto.string && volta.micro === direto.micro, volta && String(volta.string));
+    const grande = SB.posicoes(plano3({ comp: 60, larg: 40 }), SB.aguas(plano3({ comp: 60, larg: 40 })), MOD3, []);
+    ok('telhado: em telhado grande cabem centenas de módulos e o bloco tem a quantidade pedida', grande.length > 600 && SB.emBloco(grande, 300).length === 300, String(grande.length));
+
+    // medidas do módulo: cadastro em milímetros ou, sem elas, a medida comum da potência
+    ok('telhado: medidas do módulo do cadastro em mm', JSON.stringify(TL.modulo({ potencia: 625, comprimento: 2382, largura: 1134 })) === '{"wp":625,"comp":2.382,"larg":1.134,"estimado":false}');
+    ok('telhado: módulo sem medidas usa a comum da potência e avisa que é estimada', TL.modulo({ potencia: 585 }).comp === 2.278 && TL.modulo({ potencia: 450 }).comp === 1.762 && TL.modulo({ potencia: 585 }).estimado === true && TL.modulo(null).estimado === true);
+    // estudo novo: sem obstáculos inventados e com medidas marcadas como de exemplo
+    const novo = TL.padrao({ telhado: 'Laje' }, { n: 40, mod: MOD3, local: LOC3 });
+    ok('telhado: o estudo novo segue o tipo de telhado da proposta, comporta os módulos, não inventa obstáculos e fica como não medido',
+      novo.tel.tipo === 'laje' && TL.montar(novo, MOD3).pos.length >= 40 && !novo.obs.length && novo.medido === false, JSON.stringify(novo.tel));
+    const cabe = [['Cerâmico', 10], ['Cerâmico', 30], ['Fibrocimento', 60], ['Solo', 60]].map(function (x) { const q = TL.padrao({ telhado: x[0] }, { n: x[1], mod: MOD3, local: LOC3 }); return TL.montar(q, MOD3).pos.filter(function (y) { return y.agua === 0; }).length / x[1]; });
+    ok('telhado: no estudo novo, a água principal sozinha comporta todos os módulos, com folga', cabe.every(function (x) { return x >= 1.2; }), cabe.join(' '));
+    const torto = TL.normalizar({ tel: { tipo: 'zzz', comp: 'x', larg: 9999, az: -30 }, obs: [{ tipo: 'nave' }, { id: 'q', tipo: 'caixa', u: 500, v: 0, diam: 'a' }], arr: 7, mont: null }, novo);
+    ok('telhado: estudo com dados estragados é corrigido dentro dos limites', torto.tel.tipo === 'laje' && torto.tel.larg === 100 && torto.tel.az === 330 && torto.obs.length === 1 && torto.obs[0].u === n3(novo.tel.comp / 2) && torto.obs[0].diam > 0 && torto.arr === 'bloco', JSON.stringify(torto));
+    function n3(x) { return Math.round(x * 100) / 100; }
+    const aj = TL.ajustar(b.c, b.partes[0].ids, 13), tira = TL.ajustar(b.c, b.partes[0].ids, 6);
+    ok('telhado: aumentar ou diminuir a quantidade mantém os módulos juntos e sem repetir', aj.length === 13 && new Set(aj).size === 13 && tira.length === 6 && tira.every(function (i) { return b.partes[0].ids.indexOf(i) >= 0; }));
+    // fuso pelo estado, plano horizontal a partir do HSP cadastrado
+    ok('telhado: fuso de MS, SP, AC e do oeste do AM', TL.fuso('MS', -57) === -4 && TL.fuso('SP', -46) === -3 && TL.fuso('AC', -68) === -5 && TL.fuso('AM', -70) === -5 && TL.fuso('AM', -60) === -4);
+    const cad = TL.solDoCadastro(LOC3, { hsp: 5.2, fatores: D.localidades[0].fatores }), rc = SB.referencia(Object.assign({}, LOC3, { ghi: cad.ghi, dif: null }));
+    ok('telhado: sem internet, o HSP cadastrado (inclinado) volta ao mesmo valor no plano inclinado', Math.abs(soma3(rc.ref) / 365 - 5.2) < 0.03 && soma3(cad.ghi) / 12 < 5.2, soma3(rc.ref) / 365 + ' | ' + soma3(cad.ghi) / 12);
+  })();
+
+  (function () {
+    const cx = ctxReferencia(), arv = [{ id: 'a', tipo: 'arvore', u: 4.6, v: 8.4, alt: 8, copa: 5.4, dens: 0.9 }], E3 = estudo3({ obs: arv, arr: 'melhor', clienteId: 'cli', localidadeId: 'corumba-ms' }, 10).e;
+    const calc = function (x) { return C.calcular(Object.assign(propostaReferencia(cx), { nModulos: 10 }, x), cx); };
+    const a = calc({}), b = calc({ telhado3d: E3, sombraModo: 'calculo' }), g = calc({ telhado3d: E3, sombraModo: 'pagina' }), nao = calc({ telhado3d: E3, sombraModo: 'nao' });
+    const avisos = function (r) { return r.alertas.map(function (x) { return x.msg; }).filter(function (x) { return /Telhado 3D/.test(x); }); };
+    const f = TL.contas(E3.res, { micro: false, fatores: D.localidades[0].fatores, pr: 0.8, sombraPR: 0.03 });
+    perto('telhado na proposta: geração = kWp × HSP × 365 × PR sem a sombra incluída × fator do estudo', b.geracaoAnual, b.kwp * 5.2 * 365 * 0.8 / 0.97 * f.fator, 1e-6);
+    perto('telhado na proposta: cada mês é o de antes × a razão do mês × o PR corrigido', b.geracaoMeses[5], a.geracaoMeses[5] * f.meses[5] / 0.97, 1e-6);
+    ok('telhado na proposta: o estudo não usado e a proposta sem estudo dão os mesmos números', nao.geracaoAnual === a.geracaoAnual && nao.fin.vpl === a.fin.vpl && nao.telhado3d === null && a.telhado3d === null);
+    const aC = calc({ consumoMedio: 1200 }), bC = calc({ consumoMedio: 1200, telhado3d: E3, sombraModo: 'calculo' });
+    ok('telhado na proposta: com o consumo acima da geração, a economia acompanha a geração', (bC.fin.vpl - aC.fin.vpl) * (bC.geracaoAnual - aC.geracaoAnual) > 0, [aC.fin.vpl, bC.fin.vpl, aC.geracaoAnual, bC.geracaoAnual].join(' | '));
+    ok('telhado na proposta: o rendimento da conta é o efetivo e as premissas da proposta não mudam', Math.abs(b.premissas.pr - 0.8 / 0.97 * f.fator) < 1e-12 && cx.premissas.pr === 0.8 && b.prBase === 0.8);
+    ok('telhado na proposta: "só descontar" e "mostrar a página" têm o mesmo cálculo', b.geracaoAnual === g.geracaoAnual && b.telhado3d.pagina === false && g.telhado3d.pagina === true && !avisos(g).length, avisos(g).join(' '));
+    const n12 = calc({ telhado3d: E3, sombraModo: 'pagina', nModulos: 12 }), cli = calc({ telhado3d: E3, sombraModo: 'pagina', clienteId: 'outro' }), cid = calc({ telhado3d: Object.assign({}, E3, { localidadeId: 'zz' }), sombraModo: 'pagina' });
+    ok('telhado na proposta: com outra quantidade de módulos, avisa, mantém o desconto e tira a página', n12.telhado3d.pagina === false && Math.abs(n12.telhado3d.fator - f.fator) < 1e-12 && /foi feito com 10 módulos e a proposta tem 12/.test(avisos(n12).join()), avisos(n12).join());
+    ok('telhado na proposta: estudo de outro cliente ou de outra cidade não é usado, com aviso', cli.geracaoAnual === a.geracaoAnual && cid.geracaoAnual === a.geracaoAnual && /é de outro cliente e não foi usado/.test(avisos(cli).join()) && /é de outra cidade/.test(avisos(cid).join()), avisos(cli).join() + avisos(cid).join());
+    ok('telhado na proposta: medidas de exemplo geram aviso', /ainda são as de exemplo/.test(avisos(calc({ telhado3d: Object.assign({}, E3, { medido: false }), sombraModo: 'calculo' })).join()));
+    const mi = calc({ telhado3d: E3, sombraModo: 'calculo', topologia: 'micro', inversorId: '' });
+    ok('telhado na proposta: com microinversor vale a perda por módulo, menor que a da string', mi.telhado3d.perda < b.telhado3d.perda && mi.telhado3d.perda > 0, [mi.telhado3d.perda, b.telhado3d.perda].join(' | '));
+    ok('telhado na proposta: PR baixo pela sombra não vira aviso de PR fora da faixa', !b.alertas.some(function (x) { return /Performance Ratio/.test(x.msg); }));
+    // página da proposta: só com "mostrar a página" e com as imagens; o desconto e a frase das considerações valem nos dois modos
+    const doc = function (r, x, fotos) { return App.Documento.montar(Object.assign(propostaReferencia(cx), { nModulos: 10 }, x), r, cx, cx.clientes[0], { w: 1400, h: 752 }, fotos); };
+    const px = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQ==', fotos = { telhado: px, dia: 172, horas: [{ hora: 9, img: px, n: 4 }, { hora: 12, img: px, n: 1 }, { hora: 15, img: px, n: 0 }] };
+    const t1 = textoModelo(doc(g, { telhado3d: E3, sombraModo: 'pagina' }, fotos)).join('\n'), t2 = textoModelo(doc(b, { telhado3d: E3, sombraModo: 'calculo' }, null)).join('\n'), t0 = textoModelo(doc(a, {}, null)).join('\n');
+    const pct3 = U.fmt(g.telhado3d.perda * 100, 1) + '%';
+    ok('página das sombras: perda, geração do mês, ganho da posição, as três horas e a frase', /As sombras no seu telhado/.test(t1) && /Simulação em 3D com o sol de Corumbá\/MS nos 365 dias do ano/.test(t1) && t1.indexOf(pct3) > 0 && t1.indexOf(U.fmt(g.geracaoMensal, 0) + ' kWh') > 0 &&
+      /Ganho pela posição escolhida/.test(t1) && /O telhado em 21 de junho, quando as sombras são mais longas/.test(t1) && /4 módulos com sombra/.test(t1) && /1 módulo com sombra/.test(t1) && /nenhum módulo com sombra/.test(t1) && t1.indexOf(TL.frase(E3, false)) > 0, t1.slice(0, 300));
+    ok('página das sombras: fica fora em "só descontar", sem as imagens e na proposta sem estudo', !/As sombras no seu telhado/.test(t2) && !/As sombras no seu telhado/.test(t0) && !/As sombras no seu telhado/.test(textoModelo(doc(g, { telhado3d: E3, sombraModo: 'pagina' }, null)).join('\n')));
+    const cs = 'A geração já desconta ' + pct3 + ' de perda por sombra';
+    ok('proposta: as considerações dizem quanto de sombra já foi descontado, com ou sem a página', t1.indexOf(cs) > 0 && t2.indexOf(cs) > 0 && !/perda por sombra/.test(t0));
+    ok('proposta: a descrição do sistema diz que as perdas já incluem as sombras', /já com as sombras/.test(C.descricaoSistema(b, b.premissas)) && !/sombras/.test(C.descricaoSistema(a, a.premissas)), C.descricaoSistema(b, b.premissas));
+    ok('proposta nova: sem estudo de telhado', C.novaProposta(cx).telhado3d === null && C.novaProposta(cx).sombraModo === 'nao');
+    ok('premissa "sombra já incluída no PR": 3% também nas propostas antigas', C.premissas({ premissas: { pr: 0.8 } }, cx).sombraPR === 0.03 && C.premissas({ premissas: { pr: 0.8, sombraPR: 0 } }, cx).sombraPR === 0);
+  })();
+
+  /** Localização do estudo: tabela de municípios do app, irradiação guardada, da NASA e a reserva sem internet. */
+  async function testarTelhado() {
+    const f0 = window.fetch, pedidos = [];
+    TL.MUNICIPIOS = '../dados/municipios.json';
+    try {
+      const m = await TL.municipio('Tres Lagoas', 'MS'), m2 = await TL.municipio('corumbá de goiás', 'GO'), m3 = await TL.municipio('Cidade Que Não Existe', 'MS');
+      ok('telhado: acha a sede do município, sem depender de acento', Math.abs(m.lat + 20.79) < 0.05 && Math.abs(m2.lat + 15.92) < 0.01 && m3 === null, JSON.stringify([m, m2, m3]));
+      localStorage.removeItem('telhado3d.sol');
+      window.fetch = function (u) {
+        pedidos.push(String(u));
+        if (/municipios/.test(u)) return f0(u);
+        const v = {}, d = {}; ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'].forEach(function (k, i) { v[k] = 5 + i / 10; d[k] = 2; });
+        return Promise.resolve(new Response(JSON.stringify({ properties: { parameter: { ALLSKY_SFC_SW_DWN: v, ALLSKY_SFC_SW_DIFF: d } } }), { status: 200 }));
+      };
+      const l1 = await TL.localizar({ cidade: 'Goiânia', uf: 'GO', base: { hsp: 5.2 } }), l2 = await TL.localizar({ ponto: { lat: -16.681234, lon: -49.254321, origem: 'gps' }, cidade: 'Goiânia', uf: 'GO', base: {} });
+      const nasa = pedidos.filter(function (u) { return /power\.larc\.nasa\.gov/.test(u); });
+      ok('telhado: busca o sol na NASA uma vez só e envia apenas a coordenada arredondada', nasa.length === 1 && /longitude=-49\.3&latitude=-16\.7&/.test(nasa[0]) && !/Goi|cidade/i.test(nasa[0]) && l1.ghi[0] === 5 && l2.ghi[11] === 6.1 && l2.lat === -16.6812, nasa.join(' '));
+      const l3 = await TL.localizar({ cidade: 'Corumbá', uf: 'MS', base: {} });
+      ok('telhado: Corumbá já vem no app, sem consulta', pedidos.filter(function (u) { return /nasa/.test(u); }).length === 1 && l3.ghi[0] === COR.ghi[0] && l3.fuso === -4 && !l3.aviso);
+      const l4 = await TL.localizar({ cliente: { cidade: 'Corumbá', geoCep: { lat: -19.02, lon: -57.66 } }, cidade: 'Corumbá', uf: 'MS', base: {} });
+      ok('telhado: a coordenada do CEP do cliente vem antes da da cidade', l4.origem === 'cep' && l4.lat === -19.02);
+      window.fetch = function () { return Promise.reject(new TypeError('sem internet')); };
+      const l5 = await TL.localizar({ ponto: { lat: -10.2, lon: -48.3, origem: 'gps' }, cidade: 'Palmas', uf: 'TO', base: { hsp: 5.4, fatores: Array(12).fill(1) } });
+      ok('telhado: sem internet, usa o HSP cadastrado e avisa', l5.fonte === 'cadastro' && /Sem resposta da NASA/.test(l5.aviso) && l5.ghi.length === 12 && l5.ghi.every(function (x) { return x > 3 && x < 7; }), JSON.stringify(l5));
+    } catch (e) { ok('telhado: localização sem erro', false, String(e && e.stack || e)); }
+    finally { window.fetch = f0; localStorage.removeItem('telhado3d.sol'); }
+  }
 
   window.__testes = { resultados: resultados, testarDocx: testarDocx, cenario: { p: p, ctx: ctx, r: r, pH: pH, ctxH: ctxH, rH: rH } };
 })();
