@@ -529,7 +529,9 @@
       degraus.replaceChildren.apply(degraus, v.map(function (x) {
         return h('div' + x[3], h('span', x[0], x[2] === '' || Math.abs(x[2]) < 0.0005 ? null : h('small', ' (' + (x[2] > 0 ? '+' : '−') + pct(Math.abs(x[2])) + ')')), h('b', num(x[1]) + ' kWh'), h('i', { style: 'width:' + (100 * x[1] / topo).toFixed(1) + '%' }));
       }));
-      textoPR.textContent = 'O PR de ' + U.fmtSmart(100 * K.prBase, 1) + '% da proposta já contava ' + U.fmtSmart(100 * K.sombraPR, 1) + '% de sombra. Com o estudo, esse desconto sai e entram a inclinação, a orientação e a sombra deste telhado.';
+      const pr = 'O PR de ' + U.fmtSmart(100 * K.prBase, 1) + '% da proposta ';
+      textoPR.textContent = K.sombraPR > 0 ? pr + 'já contava ' + U.fmtSmart(100 * K.sombraPR, 1) + '% de sombra. Com o estudo, esse desconto sai e entram a inclinação, a orientação e a sombra deste telhado.'
+        : pr + 'continua. Com o estudo, entram sobre ele a inclinação, a orientação e a sombra deste telhado.';
       // mês a mês
       const w = base.fatores, ms = MES.map(function (_, i) { const k = e / 12 * K.prSemSombra * w[i]; return { l: k * K.livres[i], g: k * K.meses[i] }; }), mt = Math.max.apply(null, ms.map(function (m) { return m.l; }).concat(1));
       if (mesSel == null) { mesSel = 0; ms.forEach(function (m, i) { if (m.l - m.g > ms[mesSel].l - ms[mesSel].g) mesSel = i; }); }

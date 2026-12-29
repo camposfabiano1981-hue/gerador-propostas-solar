@@ -7,7 +7,7 @@ window.App = window.App || {};
   const U = App.U;
   const D = App.DEFAULTS;
   const PREFIX = 'gsp.';
-  const VERSAO = 21;
+  const VERSAO = 22;
   // equipamentos cadastrados a partir do datasheet (sem catálogo de fábrica desde a versão 7)
   const TIPOS_DATASHEET = ['modulo', 'inversor', 'micro', 'hibrido', 'bateria'];
   const COLECOES = ['clientes', 'equipamentos', 'concessionarias', 'localidades', 'pagamentos', 'propostas', 'servicos', 'avulsas', 'contratos', 'projetos', 'instalacoes', 'ordens', 'compras', 'kits', 'lancamentos', 'contasFin', 'categoriasFin', 'recibos', 'leads', 'campanhas', 'quadros', 'comandos'];
@@ -178,6 +178,8 @@ window.App = window.App || {};
     if (v < 20) horaCertaANEEL();
     // fator do ECR aprovado pela ANEEL para 2027
     if (v < 21) fatorEcr2027();
+    // sombra já incluída no PR: 0% (o PR de 80% foi conferido com usinas medidas sem sombra relatada)
+    if (v < 22) sombraDoPR();
     gravar('v', VERSAO);
   };
 
@@ -227,6 +229,34 @@ window.App = window.App || {};
     gravar('config', cfg);
   }
   Store._fatorEcr2027 = fatorEcr2027;
+
+  /**
+   * Versão 22: a "sombra já incluída no PR", que só vale com o estudo do telhado em 3D, passa de 3% para 0%: devolver 3% a um PR que já é de telhado
+   * sem sombra aumentava a geração. Só onde ainda está o valor de fábrica: na configuração, nas propostas em rascunho e nas que não usam o estudo
+   * (nestas nenhum número muda). As que já saíram do rascunho com o estudo ficam com os números que o cliente recebeu.
+   */
+  function sombraDoPR() {
+    const antigo = function (pr) { return !!pr && Math.abs(U.num(pr.sombraPR) - 0.03) < 1e-9; }, agora = new Date().toISOString();
+    const cfg = ler('config', null);
+    if (cfg && antigo(cfg.premissas)) {
+      cfg.premissas.sombraPR = D.premissas.sombraPR;
+      cfg.atualizadoEm = agora;
+      gravar('config', cfg);
+    }
+    const props = ler('col.propostas', null);
+    if (!Array.isArray(props)) return;
+    let mudou = false;
+    props.forEach(function (p) {
+      if (!p || !antigo(p.premissas)) return;
+      const usa = p.telhado3d && (p.sombraModo === 'calculo' || p.sombraModo === 'pagina');
+      if (usa && p.status && p.status !== 'rascunho') return;
+      p.premissas.sombraPR = D.premissas.sombraPR;
+      p.atualizadoEm = agora;
+      mudou = true;
+    });
+    if (mudou) gravar('col.propostas', props);
+  }
+  Store._sombraDoPR = sombraDoPR;
 
   /**
    * Versão 17: a Energisa MS do cadastro de fábrica (B1 0,9762, B2 0,72, B3 0,98 e Fio B 0,32) recebe as tarifas de 2026, a tarifa SCEE

@@ -697,7 +697,7 @@
       const depois = S.list('equipamentos');
       const pa = S.get('propostas', 'pa');
       const rAuto = C.calcular(U.clone(pa), C.contexto());
-      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '21');
+      igual('migração v7: versão da base (atual)', localStorage.getItem('gsp.v'), '22');
       ok('migração v7: inversor usado fica inativo e arquivado', depois.some(function (e) { return e.id === 'inv-sofar-4' && e.ativo === false && e.arquivado; }));
       igual('migração v7: proposta automática fixa o inversor que já usava', pa.inversorId, invAuto.inversor.id);
       ok('migração v7: resultado da proposta automática inalterado', rAuto.nInversores === invAuto.nInversores && Math.abs(rAuto.total - invAuto.total) < 1e-6);
@@ -756,7 +756,7 @@
       S.migrar(15);
       const eqs = S.list('equipamentos');
       ok('migração v16: acrescenta os materiais de refrigeração que faltam e mantém o preço já editado', D.materiaisRefrigeracao.every(function (e) { return eqs.some(function (x) { return x.id === e.id; }); }) &&
-        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '21');
+        S.get('equipamentos', 'ref-dj-16').preco === 87.5 && eqs.filter(function (x) { return x.id === 'ref-dj-16'; }).length === 1 && localStorage.getItem('gsp.v') === '22');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -875,7 +875,7 @@
       ok('migração v8: uso gravado (avulsa, ambas, solar)', uso('u-tomada') === 'avulsa' && uso('u-disjuntor') === 'ambas' && uso('mat-mc4') === 'solar');
       ok('migração v8: material das avulsas deixa de entrar automaticamente na solar', S.get('equipamentos', 'u-tomada').autoIncluir === false);
       igual('migração v8 → v19: versão da base (atual), instalações, ordens de serviço, pedidos de compra, kits e financeiro', localStorage.getItem('gsp.v') + (Array.isArray(S.list('instalacoes')) && Array.isArray(S.list('ordens')) && Array.isArray(S.list('compras')) && Array.isArray(S.list('kits')) &&
-        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '21 ok');
+        Array.isArray(S.list('lancamentos')) && S.list('contasFin').length === 1 && S.list('categoriasFin').length === D.categoriasFin.length ? ' ok' : ''), '22 ok');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -2590,7 +2590,7 @@
       const g1 = S.get('instalacoes', 'mi1'), g2 = S.get('instalacoes', 'mi2'), g3 = S.get('instalacoes', 'mi3');
       ok('migração v14: obra antiga com todas as etapas concluídas continua concluída (data da última etapa)', I.status(g1) === 'concluida' && g1.conclusao.data === '2026-09-15' && g1.conclusao.legado && I.dataConclusao(g1) === '2026-09-15', g1.conclusao);
       ok('migração v14: obra em andamento e conclusão pelo botão ficam como estavam', !g2.conclusao && I.status(g2) === 'andamento' && g3.conclusao.data === '2026-10-01' && !g3.conclusao.legado);
-      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '21');
+      igual('migração v14 → v16: versão da base', localStorage.getItem('gsp.v'), '22');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -4223,7 +4223,7 @@
       const m = S.get('concessionarias', 'energisa-ms');
       ok('migração v17: Energisa MS de fábrica recebe as tarifas de 2026, a SCEE, a branca, a verde e a azul', m.tarifas.B1 === em.tarifas.B1 && m.tusdFioB === em.tusdFioB &&
         m.tarifaSCEE === em.tarifaSCEE && m.branca.ponta === em.branca.ponta && m.verde.demanda === em.verde.demanda && m.azul.demandaPonta === em.azul.demandaPonta && m.obs === em.obs, m);
-      ok('migração v17: data de alteração renovada (a nuvem leva aos outros aparelhos) e versão da base', m.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '21');
+      ok('migração v17: data de alteração renovada (a nuvem leva aos outros aparelhos) e versão da base', m.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '22');
       ok('migração v17: outras concessionárias não mudam', S.get('concessionarias', 'outra').tarifas.B1 === 0.9762 && S.get('concessionarias', 'outra').atualizadoEm === '2025-01-01T00:00:00.000Z');
       const editada = Object.assign(U.clone(antiga), { tarifas: { B1: '1,10', B2: 0.72, B3: 0.98 } });
       localStorage.setItem('gsp.col.concessionarias', JSON.stringify([editada]));
@@ -4539,7 +4539,7 @@
       S.migrar(17);
       const x = S.get('concessionarias', 'energisa-ms');
       ok('migrações v18 e v20: Hora Certa e horário cadastrados ficam; a TE Energia é acrescentada', x.horaCerta.B1.ponta === 9 && x.horarioPonta === 'Minha ponta' &&
-        x.horaCerta.teEnergia && x.horaCerta.teEnergia.p === 425.72 && x.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '21');
+        x.horaCerta.teEnergia && x.horaCerta.teEnergia.p === 425.72 && x.atualizadoEm > '2026-01-01' && localStorage.getItem('gsp.v') === '22');
       // v20: premissas de fábrica anteriores passam às da ANEEL; as editadas ficam
       const cfg = JSON.parse(guardado.config || '{}');
       cfg.premissas = Object.assign({}, cfg.premissas || {}, { horaCerta: { padrao: 'auto', corteNovasGD: '2027-03-15', resPonta: 0.10, resInter: 0.07, rurPonta: 0.15, comPonta: 0.08, comInter: 0.07 } });
@@ -4643,7 +4643,7 @@
       cfg.premissas = Object.assign({}, cfg.premissas || {}, { reajustarTusd: false });
       localStorage.setItem('gsp.config', JSON.stringify(cfg));
       S.migrar(18);
-      ok('migração v19: configuração com o Fio B congelado passa a reajustar com a tarifa', S.configBruta().premissas.reajustarTusd === true && localStorage.getItem('gsp.v') === '21');
+      ok('migração v19: configuração com o Fio B congelado passa a reajustar com a tarifa', S.configBruta().premissas.reajustarTusd === true && localStorage.getItem('gsp.v') === '22');
     } finally {
       chaves.forEach(function (k) { if (guardado[k] == null) localStorage.removeItem('gsp.' + k); else localStorage.setItem('gsp.' + k, guardado[k]); });
     }
@@ -4933,13 +4933,15 @@
     const calc = function (x) { return C.calcular(Object.assign(propostaReferencia(cx), { nModulos: 10 }, x), cx); };
     const a = calc({}), b = calc({ telhado3d: E3, sombraModo: 'calculo' }), g = calc({ telhado3d: E3, sombraModo: 'pagina' }), nao = calc({ telhado3d: E3, sombraModo: 'nao' });
     const avisos = function (r) { return r.alertas.map(function (x) { return x.msg; }).filter(function (x) { return /Telhado 3D/.test(x); }); };
-    const f = TL.contas(E3.res, { micro: false, fatores: D.localidades[0].fatores, pr: 0.8, sombraPR: 0.03 });
-    perto('telhado na proposta: geração = kWp × HSP × 365 × PR sem a sombra incluída × fator do estudo', b.geracaoAnual, b.kwp * 5.2 * 365 * 0.8 / 0.97 * f.fator, 1e-6);
-    perto('telhado na proposta: cada mês é o de antes × a razão do mês × o PR corrigido', b.geracaoMeses[5], a.geracaoMeses[5] * f.meses[5] / 0.97, 1e-6);
+    const f = TL.contas(E3.res, { micro: false, fatores: D.localidades[0].fatores, pr: 0.8, sombraPR: 0 });
+    perto('telhado na proposta: geração = kWp × HSP × 365 × PR × fator do estudo', b.geracaoAnual, b.kwp * 5.2 * 365 * 0.8 * f.fator, 1e-6);
+    perto('telhado na proposta: cada mês é o de antes × a razão do mês', b.geracaoMeses[5], a.geracaoMeses[5] * f.meses[5], 1e-6);
+    const com3 = calc({ telhado3d: E3, sombraModo: 'calculo', premissas: Object.assign(U.clone(cx.premissas), { sombraPR: 0.03 }) });
+    perto('telhado na proposta: com 3% de sombra já no PR, eles saem antes de entrar a sombra calculada', com3.geracaoAnual, b.geracaoAnual / 0.97, 1e-6);
     ok('telhado na proposta: o estudo não usado e a proposta sem estudo dão os mesmos números', nao.geracaoAnual === a.geracaoAnual && nao.fin.vpl === a.fin.vpl && nao.telhado3d === null && a.telhado3d === null);
     const aC = calc({ consumoMedio: 1200 }), bC = calc({ consumoMedio: 1200, telhado3d: E3, sombraModo: 'calculo' });
     ok('telhado na proposta: com o consumo acima da geração, a economia acompanha a geração', (bC.fin.vpl - aC.fin.vpl) * (bC.geracaoAnual - aC.geracaoAnual) > 0, [aC.fin.vpl, bC.fin.vpl, aC.geracaoAnual, bC.geracaoAnual].join(' | '));
-    ok('telhado na proposta: o rendimento da conta é o efetivo e as premissas da proposta não mudam', Math.abs(b.premissas.pr - 0.8 / 0.97 * f.fator) < 1e-12 && cx.premissas.pr === 0.8 && b.prBase === 0.8);
+    ok('telhado na proposta: o rendimento da conta é o efetivo e as premissas da proposta não mudam', Math.abs(b.premissas.pr - 0.8 * f.fator) < 1e-12 && cx.premissas.pr === 0.8 && b.prBase === 0.8);
     ok('telhado na proposta: "só descontar" e "mostrar a página" têm o mesmo cálculo', b.geracaoAnual === g.geracaoAnual && b.telhado3d.pagina === false && g.telhado3d.pagina === true && !avisos(g).length, avisos(g).join(' '));
     const n12 = calc({ telhado3d: E3, sombraModo: 'pagina', nModulos: 12 }), cli = calc({ telhado3d: E3, sombraModo: 'pagina', clienteId: 'outro' }), cid = calc({ telhado3d: Object.assign({}, E3, { localidadeId: 'zz' }), sombraModo: 'pagina' });
     ok('telhado na proposta: com outra quantidade de módulos, avisa, mantém o desconto e tira a página', n12.telhado3d.pagina === false && Math.abs(n12.telhado3d.fator - f.fator) < 1e-12 && /foi feito com 10 módulos e a proposta tem 12/.test(avisos(n12).join()), avisos(n12).join());
@@ -4960,7 +4962,28 @@
     ok('proposta: as considerações dizem quanto de sombra já foi descontado, com ou sem a página', t1.indexOf(cs) > 0 && t2.indexOf(cs) > 0 && !/perda por sombra/.test(t0));
     ok('proposta: a descrição do sistema diz que as perdas já incluem as sombras', /já com as sombras/.test(C.descricaoSistema(b, b.premissas)) && !/sombras/.test(C.descricaoSistema(a, a.premissas)), C.descricaoSistema(b, b.premissas));
     ok('proposta nova: sem estudo de telhado', C.novaProposta(cx).telhado3d === null && C.novaProposta(cx).sombraModo === 'nao');
-    ok('premissa "sombra já incluída no PR": 3% também nas propostas antigas', C.premissas({ premissas: { pr: 0.8 } }, cx).sombraPR === 0.03 && C.premissas({ premissas: { pr: 0.8, sombraPR: 0 } }, cx).sombraPR === 0);
+    ok('premissa "sombra já incluída no PR": 0% de padrão, também nas propostas antigas; o valor informado vale', C.premissas({ premissas: { pr: 0.8 } }, cx).sombraPR === 0 && C.premissas({ premissas: { pr: 0.8, sombraPR: 0.03 } }, cx).sombraPR === 0.03);
+    // sem sombra, inclinado pela latitude e para o norte, o 3D não rende mais que a proposta sem ele (os 1.518 kWh/kWp que conferem com usinas medidas)
+    const semS = estudo3({ tel: plano3({ inc: 19.01 }), clienteId: 'cli', localidadeId: 'corumba-ms' }, 10).e, rs = calc({ telhado3d: semS, sombraModo: 'calculo' });
+    ok('telhado na proposta: sem sombra e virado para o norte, a geração é a de sempre (1.518 kWh por kWp em Corumbá)', Math.abs(rs.geracaoAnual / a.geracaoAnual - 1) < 0.005 && Math.abs(a.geracaoAnual / a.kwp - 1518) < 1, rs.geracaoAnual / rs.kwp + ' | ' + a.geracaoAnual / a.kwp);
+
+    // migração v22: os 3% de fábrica viram 0% na configuração, nos rascunhos e em quem não usa o estudo; o que já saiu do rascunho com o estudo não muda
+    const S = App.Store, guarda = ['gsp.config', 'gsp.v', 'gsp.col.propostas'].map(function (k) { return [k, localStorage.getItem(k)]; });
+    try {
+      const mig = function (v, props) {
+        const cfg = JSON.parse(guarda[0][1] || '{}'); cfg.premissas = Object.assign({}, cfg.premissas || {}, { sombraPR: v });
+        localStorage.setItem('gsp.config', JSON.stringify(cfg)); localStorage.setItem('gsp.col.propostas', JSON.stringify(props || [])); S.migrar(21);
+        return { c: S.configBruta().premissas.sombraPR, p: JSON.parse(localStorage.getItem('gsp.col.propostas')) };
+      };
+      const P = function (id, status, modo, v, est) { return { id: id, status: status, sombraModo: modo, telhado3d: est === false ? null : { v: 1 }, premissas: { pr: 0.8, sombraPR: v }, atualizadoEm: 'antes' }; };
+      const m = mig(0.03, [P('a', 'rascunho', 'pagina', 0.03), P('b', 'enviada', 'calculo', 0.03), P('c', 'aprovada', 'pagina', 0.03), P('d', 'enviada', 'nao', 0.03, false), P('e', 'rascunho', 'pagina', 0.05), { id: 'f', status: 'enviada', premissas: { pr: 0.8 }, atualizadoEm: 'antes' }]);
+      const v = m.p.map(function (x) { return x.premissas.sombraPR; }), t = m.p.map(function (x) { return x.atualizadoEm !== 'antes'; });
+      ok('migração v22: 3% de fábrica viram 0% na configuração, no rascunho e em quem não usa o estudo; enviada e aprovada com o estudo não mudam', m.c === 0 && v[0] === 0 && v[1] === 0.03 && v[2] === 0.03 && v[3] === 0 && v[4] === 0.05 && v[5] === undefined &&
+        t.join() === 'true,false,false,true,false,false', JSON.stringify([m.c, v, t]));
+      ok('migração v22: valor editado pelo usuário fica', mig(0.02).c === 0.02);
+    } finally {
+      guarda.forEach(function (g) { if (g[1] == null) localStorage.removeItem(g[0]); else localStorage.setItem(g[0], g[1]); });
+    }
   })();
 
   /** Localização do estudo: tabela de municípios do app, irradiação guardada, da NASA e a reserva sem internet. */

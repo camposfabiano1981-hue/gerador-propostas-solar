@@ -110,8 +110,9 @@ window.App = window.App || {};
 
   D.premissas = {
     pr: 0.80,
-    // parte do PR que já é sombra: com o estudo do telhado em 3D ela sai do PR, para não ser descontada duas vezes (3%: padrão do PVWatts, NREL)
-    sombraPR: 0.03,
+    // parte do PR que já é sombra: com o estudo do telhado em 3D ela sai do PR, para não ser descontada duas vezes. 0%: o PR de 80% confere com
+    // usinas medidas no solo, sem sombra relatada (Itiquira/MT, UFSC, e Dourados/MS, UFGD), que dão 79% sobre o HSP 5,2 de Corumbá
+    sombraPR: 0,
     degradacao: 0.005,
     inflacaoTarifa: 0.05,
     reajusteCosip: 0.05,

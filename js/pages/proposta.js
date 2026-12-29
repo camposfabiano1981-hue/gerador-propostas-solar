@@ -502,7 +502,7 @@
       c.appendChild(UI.grade([
         { k: 'sombraModo', label: 'O estudo nesta proposta', type: 'select', cls: 'span2', options: [{ v: 'pagina', t: 'Descontar a perda e mostrar a página das sombras' },
           { v: 'calculo', t: 'Descontar a perda, sem a página' }, { v: 'nao', t: 'Não usar' }] },
-        p.sombraModo === 'nao' ? null : { k: 'premissas.sombraPR', label: 'Sombra já incluída no PR', type: 'pct', help: 'Sai do PR, para a sombra não ser descontada duas vezes.' }
+        p.sombraModo === 'nao' ? null : { k: 'premissas.sombraPR', label: 'Sombra já incluída no PR', type: 'pct', help: '0% quando o PR é de telhado sem sombra. O que estiver aqui sai do PR, para a sombra não ser descontada duas vezes.' }
       ].filter(Boolean), p, mudou, 3));
       c.appendChild(h('div.acoes', h('button.btn.primario', { type: 'button', onclick: abrir3D }, '🏠 Abrir o Telhado 3D'),
         h('button.btn', { type: 'button', onclick: async function () {
@@ -519,7 +519,7 @@
       infos.telhadoPR.textContent = '';
       if (!t || t.ignorado) return [quando, linhaInfo('Situação', t ? 'Fora do cálculo: ' + t.ignorado : 'Fora do cálculo', 'alerta')];
       const ger = function (pr) { return U.fmt(r.kwp * r.hsp * 365 * pr / 12, 0); }, c = T3.culpados(est, r.micro).obst[0], pc = function (x) { return U.fmtSmart(x * 100, 1) + '%'; };
-      infos.telhadoPR.textContent = 'PR de ' + pc(t.prBase) + ': sem a sombra que ele já incluía, ' + pc(t.prSemSombra) + '; com o sol que os módulos aproveitam neste telhado (' + pc(t.fator) + '), ' + pc(t.pr) + '.';
+      infos.telhadoPR.textContent = 'PR de ' + pc(t.prBase) + ': ' + (t.sombraPR > 0 ? 'sem a sombra que ele já incluía, ' + pc(t.prSemSombra) + '; ' : '') + 'com o sol que os módulos aproveitam neste telhado (' + pc(t.fator) + '), ' + pc(t.pr) + '.';
       return [
         linhaInfo('Perda por sombra no ano', U.fmt(t.perda * 100, 1) + '%', uso ? 'destaque' : null),
         linhaInfo('Geração mensal', ger(t.pr) + ' kWh (sem o estudo: ' + ger(t.prBase) + ')'),
