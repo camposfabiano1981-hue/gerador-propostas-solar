@@ -2,8 +2,8 @@
  * Telhado pelo satélite (App.Satelite): a pessoa acha a casa do cliente na foto e toca nela, e o comprimento, a largura e a direção do telhado
  * entram sozinhos no Telhado 3D, com as construções vizinhas em volta.
  *  - medidas: contornos de edificações da Microsoft (dados/contornos, CDLA-Permissive 2.0), nas cidades que têm os arquivos;
- *  - foto: World Imagery da Esri, sem chave, com os nomes das ruas e os números por cima. Serve para achar a casa e de chão no desenho em 3D:
- *    nada é medido nem desenhado sobre ela;
+ *  - foto: World Imagery da Esri, com os nomes das ruas por cima, pela chave da conta da empresa (App.Mapas) ou, sem ela, pelo endereço aberto.
+ *    Serve para achar a casa e de chão no desenho em 3D: nada é medido nem desenhado sobre ela;
  *  - as duas imagens têm alguns metros de diferença: na tela, os contornos são encaixados na foto pelas bordas. O que fica guardado é a posição
  *    do contorno, sem esse ajuste.
  * A inclinação do telhado e as alturas não aparecem no satélite: continuam informadas. Planos em metros: x = leste, y = norte, a partir da casa.
@@ -291,9 +291,15 @@ window.App = window.App || {};
 
   /* ------------------------------------------------------------ a foto, em blocos */
 
-  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
-  G.FOTO = ESRI + 'World_Imagery/MapServer';
-  G.RUAS = ESRI + 'Reference/World_Transportation/MapServer';
+  let conta = '';                                          // a chave da conta da Esri (Configurações › Empresa); '' = o endereço aberto
+  /** Lê a chave ao abrir a foto. Se ela mudou, o que estava guardado é pedido de novo. */
+  function lerConta() {
+    const c = App.Mapas.config().esriKey;
+    if (c !== conta) { conta = c; guarda.clear(); infos.clear(); chaos.clear(); }
+  }
+  const daEsri = function (camada, caminho) { return App.Mapas.urlEsri(conta, camada, caminho); };
+  /** Sem a chave, a Esri não fica sabendo de que site vem o pedido. A chave, porém, só vale no endereço autorizado: aí vai o do site, sem a página. */
+  const quemPede = function () { return conta ? 'origin' : 'no-referrer'; };
   const COMUM = 17, FINA = 19;                             // a foto vai até o zoom 17 em toda parte e, em algumas cidades, até o 19
   const lado = function (z) { return MUNDO / Math.pow(2, z); };      // lado do bloco, em pixels do mundo
   const tela = function (w, a) { const c = document.createElement('canvas'); c.width = w; c.height = a; return c; };
@@ -364,10 +370,10 @@ window.App = window.App || {};
       const im = new Image(), extra = camada === 'ruas' || z > COMUM;
       const fim = function (falhou) { clearTimeout(t); im.onload = im.onerror = null; if (falhou) b.erro = falhou; ok(b); ouvintes.forEach(function (f) { f(); }); };
       const t = setTimeout(function () { fim(agora()); }, 20000);
-      im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer';
+      im.crossOrigin = 'anonymous'; im.referrerPolicy = quemPede();
       im.onload = function () { b.im = im; b.tela = extra ? im : nitida(im); fim(0); };
       im.onerror = function () { fim(extra && navigator.onLine !== false ? Infinity : agora()); };
-      im.src = (camada === 'foto' ? G.FOTO : G.RUAS) + '/tile/' + z + '/' + y + '/' + x + (extra && camada === 'foto' ? '?blankTile=false' : '');
+      im.src = daEsri(camada, '/tile/' + z + '/' + y + '/' + x + (extra && camada === 'foto' ? '?blankTile=false' : ''));
     });
     return b;
   }
@@ -389,14 +395,23 @@ window.App = window.App || {};
   }
 
   const infos = new Map();
+  /** Pela conta, a Esri não informa a data: o zoom mais fino sai de pedir um bloco de cada, no ponto (o que diz "sem foto aqui" tem 2,5 KB). */
+  function maisFino(lat, lon, sinal) {
+    const m = G.mundo(lat, lon);
+    return Promise.all([FINA, FINA - 1].map(function (z) {
+      const s = lado(z);
+      return fetch(daEsri('foto', '/tile/' + z + '/' + Math.floor(m.y / s) + '/' + Math.floor(m.x / s) + '?blankTile=false'), { signal: sinal, referrerPolicy: quemPede() })
+        .then(function (r) { return r.ok && /image/.test(r.headers.get('content-type') || '') ? r.arrayBuffer().then(function (b) { return b.byteLength > 2600; }) : false; });
+    })).then(function (t) { return { ate: t[0] ? FINA : t[1] ? FINA - 1 : COMUM, data: function () { return ''; } }; });
+  }
   /** Data de cada zoom e zoom mais fino da foto no lugar, pela própria Esri: {ate, data(z) → 'dd/mm/aaaa' ou ''}. Sem resposta: até o 17, sem data. */
   G.sobre = function (lat, lon) {
     const la = lat.toFixed(3), lo = lon.toFixed(3), k = la + ',' + lo, d = function (x) { return (Number(x) || 0); };
     if (!infos.has(k)) {
       const ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 12000);
-      infos.set(k, fetch(G.FOTO + '/identify?f=json&geometryType=esriGeometryPoint&geometry=' + lo + ',' + la + '&sr=4326&layers=all:4&tolerance=0&mapExtent=' +
-        [d(lo) - 0.001, d(la) - 0.001, d(lo) + 0.001, d(la) + 0.001].map(function (x) { return x.toFixed(4); }).join() + '&imageDisplay=400,400,96&returnGeometry=false', { signal: ctl.signal, referrerPolicy: 'no-referrer' })
-        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(G.lerSobre)
+      infos.set(k, (conta ? maisFino(d(la), d(lo), ctl.signal) : fetch(daEsri('foto', '/identify?f=json&geometryType=esriGeometryPoint&geometry=' + lo + ',' + la + '&sr=4326&layers=all:4&tolerance=0&mapExtent=' +
+        [d(lo) - 0.001, d(la) - 0.001, d(lo) + 0.001, d(la) + 0.001].map(function (x) { return x.toFixed(4); }).join() + '&imageDisplay=400,400,96&returnGeometry=false'), { signal: ctl.signal, referrerPolicy: quemPede() })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(G.lerSobre))
         .catch(function (e) { console.warn('data da foto de satélite:', e && e.message); infos.delete(k); return G.lerSobre(null); }).finally(function () { clearTimeout(t); }));
     }
     return infos.get(k);
@@ -413,7 +428,8 @@ window.App = window.App || {};
   };
   /** Créditos exigidos pelas fontes, com a data da foto. x: {data, ruas, contornos}. */
   G.credito = function (x) {
-    return 'Foto: Esri, Vantor, Earthstar Geographics e comunidade GIS' + (x.data ? ', ' + x.data : '') + (x.ruas ? ' · Ruas: Esri, HERE, Garmin, © OpenStreetMap' : '') + (x.contornos ? ' · Contornos: Microsoft' : '');
+    const e = App.Mapas.ESRI[conta ? 'conta' : 'aberto'];
+    return 'Powered by Esri · Foto: ' + e.creditoFoto + (x.data ? ', ' + x.data : '') + (x.ruas ? ' · Ruas: ' + e.creditoRuas : '') + (x.contornos ? ' · Contornos: Microsoft' : '');
   };
 
   /* ------------------------------------------------------------ os contornos, em blocos */
@@ -491,6 +507,7 @@ window.App = window.App || {};
    */
   G.chao = function (c) {
     const k = c.lat + ',' + c.lon;
+    lerConta();
     if (!chaos.has(k)) {
       if (chaos.size > 3) chaos.delete(chaos.keys().next().value);
       const p = fazerChao(c).catch(function (e) { console.warn('foto de satélite:', e && e.message); return null; });
@@ -537,11 +554,12 @@ window.App = window.App || {};
    * contorno), lat, lon, contorno, vizinhos(tel, alt) → obstáculos}.
    */
   G.escolher = function (o) {
+    lerConta();
     const calmo = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches, solo = !!o.tel && o.tel.tipo === 'solo';
     const de = o.sat || o.ponto, origem = o.sat ? 'satelite' : o.ponto.origem;
     let w = 0, alt = 0, dp = 1, v = Object.assign({ k: 3 }, G.mundo(de.lat, de.lon)), esc = G.escala(de.lat), fechado = false, aberto = false, sujo = false, anda = 0, teclado = false;
     let casa = null, qual = 'toda', vira = false, solto = null, marca = !o.sat && !VISTA[origem] ? G.mundo(de.lat, de.lon) : null;
-    let casas = [], coberta = null, sobre = null, ondeSobre = null, estado = 'buscando', mexeu = false, ve = false, versao = 0, mosaico = null, erro = '';
+    let casas = [], coberta = null, sobre = null, ondeSobre = null, estado = 'buscando', mexeu = false, ve = false, versao = 0, mosaico = null, erro = '', recusada = false;
 
     /* peças */
     const bt = function (r, f, cls) { return h('button.btn' + (cls || ''), { type: 'button', onclick: f }, r); };
@@ -550,10 +568,11 @@ window.App = window.App || {};
     const txt = h('input', { type: 'text', inputmode: 'text', enterkeyhint: 'go', autocomplete: 'off', placeholder: 'Link do Google Maps ou coordenada', 'aria-label': 'Ir para: link do Google Maps ou latitude e longitude' });
     const bGps = h('button.gps', { type: 'button', 'aria-label': 'Ir para onde estou, pelo GPS', title: 'Onde estou (GPS)', onclick: gps });
     bGps.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>';
+    const fontes = h('button.fontes', { type: 'button', 'aria-expanded': 'false', onclick: function () { fontes.setAttribute('aria-expanded', String(fontes.classList.toggle('aberto'))); } }, credito);
     const dlg = h('dialog.t3d-sat', { 'aria-label': 'Escolher a casa na foto de satélite' },
       h('header', titulo, h('form', { onsubmit: function (e) { e.preventDefault(); procurar(); } }, txt, h('button.ir', { type: 'submit' }, 'Ir'), bGps),
         h('button.sair', { type: 'button', 'aria-label': 'Fechar', onclick: function () { fechar(); } }, '✕')),
-      h('div.t3d-sat-foto', foto, h('div.zoom', h('button', { type: 'button', 'aria-label': 'Aproximar', onclick: function () { zoom(1.6); } }, '+'), h('button', { type: 'button', 'aria-label': 'Afastar', onclick: function () { zoom(1 / 1.6); } }, '−')), credito), ficha);
+      h('div.t3d-sat-foto', foto, h('div.zoom', h('button', { type: 'button', 'aria-label': 'Aproximar', onclick: function () { zoom(1.6); } }, '+'), h('button', { type: 'button', 'aria-label': 'Afastar', onclick: function () { zoom(1 / 1.6); } }, '−')), fontes), ficha);
     const ctx = foto.getContext('2d'), base = tela(1, 1), bx = base.getContext('2d');
 
     /* da vista para a tela (pixels do mundo → pontos da tela) e a volta */
@@ -591,7 +610,10 @@ window.App = window.App || {};
       }
       mosaico = { nova: nova, z: z, x0: a * s, y0: c * s, f: s / 256 };
       const novo = tem ? 'pronta' : mal === n ? 'falhou' : 'buscando';
-      if (novo !== estado) { estado = novo; mostrar(); }
+      if (novo !== estado) {
+        estado = novo; mostrar();
+        if (novo === 'falhou' && conta) App.Mapas.testarEsri(conta).then(function (t) { if (!fechado && t.recusada) { recusada = true; mostrar(); } });
+      }
       return mosaico;
     }
     function pintarFoto() {
@@ -600,10 +622,10 @@ window.App = window.App || {};
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(base, a, b, c - a, d - b, X(m.x0 + a * m.f), Y(m.y0 + b * m.f), (c - a) * m.f * esc.x * v.k, (d - b) * m.f * esc.y * v.k);
     }
-    /** Nomes das ruas e números, perto do tamanho original (de muito perto, somem). */
+    /** Nomes das ruas e números, perto do tamanho original (de muito perto, somem). Pela conta, os blocos têm o dobro de pixels: valem os do nível de baixo. */
     function ruas() {
-      const L = Math.log2(v.k * esc.x * Math.pow(2, FINO)), z = lim(Math.round(L), 13, 19), s = lado(z);
-      if (L - z > 1.1) return;
+      const L = Math.log2(v.k * esc.x * Math.pow(2, FINO)), q = conta ? 1 : 0, z = lim(Math.round(L), 13, 19) - q, s = lado(z);
+      if (L - z - q > 1.1) return;
       for (let x = Math.floor(MX(0) / s); x * s < MX(w); x++) for (let y = Math.floor(MY(0) / s); y * s < MY(alt); y++) {
         const t = bloco('ruas', z, x, y);
         if (t.tela) ctx.drawImage(t.tela, X(x * s), Y(y * s), s * esc.x * v.k, s * esc.y * v.k);
@@ -656,7 +678,7 @@ window.App = window.App || {};
       ctx.font = fonte(11); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff'; ctx.fillText('N', 26, 39);
       ctx.fillRect(42, 32, l, 3); ctx.font = fonte(13, 600); ctx.textAlign = 'left'; ctx.fillText(U.fmt(passo, 0) + ' m', 42, 26);
       const c = G.credito({ data: sobre && mosaico ? sobre.data(mosaico.z) : '', ruas: true, contornos: !!coberta });
-      if (credito.textContent !== c) credito.textContent = c;
+      if (credito.textContent !== c) { credito.textContent = c; medirFontes(); }
       buscarEmVolta();
     }
     /** A foto acesa dentro da casa, o contorno dela e o retângulo do telhado, com a cumeeira, a água principal e as medidas. */
@@ -797,9 +819,9 @@ window.App = window.App || {};
 
     function mostrar() {
       const r = ret(), l = [], chave = function (n, on, f) { return h('button', { type: 'button', 'aria-pressed': on == null ? null : String(on), onclick: f }, n); };
-      if (estado === 'falhou' && !casa && !solto) {
-        l.push(h('p', { role: 'alert' }, h('b', 'A foto não abriu. '), 'Confira a internet. Sem ela, digite o comprimento e a largura do telhado.'),
-          h('div.acoes', bt('Tentar de novo', function () { Array.from(guarda).forEach(function (x) { if (x[1].erro) guarda.delete(x[0]); }); pedida = ''; ondeSobre = null; estado = 'buscando'; mostrar(); chegou(); }, '.primario'), bt('Digitar as medidas', function () { fechar(); })));
+      const semFoto = estado === 'falhou' && h('p', { role: 'alert' }, h('b', 'A foto não abriu. '), recusada ? App.Mapas.RECUSADA : 'Confira a internet ou tente daqui a pouco.', casa || solto ? null : (recusada ? ' Enquanto isso' : ' Sem a foto') + ', digite o comprimento e a largura do telhado.');
+      if (semFoto && !casa && !solto) {
+        l.push(semFoto, h('div.acoes', bt('Tentar de novo', deNovo, '.primario'), bt('Digitar as medidas', function () { fechar(); })));
       } else if (r) {
         const t = G.telhado(r, vira, casa.lat), op = casa.c.maior;
         l.push(h('div.medidas', h('b', U.fmt(t.comp, 1) + ' × ' + U.fmt(t.larg, 1) + ' m'), h('span', 'Medida aproximada. A água principal olha para o ' + S.rumo(t.az) + ' (' + t.az + '°).')));
@@ -819,7 +841,14 @@ window.App = window.App || {};
               : abriu + (VISTA[origem] && !mexeu ? 'Cole em cima o link do Google Maps da casa, ou arraste até ela e toque.' : v.k < CASAS ? 'Aproxime até ver o contorno das casas.'
                 : 'Arraste a foto até a casa e toque nela. O comprimento, a largura e a direção do telhado entram sozinhos.')));
       }
+      if (semFoto && (casa || solto)) l.unshift(semFoto, bt('Tentar de novo', deNovo));
       ficha.replaceChildren.apply(ficha, l);
+    }
+    /** Pede de novo o que falhou, com a chave das Configurações relida. */
+    function deNovo() {
+      recusada = false; lerConta();
+      Array.from(guarda).forEach(function (x) { if (x[1].erro) guarda.delete(x[0]); });
+      pedida = ''; ondeSobre = null; estado = 'buscando'; mostrar(); chegou();
     }
     function usar() {
       const r = ret(), d = solto && (desvio(solto.x, solto.y) || { x: 0, y: 0 });
@@ -888,8 +917,10 @@ window.App = window.App || {};
       if (!b.width || !b.height || (b.width === w && b.height === alt)) return;
       w = b.width; alt = b.height; foto.width = Math.round(w * dp); foto.height = Math.round(alt * dp);
       if (!aberto) { aberto = true; v.k = larga(VISTA[origem] || 105); }
-      cabe(); desenha();
+      cabe(); desenha(); medirFontes();
     }
+    /** Os créditos cabem em duas linhas; se forem mais longos, o toque neles mostra tudo. */
+    function medirFontes() { if (!fontes.classList.contains('aberto')) fontes.tabIndex = fontes.classList.toggle('longo', credito.scrollHeight > credito.clientHeight + 2) ? 0 : -1; }
     const ob = new ResizeObserver(medir);
     mostrar(); document.body.appendChild(dlg); dlg.showModal(); foto.focus({ preventScroll: true }); ob.observe(foto.parentElement); medir();
     return { fechar: fechar };

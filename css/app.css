@@ -68,6 +68,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .passos-nuvem { padding-left: 22px; line-height: 1.55; margin-top: 14px; }
 .passos-nuvem li { margin-bottom: 10px; }
 .passos-nuvem code { background: #EEF2FF; padding: 1px 5px; border-radius: 4px; }
+.mapas-card { display: grid; gap: 12px; }
+.mapas-card .nota-chave:empty { display: none; }
+.passos-chave > summary { padding: 11px 0; cursor: pointer; font-weight: 600; }
+.passos-chave .passos-nuvem { margin: 4px 0 0; overflow-wrap: anywhere; }
 .regras-nuvem { margin: 10px 0 6px; }
 .regras-nuvem { white-space: pre; font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 12px; background: #0F172A; color: #E2E8F0; padding: 12px; border-radius: 8px; overflow-x: auto; }
 
@@ -1419,7 +1423,13 @@ tr.linha-cancelada td strong { text-decoration: line-through; }
 .t3d-sat-foto canvas:focus-visible { outline: 3px solid #F6A81C; outline-offset: -3px; }
 .t3d-sat-foto .zoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 6px; }
 .t3d-sat-foto .zoom button { width: 44px; height: 44px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .94); color: #10204a; font-size: 22px; font-weight: 600; line-height: 1; cursor: pointer; }
-.t3d-sat-foto small { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 10px; font-size: 10.5px; line-height: 1.35; color: #fff; background: rgba(15, 31, 77, .72); pointer-events: none; }
+.t3d-sat-foto .fontes { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 10px; border: 0; border-radius: 0; text-align: left; font: inherit; line-height: 1; color: #fff; background: rgba(15, 31, 77, .72); pointer-events: none; }
+.t3d-sat-foto .fontes.longo { pointer-events: auto; cursor: pointer; }
+.t3d-sat-foto .fontes.longo::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 10px; }
+.t3d-sat-foto .fontes:focus-visible { outline: 3px solid #F6A81C; outline-offset: -3px; }
+.t3d-sat-foto small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 10.5px; line-height: 1.35; }
+.t3d-sat-foto .fontes.aberto { background: rgba(15, 31, 77, .92); }
+.t3d-sat-foto .fontes.aberto small { -webkit-line-clamp: none; }
 .t3d-sat-ficha { display: grid; gap: 10px; padding: 14px 16px 16px; }
 .t3d-sat-ficha p { margin: 0; color: var(--texto-2); }
 .t3d-sat-ficha .medidas { display: grid; gap: 2px; }

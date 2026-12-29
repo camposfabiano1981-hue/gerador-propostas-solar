@@ -3296,6 +3296,18 @@
     ok('mapas: Maps Static API com satélite e ruas (hybrid), escala 2 e tamanho até 640', /size=640x640&scale=2&maptype=hybrid&format=jpg/.test(M.urlGoogle(-19, -57.6, 17, 900, 700, 'K')) && /key=K$/.test(M.urlGoogle(-19, -57.6, 17, 900, 700, 'K')));
     const bl = M.blocos(-19.0087, -57.653, 17, 512, 512);
     ok('mapas: blocos cobrem a janela (3 × 3 para 512 px)', bl.length === 9 && bl.every(function (b) { return b.dx > -256 && b.dy > -256 && b.dx < 512 && b.dy < 512; }), bl.length);
+    // chave da conta da Esri: endereços oficiais, blocos de 512 pixels nas ruas, créditos de cada serviço
+    const cf = M.config({ mapas: { esriKey: ' AAPT-exemplo\n 123 ', fonte: 'esri' } }), cg = M.camadas('esri', 'K&1'), sg = M.camadas('esri', '');
+    ok('mapas: a chave da Esri colada com espaços e quebras de linha é limpa; sem ela, vazia', cf.esriKey === 'AAPT-exemplo123' && cf.googleKey === '' && M.config({}).esriKey === '', cf);
+    igual('mapas: com a chave, a foto e as ruas vêm dos endereços da conta', cg.map(function (c) { return c.url + ' ' + c.lado; }).join(' | '),
+      'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=K%261 256 | ' +
+      'https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/imagery/labels/static/tile/{z}/{y}/{x}?token=K%261 512');
+    ok('mapas: sem a chave, o endereço aberto, com ruas e lugares, sem token', sg.length === 3 && sg.every(function (c) { return /^https:\/\/server\.arcgisonline\.com\//.test(c.url) && !/token/.test(c.url) && c.lado === 256; }), sg.map(function (c) { return c.url; }).join(' '));
+    igual('mapas: a chave entra depois de outros parâmetros', M.urlEsri('K', 'foto', '/tile/19/1/2?blankTile=false').split('MapServer')[1], '/tile/19/1/2?blankTile=false&token=K');
+    const b2 = M.blocos(-19.0087, -57.653, 17, 1100, 1280, 512), b1 = M.blocos(-19.0087, -57.653, 17, 1100, 1280);
+    ok('mapas: os blocos de 512 (nível de baixo) cobrem a mesma janela, no mesmo lugar dos de 256', b1.length > b2.length && b1.every(function (q) { return b2.some(function (b) { return q.x >> 1 === b.x && q.y >> 1 === b.y && Math.abs(q.dx - b.dx - (q.x & 1) * 256) <= 1 && Math.abs(q.dy - b.dy - (q.y & 1) * 256) <= 1; }); }), [b1.length, b2.length]);
+    ok('mapas: o crédito da Esri traz "Powered by Esri" e os fornecedores de cada serviço', /^Powered by Esri · Imagem: Esri, Vantor, GeoEye, .*IGN e comunidade GIS · Ruas: Esri, TomTom, .*© OpenStreetMap e comunidade GIS$/.test(M.credito('esri', 'K')) &&
+      /^Powered by Esri · Imagem: Esri, Vantor, Earthstar Geographics e comunidade GIS · Ruas: Esri, HERE, Garmin, © OpenStreetMap$/.test(M.credito('esri', '')) && M.credito('google', 'K') === 'Mapa: Google' && M.credito('osm') === '© OpenStreetMap contributors' && M.credito('imagem') === '');
     const pr = { cliente: { nome: 'José da Silva' }, uc: '123', utm: { fuso: '21K', x: '431274', y: '7898082' } };
     igual('energisa: nome dos arquivos', E.ARQUIVOS.map(function (a) { return E.nomeArquivo(pr, a.id); }).join(' | '),
       '1 - Planta de localizacao - Jose da Silva - UC 123.pdf | 2 - Projeto eletrico - Jose da Silva - UC 123.pdf | 3 - Diagramas unifilar e multifilar - Jose da Silva - UC 123.pdf');
@@ -5056,7 +5068,7 @@
     const inf = function (d, de, ate) { return { attributes: { 'DATE (YYYYMMDD)': d, FROM_CACHE_LEVEL: String(de), TO_CACHE_LEVEL: String(ate) } }; };
     const s1 = G.lerSobre({ results: [inf('20250328', 12, 17), inf('20230108', 18, 18)] }), s2 = G.lerSobre(null), s3 = G.lerSobre({ results: [inf('Null', 12, 23)] });
     ok('satélite: data da foto por aproximação e o zoom mais fino do lugar (17 a 19)', s1.ate === 18 && s1.data(17) === '28/03/2025' && s1.data(18) === '08/01/2023' && s1.data(19) === '' && s2.ate === 17 && s2.data(17) === '' && s3.ate === 19 && s3.data(17) === '');
-    ok('satélite: os créditos das fontes aparecem', G.credito({ data: '21/03/2025', ruas: true, contornos: true }) === 'Foto: Esri, Vantor, Earthstar Geographics e comunidade GIS, 21/03/2025 · Ruas: Esri, HERE, Garmin, © OpenStreetMap · Contornos: Microsoft' && G.credito({}) === 'Foto: Esri, Vantor, Earthstar Geographics e comunidade GIS');
+    ok('satélite: os créditos das fontes aparecem', G.credito({ data: '21/03/2025', ruas: true, contornos: true }) === 'Powered by Esri · Foto: Esri, Vantor, Earthstar Geographics e comunidade GIS, 21/03/2025 · Ruas: Esri, HERE, Garmin, © OpenStreetMap · Contornos: Microsoft' && G.credito({}) === 'Powered by Esri · Foto: Esri, Vantor, Earthstar Geographics e comunidade GIS');
 
     /* no motor de sombra e no estudo */
     const T0 = plano3({}), ag = SB.aguas(T0), pr = function (x) { return SB.solidos([Object.assign({ id: 'v', tipo: 'predio', u: 0, v: 12, larg: 10, prof: 4, alt: 3, sat: true }, x)], T0, ag).filter(function (q) { return q.id === 'v'; }); };
@@ -5092,6 +5104,15 @@
       const s0 = await G.sobre(-19.00951, -57.65249), s1 = await G.sobre(-19.00951, -57.65249), s2 = await G.sobre(-19.00962, -57.65231);
       ok('satélite: a data da foto vem da Esri, com a coordenada arredondada e sem dizer de onde vem o pedido; se falhar, tenta de novo', s0.data(17) === '' && s1.data(17) === '21/03/2025' && s2.data(17) === '21/03/2025' && q.length === 2 &&
         /^https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/identify\?f=json&/.test(q[1][0]) && /&geometry=-57\.652,-19\.010&/.test(q[1][0]) && q[1][1].referrerPolicy === 'no-referrer', JSON.stringify([q.length, q[1] && q[1][0]]));
+
+      const M = App.Mapas, foi = [], img = function () { return new Response(new Blob(['x'], { type: 'image/png' }), { status: 200 }); }, erro = function (c, st) { return new Response(JSON.stringify({ error: { code: c } }), { status: st || 200, headers: { 'content-type': 'application/json' } }); };
+      const caso = async function (foto, ruas) { window.fetch = function (u, o) { foi.push([String(u), o]); return Promise.resolve(/World_Imagery/.test(u) ? foto() : ruas()); }; return M.testarEsri(' chave\nde teste '); };
+      const t1 = await caso(img, img), t2 = await caso(function () { return erro(498); }, function () { return erro(498, 401); }), t3 = await caso(img, function () { return erro(498, 401); }), t4 = await caso(img, function () { return erro(403, 403); }), t5 = await caso(function () { return erro(500, 500); }, img);
+      window.fetch = function () { return Promise.reject(new TypeError('sem internet')); };
+      const t6 = await M.testarEsri('K'), t7 = await M.testarEsri('  ');
+      ok('mapas: teste da chave da Esri: vale só quando a foto e as ruas chegam', t1.ok && !t2.ok && /não aceitou/.test(t2.msg) && !t3.ok && /não aceitou/.test(t3.msg) && !t4.ok && /Static basemap tiles/.test(t4.msg) && !t5.ok && /erro 500/.test(t5.msg) && t6.semRede && !t7.ok && !t7.semRede, JSON.stringify([t1, t2, t3, t4, t5, t6, t7]));
+      ok('mapas: só diz que a chave foi recusada quando foi (fora do ar ou sem internet, não)', t2.recusada && t3.recusada && t4.recusada && !t1.recusada && !t5.recusada && t5.codigo === 500 && !t6.recusada);
+      ok('mapas: o teste envia a chave limpa e só o endereço do site', foi.length === 10 && foi.every(function (x) { return /[?&]token=chavedeteste$/.test(x[0]) && x[1].referrerPolicy === 'origin' && !/server\.arcgisonline/.test(x[0]); }), foi[0] && foi[0][0]);
     } catch (e) { ok('satélite: contornos sem erro', false, String(e && e.stack || e)); }
     finally { window.fetch = f0; }
   }

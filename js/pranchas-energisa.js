@@ -207,9 +207,11 @@ window.App = window.App || {};
     norte(P, pg, T, x + 30, y + h - 34);
     if (comEscala) escalaGrafica(P, pg, T, x + 12, y + 26, m.mPorPx / k);
     if (m.credito) {
-      const wc = f.widthOfTextAtSize(wa(m.credito), 5.5) + 6;
-      pg.drawRectangle({ x: x + w - wc, y: y, width: wc, height: 10, color: T.BR, opacity: 0.85 });
-      T.t(m.credito, x + w - 3, y + 3, 5.5, { al: 'r' });
+      // letra por letra: a medida da linha inteira desconta o espaço entre pares de letras, que o desenho não desconta (num crédito comprido, passava da moldura)
+      const reto = { widthOfTextAtSize: function (s, tam) { return Array.from(s).reduce(function (a, c) { return a + f.widthOfTextAtSize(c, tam); }, 0); } };
+      const lc = linhas(reto, m.credito, 5.5, w - 6, 4), larg = lc.map(function (l) { return reto.widthOfTextAtSize(l, 5.5); }), wc = Math.max.apply(null, larg) + 6;
+      pg.drawRectangle({ x: x + w - wc, y: y, width: wc, height: 3.5 + lc.length * 6.5, color: T.BR, opacity: 0.85 });
+      lc.forEach(function (l, i) { T.t(l, x + w - 3 - larg[i], y + 3 + (lc.length - 1 - i) * 6.5, 5.5); });
     }
     return { k: k, comEscala: comEscala };
   }

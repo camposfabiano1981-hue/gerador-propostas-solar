@@ -1,7 +1,8 @@
 /*
  * Mapas da planta de localização: a imagem centrada no ponto da UC pela fonte escolhida —
  *  - Google (Maps Static API, satélite com as ruas e os nomes: maptype=hybrid), com a chave da empresa (Configurações › Empresa);
- *  - Esri (satélite World Imagery com as ruas e os nomes da Esri por cima), sem chave;
+ *  - Esri (satélite World Imagery com as ruas e os nomes por cima): com a chave da conta (ArcGIS Location Platform), os endereços
+ *    oficiais, que cobrem o uso comercial; sem ela, o endereço aberto;
  *  - OpenStreetMap (mapa de ruas; também o mapa de situação da cidade);
  *  - imagem enviada pelo projetista (ex.: print do Google Maps ou Google Earth), sem escala.
  * Devolve a imagem em JPEG (bytes), os metros por pixel (para a escala gráfica) e o crédito exigido pela fonte.
@@ -15,23 +16,26 @@ window.App = window.App || {};
   const M = {};
 
   M.FONTES = [
-    { v: 'auto', t: 'Automático: Google com a chave; sem ela, Esri' },
+    { v: 'auto', t: 'Automático (Google ou Esri)' },
     { v: 'google', t: 'Google — satélite com ruas (precisa da chave)' },
-    { v: 'esri', t: 'Esri — satélite com ruas (sem chave)' },
+    { v: 'esri', t: 'Esri — satélite com ruas' },
     { v: 'osm', t: 'OpenStreetMap — mapa de ruas (sem chave)' },
     { v: 'imagem', t: 'Imagem enviada (print do Google Maps/Earth)' }
   ];
   M.CREDITOS = {
     google: 'Mapa: Google',
-    esri: 'Imagem: Esri, Maxar, Earthstar Geographics · Ruas: Esri, HERE, Garmin, © OpenStreetMap',
     osm: '© OpenStreetMap contributors',
     imagem: ''
   };
-  M.CAMADAS = {
-    esri: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
-    osm: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png']
+  const ABERTO = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  /** A foto e as ruas da Esri, com os créditos que cada serviço pede. Na conta, as ruas já vêm com os nomes dos lugares, em blocos de 512 pixels. */
+  M.ESRI = {
+    aberto: { foto: ABERTO + 'World_Imagery/MapServer', ruas: ABERTO + 'Reference/World_Transportation/MapServer', lugares: ABERTO + 'Reference/World_Boundaries_and_Places/MapServer',
+      creditoFoto: 'Esri, Vantor, Earthstar Geographics e comunidade GIS', creditoRuas: 'Esri, HERE, Garmin, © OpenStreetMap' },
+    conta: { foto: 'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer',
+      ruas: 'https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/imagery/labels/static',
+      creditoFoto: 'Esri, Vantor, GeoEye, Earthstar Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN e comunidade GIS',
+      creditoRuas: 'Esri, TomTom, Garmin, FAO, NOAA, USGS, © OpenStreetMap e comunidade GIS' }
   };
   M.ZOOM_PADRAO = 17;
 
@@ -42,7 +46,28 @@ window.App = window.App || {};
   M.config = function (empresa) {
     const e = empresa || (App.Store && App.Store.config().empresa) || {};
     const m = e.mapas || {};
-    return { googleKey: String(m.googleKey || '').trim(), fonte: m.fonte || 'auto' };
+    return { googleKey: String(m.googleKey || '').trim(), esriKey: limpa(m.esriKey), fonte: m.fonte || 'auto' };
+  };
+  /** A chave da Esri é longa e costuma vir com espaços ou quebras de linha ao colar. */
+  function limpa(chave) { return String(chave || '').replace(/\s+/g, ''); }
+
+  /** Endereço de um recurso da Esri (camada: 'foto', 'ruas' ou, sem a chave, 'lugares'), com a chave quando ela existe. */
+  M.urlEsri = function (chave, camada, caminho) {
+    const u = M.ESRI[chave ? 'conta' : 'aberto'][camada] + caminho;
+    return chave ? u + (u.indexOf('?') < 0 ? '?' : '&') + 'token=' + encodeURIComponent(chave) : u;
+  };
+  /** Camadas da fonte, de baixo para cima: {url (com {z}, {x} e {y}), lado (pixels do bloco)}. */
+  M.camadas = function (fonte, chave) {
+    if (fonte === 'osm') return [{ url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', lado: 256 }];
+    const b = '/tile/{z}/{y}/{x}', l = [{ url: M.urlEsri(chave, 'foto', b), lado: 256 }, { url: M.urlEsri(chave, 'ruas', b), lado: chave ? 512 : 256 }];
+    if (!chave) l.push({ url: M.urlEsri('', 'lugares', b), lado: 256 });
+    return l;
+  };
+  /** Crédito exigido pela fonte da imagem. */
+  M.credito = function (fonte, chave) {
+    if (fonte !== 'esri') return M.CREDITOS[fonte] || '';
+    const e = M.ESRI[chave ? 'conta' : 'aberto'];
+    return 'Powered by Esri · Imagem: ' + e.creditoFoto + ' · Ruas: ' + e.creditoRuas;
   };
 
   /** Fonte efetiva: 'auto' vira Google quando há chave, senão Esri; Google sem chave também cai na Esri. */
@@ -60,14 +85,14 @@ window.App = window.App || {};
       '&scale=2&maptype=' + (tipo || 'hybrid') + '&format=jpg&language=pt-BR&region=BR&key=' + encodeURIComponent(chave);
   };
 
-  /** Blocos (tiles) que cobrem uma janela de larg × alt pixels centrada no ponto. */
-  M.blocos = function (lat, lon, zoom, larg, alt) {
-    const n = Math.pow(2, zoom);
-    const px = (lon + 180) / 360 * n * 256;
-    const py = (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n * 256;
+  /** Blocos (tiles) que cobrem uma janela de larg × alt pixels centrada no ponto. lado: pixels do bloco (256; os de 512 são os do nível zoom − 1). */
+  M.blocos = function (lat, lon, zoom, larg, alt, lado) {
+    const L = lado || 256, n = Math.pow(2, zoom) * 256;
+    const px = (lon + 180) / 360 * n;
+    const py = (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n;
     const x0 = px - larg / 2, y0 = py - alt / 2, out = [];
-    for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + larg) / 256); tx++) {
-      for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + alt) / 256); ty++) out.push({ x: tx, y: ty, dx: Math.round(tx * 256 - x0), dy: Math.round(ty * 256 - y0) });
+    for (let tx = Math.floor(x0 / L); tx <= Math.floor((x0 + larg) / L); tx++) {
+      for (let ty = Math.floor(y0 / L); ty <= Math.floor((y0 + alt) / L); ty++) out.push({ x: tx, y: ty, dx: Math.round(tx * L - x0), dy: Math.round(ty * L - y0) });
     }
     return out;
   };
@@ -75,7 +100,7 @@ window.App = window.App || {};
   function carregarImagem(src) {
     return new Promise(function (res, rej) {
       const im = new Image();
-      im.crossOrigin = 'anonymous';
+      im.crossOrigin = 'anonymous'; im.referrerPolicy = 'origin';      // as chaves são restritas ao endereço do site
       im.onload = function () { res(im); };
       im.onerror = function () { rej(new Error('não foi possível carregar ' + String(src).split('?')[0])); };
       im.src = src;
@@ -93,9 +118,9 @@ window.App = window.App || {};
     cv.width = larg; cv.height = alt;
     const g = cv.getContext('2d');
     g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, larg, alt);
-    const bl = M.blocos(lat, lon, zoom, larg, alt);
-    for (const url of camadas) {
-      const ims = await Promise.all(bl.map(function (b) { return carregarImagem(url.replace('{z}', zoom).replace('{x}', b.x).replace('{y}', b.y)).catch(function () { return null; }); }));
+    for (const c of camadas) {
+      const bl = M.blocos(lat, lon, zoom, larg, alt, c.lado), nivel = zoom - Math.log2(c.lado / 256);
+      const ims = await Promise.all(bl.map(function (b) { return carregarImagem(c.url.replace('{z}', nivel).replace('{x}', b.x).replace('{y}', b.y)).catch(function () { return null; }); }));
       if (ims.every(function (x) { return !x; })) throw new Error('mapa indisponível (sem acesso aos servidores de mapas)');
       ims.forEach(function (im, i) { if (im) g.drawImage(im, bl[i].dx, bl[i].dy); });
     }
@@ -119,7 +144,7 @@ window.App = window.App || {};
    * Devolve {bytes (JPEG), larg, alt, mPorPx (null sem escala), fonte, credito}.
    */
   M.imagem = async function (o) {
-    const cfg = M.config(o.empresa);
+    const cfg = M.config(o.empresa), recusas = [];
     let fonte = M.fonteEfetiva(o.fonte, cfg);
     const z = o.zoom || M.ZOOM_PADRAO;
     if (fonte === 'imagem') {
@@ -134,18 +159,48 @@ window.App = window.App || {};
         return { bytes: new Uint8Array(await resp.arrayBuffer()), larg: w * 2, alt: h * 2, mPorPx: M.metrosPorPixel(o.lat, z) / 2, fonte: 'google', credito: M.CREDITOS.google };
       }
       // chave recusada (site não autorizado, API não ativada, cota) ou sem rede: segue pela Esri e avisa
-      o.aviso = 'A chave do Google foi recusada (' + (resp ? 'HTTP ' + resp.status : 'sem conexão') + '): confira a chave e as restrições em Configurações › Empresa › Mapas. Usado o mapa da Esri.';
+      recusas.push('A chave do Google foi recusada (' + (resp ? 'HTTP ' + resp.status : 'sem conexão') + '): confira a chave e as restrições em Configurações › Empresa.');
       fonte = 'esri';
     }
-    const bytes = await mosaico(M.CAMADAS[fonte] || M.CAMADAS.esri, o.lat, o.lon, z, Math.round(o.larg), Math.round(o.alt));
-    return { bytes: bytes, larg: Math.round(o.larg), alt: Math.round(o.alt), mPorPx: M.metrosPorPixel(o.lat, z), fonte: fonte, credito: M.CREDITOS[fonte] || '', aviso: o.aviso };
+    const W = Math.round(o.larg), H = Math.round(o.alt);
+    let bytes;
+    try { bytes = await mosaico(M.camadas(fonte, cfg.esriKey), o.lat, o.lon, z, W, H); } catch (e) {
+      // chave da Esri recusada (vencida ou sem permissão) ou serviço fora do ar: segue pelo mapa de ruas e avisa; sem rede, vale o erro
+      const t = fonte === 'esri' && cfg.esriKey ? await M.testarEsri(cfg.esriKey) : null;
+      if (!t || t.ok || t.semRede) throw e;
+      recusas.push(t.recusada ? M.RECUSADA : 'A foto da Esri não abriu agora (erro ' + t.codigo + ').');
+      fonte = 'osm';
+      bytes = await mosaico(M.camadas(fonte), o.lat, o.lon, z, W, H);
+    }
+    return { bytes: bytes, larg: W, alt: H, mPorPx: M.metrosPorPixel(o.lat, z), fonte: fonte, credito: M.credito(fonte, cfg.esriKey),
+      aviso: recusas.length ? recusas.join(' ') + ' Usado o mapa ' + (fonte === 'esri' ? 'da Esri.' : 'de ruas do OpenStreetMap.') : undefined };
   };
 
   /** Mapa de situação (a cidade, OpenStreetMap). */
   M.situacao = async function (lat, lon, larg, alt, zoom) {
     const z = zoom || 13;
-    const bytes = await mosaico(M.CAMADAS.osm, lat, lon, z, larg, alt);
+    const bytes = await mosaico(M.camadas('osm'), lat, lon, z, larg, alt);
     return { bytes: bytes, larg: larg, alt: alt, mPorPx: M.metrosPorPixel(lat, z), credito: M.CREDITOS.osm };
+  };
+
+  M.RECUSADA = 'A Esri não aceitou a chave dos mapas: confira em Configurações › Empresa.';
+  /** Testa a chave da Esri com um bloco da foto e um das ruas: {ok, msg, semRede, recusada, codigo}. */
+  M.testarEsri = async function (chave) {
+    const c = limpa(chave);
+    if (!c) return { ok: false, msg: 'Cole a chave da Esri.' };
+    const pede = async function (camada, bloco) {           // 0 = a imagem veio; senão, o código do erro
+      const r = await fetch(M.urlEsri(c, camada, '/tile/' + bloco), { referrerPolicy: 'origin', cache: 'no-store' });
+      if (r.ok && /image/.test(r.headers.get('content-type') || '')) return 0;
+      const j = await r.json().catch(function () { return null; });
+      return (j && j.error && Number(j.error.code)) || r.status || 1;
+    };
+    let l;
+    try { l = await Promise.all([pede('foto', '12/2264/1392'), pede('ruas', '11/1132/696')]); } catch (e) { return { ok: false, semRede: true, msg: 'Sem conexão com a Esri.' }; }
+    if (!l[0] && !l[1]) return { ok: true, msg: 'Chave funcionando: a foto e as ruas vêm da sua conta da Esri.' };
+    const recusou = l.some(function (x) { return x === 498 || x === 499 || x === 401; });
+    return { ok: false, recusada: recusou || l.indexOf(403) >= 0, codigo: l[1] || l[0], msg: recusou ? 'A Esri não aceitou a chave. Confira se ela foi colada inteira, se não venceu e se o endereço deste site está em Referrers, na conta da Esri.' :
+      l.indexOf(403) >= 0 ? 'A chave existe, mas falta a permissão dos mapas. Na conta da Esri, marque Static basemap tiles e Basemap styles service (grupo Basemaps) e gere outra chave.' :
+        'A Esri respondeu com o erro ' + (l[1] || l[0]) + '. Tente de novo em instantes.' };
   };
 
   /** Testa a chave do Google com uma imagem pequena: {ok, status, msg}. */

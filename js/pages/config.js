@@ -148,22 +148,42 @@
       previa);
     pintarPrevia();
     cont.appendChild(cardNum);
-    // mapas da planta de localização (arquivos para a Energisa): chave do Google (Maps Static API) e a fonte padrão
-    emp.mapas = Object.assign({ googleKey: '', fonte: 'auto' }, emp.mapas || {});
-    const notaChave = h('p.ajuda-sec.nota-chave');
-    const testar = h('button.btn.pequeno', { type: 'button', onclick: async function () {
-      testar.disabled = true; notaChave.textContent = 'Testando a chave…';
-      const r = await App.Mapas.testarChave(emp.mapas.googleKey);
-      notaChave.textContent = (r.ok ? '✅ ' : '⛔ ') + r.msg; testar.disabled = false;
-    } }, 'Testar a chave');
-    cont.appendChild(h('div.card.mapas-card', h('h3', 'Mapas da planta de localização'),
-      h('p.ajuda-sec', 'A planta de localização dos arquivos para a Energisa sai com o satélite e as ruas pelas coordenadas da UC. Com a chave do Google (Maps Static API), a imagem é a do Google; ' +
-        'sem ela, a da Esri (sem chave). Restrinja a chave ao endereço deste app e à Maps Static API no Google Cloud: ela fica visível no navegador.'),
+    // foto de satélite (Telhado 3D e planta de localização): chave da conta da Esri; na planta, também a do Google (Maps Static API) e a fonte padrão
+    emp.mapas = Object.assign({ googleKey: '', esriKey: '', fonte: 'auto' }, emp.mapas || {});
+    const testeChave = function (rotulo, testar) {
+      const nota = h('p.ajuda-sec.nota-chave', { role: 'status' });
+      const b = h('button.btn.pequeno', { type: 'button', onclick: async function () {
+        b.disabled = true; nota.textContent = 'Testando a chave…';
+        const r = await testar();
+        nota.textContent = (r.ok ? '✅ ' : '⛔ ') + r.msg; b.disabled = false;
+      } }, rotulo);
+      return { barra: h('div.barra-itens', b), nota: nota };
+    };
+    const tEsri = testeChave('Testar a chave da Esri', function () { return App.Mapas.testarEsri(emp.mapas.esriKey); });
+    const tGoogle = testeChave('Testar a chave do Google', function () { return App.Mapas.testarChave(emp.mapas.googleKey); });
+    const passoEsri = function (titulo) { return h('li', h('strong', titulo), Array.prototype.slice.call(arguments, 1)); };
+    const abre = function (t) { return h('a', { href: 'https://' + t, target: '_blank', rel: 'noopener' }, t); };
+    const copiar = h('button.btn.pequeno', { type: 'button', onclick: async function () {
+      try { await navigator.clipboard.writeText(location.origin); UI.toast('Endereço copiado.', 'ok'); } catch (e) { UI.toast('Não foi possível copiar: selecione o endereço e copie.', 'erro'); }
+    } }, 'Copiar');
+    cont.appendChild(h('div.card.mapas-card', h('h3', 'Mapas e foto de satélite'),
+      h('p.ajuda-sec', 'A foto do Telhado 3D e da planta de localização vem da Esri. Para o uso comercial, ela pede a chave de uma conta gratuita (ArcGIS Location Platform). Sem a chave, a foto vem do endereço aberto, que não cobre esse uso.'),
+      UI.grade([{ k: 'mapas.esriKey', label: 'Chave da Esri', cls: 'span2', autocomplete: 'off' }], emp, function () { marcar(); tEsri.nota.textContent = ''; }, 2),
+      tEsri.barra, tEsri.nota,
+      h('details.passos-chave', h('summary', 'Como criar ou renovar a chave da Esri'), h('ol.passos-nuvem',
+        passoEsri('Conta: ', 'em ', abre('location.arcgis.com/sign-up'), ', informe nome e e-mail e ative pelo e-mail que chegar.'),
+        passoEsri('Nova chave: ', 'entre em ', abre('location.arcgis.com'), ' › My portal › Content › My content › New item › Developer credentials › API key credentials › Next.'),
+        passoEsri('Uso: ', 'escolha Public application › Next › No item access › Next.'),
+        passoEsri('Permissões: ', 'em Location services › Basemaps, marque Basemap styles service e Static basemap tiles › Next.'),
+        passoEsri('Validade e endereço: ', 'em Expiration date, a data mais distante (até um ano). Em Referrers, inclua ', h('code', location.origin), ' ', copiar, ' › Next.'),
+        passoEsri('Copiar: ', 'dê um nome › Next › Next › marque Generate the API key › Next. A chave aparece uma vez só: copie, cole acima, teste e salve.'),
+        passoEsri('Renovar: ', 'antes de vencer, abra o item da chave na conta da Esri, gere a segunda (Generate a secondary API key) e troque aqui.'))),
+      h('p.ajuda-sec', 'Na planta de localização, a imagem também pode ser a do Google: no automático, ela vem dele quando houver a chave; sem ela, da Esri. A chave do Google fica visível no navegador: restrinja ao endereço deste site e à Maps Static API.'),
       UI.grade([
-        { k: 'mapas.googleKey', label: 'Chave da API do Google (Maps Static API)', cls: 'span2', placeholder: 'AIza…', autocomplete: 'off' },
-        { k: 'mapas.fonte', label: 'Mapa padrão', type: 'select', options: App.Mapas.FONTES.filter(function (x) { return x.v !== 'imagem'; }) }
-      ], emp, function () { marcar(); notaChave.textContent = ''; }, 3),
-      h('div.barra-itens', testar), notaChave));
+        { k: 'mapas.googleKey', label: 'Chave do Google (Maps Static API), opcional', cls: 'span2', placeholder: 'AIza…', autocomplete: 'off' },
+        { k: 'mapas.fonte', label: 'Mapa da planta de localização', type: 'select', options: App.Mapas.FONTES.filter(function (x) { return x.v !== 'imagem'; }) }
+      ], emp, function () { marcar(); tGoogle.nota.textContent = ''; }, 3),
+      tGoogle.barra, tGoogle.nota));
     // assinatura guardada do responsável técnico: gravada na hora (independe do "Salvar alterações")
     const assResp = Object.assign(App.Assinatura.vazia(), emp.assinaturaResponsavel || {});
     cont.appendChild(h('div.card.assinatura-guardada-card', h('h3', 'Assinatura do responsável técnico'),
