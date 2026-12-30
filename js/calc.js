@@ -1157,7 +1157,7 @@ window.App = window.App || {};
       if (t3.ignorado) alerta('aviso', 'Telhado 3D: o estudo ' + t3.ignorado + ' e não foi usado. Refaça o estudo ou retire-o da proposta.');
       else if (t3.mudou.length) {
         alerta('aviso', 'Telhado 3D: o estudo ' + t3.mudou.join('; ') + '. A perda por sombra continua a do estudo' +
-          (p.sombraModo === 'pagina' ? ' e a página das sombras fica fora da proposta' : '') + ' até você abrir o 3D e salvar de novo.');
+          (p.sombraModo === 'pagina' ? ' e a página das sombras fica fora da proposta' : '') + ' até você abrir o 3D e tocar em "Usar na proposta".');
       }
       if (!t3.ignorado && !t3.est.medido) alerta('aviso', 'Telhado 3D: as medidas do telhado ainda são as de exemplo. Informe as do local antes de enviar a proposta.');
       if (!t3.ignorado && t3.est.medido === 'satelite') alerta('info', 'Telhado 3D: as medidas do telhado vieram do satélite. Confira na visita.');

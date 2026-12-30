@@ -6,7 +6,8 @@
  *  - geração: o HSP, o perfil do ano e o PR continuam os da proposta. O estudo dá, mês a mês, a razão entre o sol que os módulos
  *    aproveitam (inclinação, orientação, sombra e efeito elétrico) e o do plano em que o HSP foi medido. A parte de sombra que o PR já
  *    incluía (premissa "Sombra já incluída no PR") sai dele, para não descontar duas vezes.
- * Na proposta: p.telhado3d (o estudo) e p.sombraModo ('nao' | 'calculo': desconta na geração | 'pagina': desconta e mostra a página).
+ * Na proposta: p.telhado3d (o estudo) e p.sombraModo ('nao' | 'calculo': desconta na geração | 'pagina': desconta e mostra a página, o
+ * padrão). p.telhado3d.semPagina: a página está desligada por escolha (true) ou só até o estudo ficar completo ('agora').
  */
 window.App = window.App || {};
 

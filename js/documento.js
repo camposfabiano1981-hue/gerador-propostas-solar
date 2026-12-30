@@ -1327,6 +1327,14 @@ window.App = window.App || {};
     });
   }
 
+  /** Por que o estudo do telhado não aparece neste arquivo, quando ninguém escolheu isso; vazio se a página sai, se foi escolha ou se não há estudo. */
+  function avisoEstudo(p, r) {
+    const t = r.telhado3d, motivo = t ? t.ignorado || t.mudou.join('; ') : '', dica = ' Abra o Telhado 3D e toque em "Usar na proposta".', g = !t && r.permiteFV && App.Telhado.guardado ? App.Telhado.guardado(p.id) : null;
+    return motivo && p.sombraModo === 'pagina' ? 'A página das sombras ficou fora deste arquivo: o estudo ' + motivo + '.' + dica
+      : t && p.sombraModo === 'calculo' && !t.ignorado && !t.est.semPagina ? 'O estudo do telhado entrou na conta, mas a página das sombras está desligada. Para mostrar, escolha na seção Telhado 3D e sombras.'
+        : g && !g.saiu ? 'O estudo do telhado ficou fora deste arquivo: ele ainda não está na proposta.' + dica : '';
+  }
+
   /** Calcula a proposta e reúne tudo o que os geradores precisam. */
   async function preparar(p, ctx) {
     ctx = ctx || C.contexto();
@@ -1343,6 +1351,8 @@ window.App = window.App || {};
         if (App.UI && App.UI.toast) App.UI.toast('A página "As sombras no seu telhado" ficou fora deste arquivo: o desenho em 3D não abriu. Verifique a internet e gere de novo.', 'erro', 8000);
       }
     }
+    const fora = avisoEstudo(p, r);
+    if (fora && App.UI && App.UI.toast) App.UI.toast(fora, 'aviso', 8000);
     const modelo = montar(p, r, ctx, cliente, logo, sombras);
     const nomeCliente = (cliente && cliente.nome) || 'Cliente';
     const nomeBase = 'Proposta_Solar_' + U.slug(nomeCliente) + '_' + String(p.data || U.todayISO()).replace(/-/g, '');
@@ -1350,7 +1360,7 @@ window.App = window.App || {};
   }
 
   App.Documento = {
-    montar: montar, preparar: preparar, prepararLogo: prepararLogo, dadosGrafico: dadosGrafico, COR: COR,
+    montar: montar, preparar: preparar, prepararLogo: prepararLogo, dadosGrafico: dadosGrafico, avisoEstudo: avisoEstudo, COR: COR,
     // construtores de nós reaproveitados pelos demais documentos (contrato e proposta avulsa)
     nos: {
       R: R, P: P, T: T, IMG: IMG, TC: TC, TR: TR, TBL: TBL, encaixar: encaixar, substituir: substituir, decimais: decimais,

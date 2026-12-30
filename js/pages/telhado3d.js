@@ -19,6 +19,8 @@
   const mods_ = function (n) { return n + (n === 1 ? ' módulo' : ' módulos'); };
   const doisDig = function (n) { return String(n).padStart(2, '0'); };
 
+  const quando = function (ms) { const d = new Date(ms); return doisDig(d.getDate()) + '/' + doisDig(d.getMonth() + 1) + ', às ' + d.getHours() + 'h' + doisDig(d.getMinutes()); };
+
   /* estudos ainda não usados na proposta, neste aparelho (os seis mais recentes) */
   function rascunhos() { try { return JSON.parse(localStorage.getItem(RASCUNHO)) || {}; } catch (e) { return {}; } }
   function porRascunho(id, v) {
@@ -27,6 +29,11 @@
     Object.keys(r).sort(function (a, b) { return r[b].em - r[a].em; }).slice(6).forEach(function (k) { delete r[k]; });
     try { localStorage.setItem(RASCUNHO, JSON.stringify(r)); } catch (e) { /* sem armazenamento */ }
   }
+
+  /** O estudo deste aparelho que ainda não está na proposta: {quando: "30/12, às 13h40", saiu: a pessoa escolheu não usar}; null se não houver. */
+  T.guardado = function (id) { const r = id ? rascunhos()[id] : null; return r && r.e ? { quando: quando(r.em), saiu: !!r.saiu } : null; };
+  /** O estudo foi gravado na proposta: o rascunho deste aparelho não é mais preciso. */
+  T.esquecer = function (id) { porRascunho(id, null); };
 
   UI.rota('/telhado/:id', function (cont, params) { tela(cont, params.id); });
 
@@ -39,7 +46,7 @@
     const hoje = calcular({});                         // a proposta como está gravada
     let base = calcular({ sombraModo: 'nao' });        // a proposta sem o estudo: HSP, perfil do ano, PR e strings
     const voltar = function (r) { return h('button.btn', { type: 'button', onclick: function () { UI.ir(volta); } }, r); };
-    cont.appendChild(UI.cabecalho('Telhado 3D e sombras', ['Proposta ' + p.numero, cli ? cli.nome : '', base.cidade].filter(Boolean).join(' · '), voltar('← Voltar sem usar')));
+    cont.appendChild(UI.cabecalho('Telhado 3D e sombras', ['Proposta ' + p.numero, cli ? cli.nome : '', base.cidade].filter(Boolean).join(' · '), voltar('← Voltar à proposta')));
 
     const falta = !base.permiteFV ? 'Esta proposta é só de armazenamento: não tem módulos no telhado.'
       : !base.modulo ? 'Escolha o módulo fotovoltaico na proposta antes de abrir o telhado em 3D.'
@@ -61,18 +68,18 @@
     const daProposta = function () {
       const e = T.normalizar(deste ? U.clone(p.telhado3d) : null, padrao);
       delete e.res;
-      return { e: e, n: nProposta, pagina: deste && p.sombraModo === 'pagina' ? true : deste && p.sombraModo === 'calculo' ? false : null };
+      return { e: e, n: nProposta, semPagina: deste && p.sombraModo === 'calculo' && p.telhado3d.semPagina === true };
     };
     const ras = rascunhos()[id];
-    let E, n, pagina;                                  // estudo, módulos pedidos e a escolha da página (null = conforme as medidas)
-    const abrir = function (x) { E = x.e; n = x.n; pagina = x.pagina; };
-    abrir(ras && ras.e ? { e: T.normalizar(ras.e, padrao), n: lim(Math.round(U.numOr(ras.n, nProposta)), 1, T.MAX), pagina: ras.pagina } : daProposta());
+    let E, n, semPagina;                               // estudo, módulos pedidos e a escolha de não mostrar a página ao cliente
+    const abrir = function (x) { E = x.e; n = x.n; semPagina = !!x.semPagina; };
+    abrir(ras && ras.e ? { e: T.normalizar(ras.e, padrao), n: lim(Math.round(U.numOr(ras.n, nProposta)), 1, T.MAX), semPagina: ras.semPagina } : daProposta());
 
     let dia = 172, hora = 9, modo = 'sombra', aba = 'telhado', sel = null, editando = false, mesSel = null, celSel = null, pilha = [], tocando = null;
     let cena = null, ids = [], mods = [], R = null, partes = [], K = null, res = null, por = 0, refs = null, mapa = null, fino = false, depois = null, g3 = null, inicial = '';
     const kwp = function () { return ids.length * mod.wp / 1000; }, escala = function () { return kwp() * base.hsp * 365; };
-    const completo = function () { return !!E.medido && (E.obs.length > 0 || !!E.semObst); }, querPagina = function () { return pagina == null ? completo() : pagina; };
-    const assinatura = function () { return JSON.stringify([E.tel, E.obs, E.mont, E.arr, E.arr === 'bloco' ? 0 : E.chaves, E.medido || false, !!E.semObst, E.sat ? [E.sat.lat, E.sat.lon, !!E.sat.vistos] : 0, n, pagina, E.local && [E.local.lat, E.local.lon]]); };
+    const completo = function () { return !!E.medido && (E.obs.length > 0 || !!E.semObst); };
+    const assinatura = function () { return JSON.stringify([E.tel, E.obs, E.mont, E.arr, E.arr === 'bloco' ? 0 : E.chaves, E.medido || false, !!E.semObst, E.sat ? [E.sat.lat, E.sat.lon, !!E.sat.vistos] : 0, n, semPagina, E.local && [E.local.lat, E.local.lon]]); };
 
     /* ------------------------------------------------------------ peças da tela */
 
@@ -164,9 +171,10 @@
     /* ------------------------------------------------------------ mudanças */
 
     let marcado = false, junto = null;
-    const foto = function () { return JSON.stringify({ e: E, n: n, pagina: pagina }); };
+    const foto = function () { return JSON.stringify({ e: E, n: n, semPagina: semPagina }); };
     function guardar() { pilha.push(foto()); if (pilha.length > 60) pilha.shift(); bDesfazer.disabled = false; }
-    const lembrar = U.debounce(function () { if (vivo() && inicial) porRascunho(id, assinatura() !== inicial ? { em: Date.now(), e: E, n: n, pagina: pagina } : null); }, 300);
+    const rascunhar = function (saiu) { porRascunho(id, assinatura() !== inicial ? { em: Date.now(), e: E, n: n, semPagina: semPagina, saiu: !!saiu } : null); };
+    const lembrar = U.debounce(function () { if (vivo() && inicial) rascunhar(); }, 300);
     function casaNoDesenho(leve) { g3.telhado(cena, E.obs, { cob: T.cobertura(p.telhado), aberta: p.telhado === 'Carport' && E.tel.tipo !== 'solo' && E.tel.tipo !== 'laje', leve: leve, foto: chaoFoto() }); }
     /** Refaz tudo depois de uma mudança. o: {casa: false mantém a casa, painel: false mantém o painel, leve: arrastando}. */
     function mudou(o) {
@@ -202,7 +210,7 @@
       if (!l || l.lat !== E.local.lat || l.lon !== E.local.lon) refs = M.referencia(E.local);
       mudou();
     }
-    function recomecar() { trocar(function () { const l = E.local; E = T.normalizar(null, padrao); E.local = l; n = nProposta; pagina = null; sel = null; editar(false, true); }); if (g3) g3.vista('frente'); }
+    function recomecar() { trocar(function () { const l = E.local; E = T.normalizar(null, padrao); E.local = l; n = nProposta; semPagina = false; sel = null; editar(false, true); }); if (g3) g3.vista('frente'); }
 
     /* ------------------------------------------------------------ desenho, marcas e legenda */
 
@@ -658,7 +666,7 @@
     /* ------------------------------------------------------------ na proposta */
 
     function estudo() {
-      return { v: 1, tel: U.clone(E.tel), obs: U.clone(E.obs), mont: U.clone(E.mont), arr: E.arr, chaves: mods.map(T.chave), medido: E.medido || false, sat: E.sat || null, semObst: !!E.semObst, local: U.clone(E.local), res: res, clienteId: p.clienteId || null, localidadeId: p.localidadeId || null };
+      return { v: 1, tel: U.clone(E.tel), obs: U.clone(E.obs), mont: U.clone(E.mont), arr: E.arr, chaves: mods.map(T.chave), medido: E.medido || false, sat: E.sat || null, semObst: !!E.semObst, semPagina: semPagina, local: U.clone(E.local), res: res, clienteId: p.clienteId || null, localidadeId: p.localidadeId || null };
     }
     /** A proposta calculada com o estudo atual. */
     function resultado() { return calcular({ telhado3d: estudo(), sombraModo: 'calculo', nModulos: ids.length }); }
@@ -672,10 +680,24 @@
         l.push(h('div.t3d-efeito', ids.length !== hoje.nModulos ? linha('Módulos', String(hoje.nModulos), String(ids.length)) : null, linha('Geração por mês', num(hoje.geracaoMensal), num(r.geracaoMensal) + ' kWh'),
           !base.offgridAtivo && isFinite(de) && isFinite(para) ? linha('Economia por mês no 1º ano', U.brl(de), U.brl(para)) : null));
       }
-      const c = h('input', { type: 'checkbox', checked: querPagina(), onchange: function () { pagina = c.checked; lembrar(); efeito(); } });
+      const c = h('input', { type: 'checkbox', checked: !semPagina, onchange: function () { semPagina = !c.checked; lembrar(); efeito(); } });
       l.push(h('div.campo.check', h('label', c, h('span', 'Mostrar a página "As sombras no seu telhado" na proposta'))));
-      l.push(h('p.t3d-peq', querPagina() && !completo() ? 'Confirme antes ' + (!E.medido ? 'as medidas do telhado: elas ainda são as de exemplo.' : 'se nada faz sombra no telhado: nenhum obstáculo foi incluído.') : 'A perda por sombra entra na geração e na economia mesmo sem a página.'));
+      l.push(h('p.t3d-peq', !semPagina && !completo() ? 'Confirme antes ' + (!E.medido ? 'as medidas do telhado: elas ainda são as de exemplo.' : 'se nada faz sombra no telhado: nenhum obstáculo foi incluído.') : 'A perda por sombra entra na geração e na economia mesmo sem a página.'));
       naProposta.replaceChildren.apply(naProposta, l);
+    }
+
+    /** O cliente veria medidas de exemplo ou um telhado sem nada em volta: pergunta antes. Devolve true (mostrar), false (sem a página) ou null (voltar). */
+    function conferirPagina() {
+      return new Promise(function (ok) {
+        let r = null;
+        UI.modal({
+          titulo: 'Mostrar a página das sombras ao cliente?', aoFechar: function () { ok(r); },
+          corpo: h('div.t3d-confere', !E.medido ? h('p', 'As medidas do telhado ainda são as de exemplo: ' + U.fmtSmart(E.tel.comp, 1) + ' × ' + U.fmtSmart(E.tel.larg, 1) + ' m.') : null,
+            !E.obs.length && !E.semObst ? h('p', 'Nenhum obstáculo foi incluído: árvore, prédio, caixa-d\'água ou poste.') : null, h('p', 'A perda entra na conta com ou sem a página.')),
+          acoes: [{ label: 'Voltar e completar' }, { label: 'Usar sem a página', onClick: function () { r = false; } },
+            { label: 'Está certo, mostrar', primario: true, onClick: function () { E.medido = E.medido || true; E.semObst = E.semObst || !E.obs.length; r = true; } }]
+        });
+      });
     }
 
     async function usarNaProposta() {
@@ -685,11 +707,31 @@
         const ok = await UI.confirmar('A proposta passa de ' + hoje.nModulos + ' para ' + mods_(ids.length) + ' (' + U.fmt(kwp(), 2) + ' kWp). Confira o kit e o preço depois.', 'Usar ' + mods_(ids.length));
         if (!ok || !vivo()) { numeros(); return; }
       }
-      T.pendente = { id: id, telhado3d: estudo(), sombraModo: querPagina() ? 'pagina' : 'calculo', nModulos: ids.length };
-      lembrar(); usado = true;
+      let mostra = !semPagina;
+      if (mostra && !completo()) {
+        mostra = await conferirPagina();
+        if (!vivo()) return;
+        if (mostra === null) { numeros(); dicaBox.scrollIntoView({ block: 'center' }); return; }
+      }
+      const est = estudo();
+      if (!mostra && !semPagina) est.semPagina = 'agora';       // só desta vez: com o estudo completo, a página volta
+      T.pendente = { id: id, telhado3d: est, sombraModo: mostra ? 'pagina' : 'calculo', nModulos: ids.length };
+      rascunhar(); usado = true;       // o rascunho só sai deste aparelho quando a proposta for salva
       UI.ir(volta);
     }
-    let usado = false;
+    let usado = false, saindo = false;
+    // sair pelo menu ou pelo voltar do aparelho com o estudo mudado: pergunta, para ele não ficar fora da proposta sem ninguém notar
+    UI.guarda = function () {
+      if (usado || saindo) return true;
+      if (document.querySelector('dialog[open]')) return false;      // voltar com a foto do satélite ou uma pergunta aberta: continua no 3D
+      if (!ids.length || !inicial || assinatura() === inicial) return true;
+      const destino = location.hash;
+      UI.modal({
+        titulo: 'Usar o estudo na proposta?', corpo: h('p', 'O que você fez no Telhado 3D ainda não está na proposta ' + p.numero + '.'),
+        acoes: [{ label: 'Sair sem usar', onClick: function () { saindo = true; UI.ir(destino); } }, { label: 'Usar na proposta', primario: true, onClick: function () { setTimeout(usarNaProposta, 0); } }]
+      });
+      return false;
+    };
 
     /* ------------------------------------------------------------ início e fim */
 
@@ -698,8 +740,7 @@
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', solta); window.removeEventListener('pointercancel', solta);
       calc.fechar();
       if (g3) { g3.fechar(); g3 = null; }
-      if (usado) porRascunho(id, null);
-      else if (inicial && assinatura() !== inicial) { porRascunho(id, { em: Date.now(), e: E, n: n, pagina: pagina }); UI.toast('O estudo do telhado ficou guardado neste aparelho. Abra o Telhado 3D de novo para continuar.', 'info', 5000); }
+      if (!usado && inicial && assinatura() !== inicial) { rascunhar(saindo); UI.toast('O estudo ficou guardado neste aparelho, fora da proposta. Abra o Telhado 3D para continuar.', 'info', 6000); }
     }
     const observador = new MutationObserver(function () { if (!vivo()) fechar(); });
     observador.observe(cont, { childList: true });
@@ -727,8 +768,7 @@
       if (!mesma || l.fonte !== 'nasa') { const q = await localizar(mesma ? { lat: l.lat, lon: l.lon, origem: l.origem } : null); if (!vivo()) return; E.local = q; }
       refs = M.referencia(E.local); dia = T.solsticio(E.local.lat);
       if (ras && ras.e) {
-        const d = new Date(ras.em);
-        avisos.appendChild(h('div.nota', h('p', 'Este é o estudo que você deixou aberto em ' + doisDig(d.getDate()) + '/' + doisDig(d.getMonth() + 1) + ', às ' + d.getHours() + 'h' + doisDig(d.getMinutes()) + '. Ele ainda não está na proposta.'),
+        avisos.appendChild(h('div.nota', h('p', 'Este é o estudo que você deixou aberto em ' + quando(ras.em) + '. Ele ainda não está na proposta.'),
           botao(deste ? 'Abrir o que está na proposta' : 'Começar de novo', function () { const x = E.local; guardar(); abrir(daProposta()); if (!E.local || !E.local.ghi) E.local = x; else refs = M.referencia(E.local); sel = null; avisos.replaceChildren(); mudou(); inicial = assinatura(); }, '.pequeno')));
       } else if (p.telhado3d && !deste) avisos.appendChild(h('div.nota.aviso', 'O estudo gravado nesta proposta é de outro cliente. Este começa do zero.'));
       if (E.local.aviso) avisos.appendChild(h('div.nota.aviso', E.local.aviso));

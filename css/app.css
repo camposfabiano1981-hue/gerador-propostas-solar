@@ -1341,6 +1341,7 @@ tr.linha-cancelada td strong { text-decoration: line-through; }
 .t3d-lista .trilho { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--t3d-linha); overflow: hidden; }
 .t3d-lista .trilho i { display: block; height: 100%; background: var(--t3d-perda); border-radius: 0 4px 4px 0; }
 .t3d-usar { display: grid; gap: 10px; }
+.t3d-confere { display: grid; gap: 10px; }
 .t3d .card.t3d-usar h3 { margin: 0; }
 .t3d-efeito { display: grid; gap: 6px; }
 .t3d-efeito > div { display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; }

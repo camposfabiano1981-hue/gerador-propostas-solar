@@ -4974,6 +4974,18 @@
     const cs = 'A geração já desconta ' + pct3 + ' de perda por sombra';
     ok('proposta: as considerações dizem quanto de sombra já foi descontado, com ou sem a página', t1.indexOf(cs) > 0 && t2.indexOf(cs) > 0 && !/perda por sombra/.test(t0));
     ok('proposta: a descrição do sistema diz que as perdas já incluem as sombras', /já com as sombras/.test(C.descricaoSistema(b, b.premissas)) && !/sombras/.test(C.descricaoSistema(a, a.premissas)), C.descricaoSistema(b, b.premissas));
+    // o estudo que não aparece no arquivo: diz o motivo, menos quando foi escolha
+    const av = function (r, x) { return App.Documento.avisoEstudo(Object.assign({ id: 'p1' }, x), r); }, comSem = function (v) { const e = Object.assign({}, E3, { semPagina: v }); return av(calc({ telhado3d: e, sombraModo: 'calculo' }), { telhado3d: e, sombraModo: 'calculo' }); };
+    ok('estudo fora do arquivo: com a página não há aviso; com outra quantidade de módulos ou outro cliente, diz por quê', av(g, { sombraModo: 'pagina' }) === '' && /ficou fora deste arquivo: o estudo foi feito com 10 módulos e a proposta tem 12\. Abra o Telhado 3D/.test(av(n12, { sombraModo: 'pagina' })) && /o estudo é de outro cliente\./.test(av(cli, { sombraModo: 'pagina' })), av(n12, { sombraModo: 'pagina' }));
+    ok('estudo fora do arquivo: página desligada sem ninguém escolher avisa; quem escolheu não é avisado', /a página das sombras está desligada/.test(comSem(undefined)) && /desligada/.test(comSem(false)) && comSem(true) === '' && comSem('agora') === '', comSem(undefined));
+    const g0 = TL.guardado;
+    try {
+      TL.guardado = function (id) { return id === 'p1' ? { quando: '30/12, às 13h40', saiu: false } : null; };
+      ok('estudo fora do arquivo: o que ficou só neste aparelho avisa, e o de outra proposta não', /ainda não está na proposta/.test(av(a, { sombraModo: 'nao' })) && av(a, { id: 'p2', sombraModo: 'nao' }) === '' && av(nao, { sombraModo: 'nao' }) !== '');
+      TL.guardado = function () { return { quando: '30/12, às 13h40', saiu: true }; };
+      ok('estudo fora do arquivo: quem saiu do 3D sem usar não é avisado de novo', av(a, { sombraModo: 'nao' }) === '');
+    } finally { if (g0) TL.guardado = g0; else delete TL.guardado; }
+    ok('estudo fora do arquivo: proposta sem estudo nenhum não avisa', av(a, { sombraModo: 'nao' }) === '');
     ok('proposta nova: sem estudo de telhado', C.novaProposta(cx).telhado3d === null && C.novaProposta(cx).sombraModo === 'nao');
     ok('premissa "sombra já incluída no PR": 0% de padrão, também nas propostas antigas; o valor informado vale', C.premissas({ premissas: { pr: 0.8 } }, cx).sombraPR === 0 && C.premissas({ premissas: { pr: 0.8, sombraPR: 0.03 } }, cx).sombraPR === 0.03);
     // sem sombra, inclinado pela latitude e para o norte, o 3D não rende mais que a proposta sem ele (os 1.518 kWh/kWp que conferem com usinas medidas)

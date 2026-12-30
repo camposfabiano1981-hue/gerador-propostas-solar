@@ -81,6 +81,7 @@
     let r = null;
     let sujo = !id;
     let inicial = null; // estado de uma proposta nova ainda não tocada
+    let doTelhado = false; // o estudo do Telhado 3D acabou de entrar neste formulário
     const alterada = function () { return sujo && (p.id || inicial === null || JSON.stringify(p) !== inicial); };
     UI.guarda = function () { return !alterada() || confirm('A proposta tem alterações não salvas. Deseja sair mesmo assim?'); };
     window.onbeforeunload = function (e) { if (alterada() && document.body.contains(cont.firstChild)) { e.preventDefault(); e.returnValue = ''; } };
@@ -162,6 +163,7 @@
         const loc = ctx.localidades.find(function (l) { return l.id === p.localidadeId; });
         if (loc && loc.concessionariaId) p.concessionariaId = loc.concessionariaId;
       }
+      if (k === 'sombraModo' && p.telhado3d) p.telhado3d.semPagina = p.sombraModo === 'calculo';   // escolha de quem fez: o Telhado 3D respeita
       if (k === 'tipoSistema' || k === 'topologia') {
         p.inversorId = null;
         p.nInversores = '';
@@ -489,21 +491,25 @@
         if ((sujo || !p.id) && !salvar(false)) return;
         UI.ir('#/telhado/' + p.id);
       };
-      const est = p.telhado3d && p.telhado3d.res ? p.telhado3d : null;
+      const est = p.telhado3d && p.telhado3d.res ? p.telhado3d : null, guardado = doTelhado ? null : App.Telhado.guardado(p.id);
       infos.telhado3d = est ? h('div.info') : null;
+      if (guardado) c.appendChild(h('div.t3d-avisos', h('div.nota.aviso', h('p', 'O estudo que você fez neste aparelho em ' + guardado.quando + ' ainda não está na proposta.'),
+        h('button.btn.pequeno' + (est ? '' : '.primario'), { type: 'button', onclick: abrir3D }, 'Abrir e usar na proposta'))));
+      if (!est && guardado) return;
       if (!est) {
         c.appendChild(h('p.ajuda-sec', 'Monte o telhado com as árvores e os prédios em volta, veja as sombras do ano inteiro e ache o melhor lugar dos módulos. A perda por sombra entra na geração e na economia desta proposta.'));
         c.appendChild(h('div.acoes', h('button.btn.primario', { type: 'button', onclick: abrir3D }, '🏠 Abrir o Telhado 3D')));
         return;
       }
       infos.telhadoPR = h('p.ajuda-sec');
+      infos.telhadoFora = h('p.nota.aviso', { hidden: true });
+      c.appendChild(UI.grade([{ k: 'sombraModo', label: 'O estudo na proposta', type: 'select', cls: 'span2', help: 'A perda por sombra entra na geração e na economia com ou sem a página.',
+        options: [{ v: 'pagina', t: 'Mostrar a página das sombras' }, { v: 'calculo', t: 'Só descontar a perda, sem a página' }, { v: 'nao', t: 'Não usar o estudo' }] }], p, mudou, 3));
+      c.appendChild(infos.telhadoFora);
       c.appendChild(infos.telhado3d);
       c.appendChild(infos.telhadoPR);
-      c.appendChild(UI.grade([
-        { k: 'sombraModo', label: 'O estudo nesta proposta', type: 'select', cls: 'span2', options: [{ v: 'pagina', t: 'Descontar a perda e mostrar a página das sombras' },
-          { v: 'calculo', t: 'Descontar a perda, sem a página' }, { v: 'nao', t: 'Não usar' }] },
-        p.sombraModo === 'nao' ? null : { k: 'premissas.sombraPR', label: 'Sombra já incluída no PR', type: 'pct', help: '0% quando o PR é de telhado sem sombra. O que estiver aqui sai do PR, para a sombra não ser descontada duas vezes.' }
-      ].filter(Boolean), p, mudou, 3));
+      if (p.sombraModo !== 'nao') c.appendChild(UI.grade([{ k: 'premissas.sombraPR', label: 'Sombra já incluída no PR', type: 'pct', cls: 'span2',
+        help: '0% quando o PR é de telhado sem sombra. O que estiver aqui sai do PR, para a sombra não ser descontada duas vezes.' }], p, mudou, 3));
       c.appendChild(h('div.acoes', h('button.btn.primario', { type: 'button', onclick: abrir3D }, '🏠 Abrir o Telhado 3D'),
         h('button.btn', { type: 'button', onclick: async function () {
           if (!await UI.confirmar('Retirar o estudo do telhado desta proposta? A geração volta a ser calculada sem ele.', 'Retirar', true)) return;
@@ -516,7 +522,10 @@
     function resumoTelhado() {
       const est = p.telhado3d, T3 = App.Telhado, uso = r.telhado3d && !r.telhado3d.ignorado, t = uso ? r.telhado3d : C.calcular(Object.assign({}, p, { sombraModo: 'calculo' }), ctx).telhado3d;
       const quando = linhaInfo('Estudo', est.res.n + (est.res.n === 1 ? ' módulo' : ' módulos') + ', ' + U.dataBR(est.res.em));
+      const fora = uso && p.sombraModo === 'pagina' && t.mudou.length;
       infos.telhadoPR.textContent = '';
+      infos.telhadoFora.hidden = !fora;
+      infos.telhadoFora.textContent = fora ? 'A página não sai por enquanto: o estudo ' + t.mudou.join('; ') + '. Abra o Telhado 3D e toque em "Usar na proposta".' : '';
       if (!t || t.ignorado) return [quando, linhaInfo('Situação', t ? 'Fora do cálculo: ' + t.ignorado : 'Fora do cálculo', 'alerta')];
       const ger = function (pr) { return U.fmt(r.kwp * r.hsp * 365 * pr / 12, 0); }, c = T3.culpados(est, r.micro).obst[0], pc = function (x) { return U.fmtSmart(x * 100, 1) + '%'; };
       infos.telhadoPR.textContent = 'PR de ' + pc(t.prBase) + ': ' + (t.sombraPR > 0 ? 'sem a sombra que ele já incluía, ' + pc(t.prSemSombra) + '; ' : '') + 'com o sol que os módulos aproveitam neste telhado (' + pc(t.fator) + '), ' + pc(t.pr) + '.';
@@ -1649,6 +1658,7 @@
         if (ld && ld.propostaId !== p.id) { const sess = App.Acesso.sessao(); App.Leads.ligarProposta(ld, p, sess && sess.nome); S.save('leads', ld); }
       }
       sujo = false;
+      if (doTelhado) App.Telhado.esquecer(p.id);
       if (novo) UI.substituirHash('#/proposta/' + p.id);
       desenhar('ident');
       atualizar();
@@ -1704,12 +1714,13 @@
     if (App.Telhado) App.Telhado.pendente = null;
     if (t3 && id && t3.id === id) {
       const total = r.total;
-      p.telhado3d = t3.telhado3d; p.sombraModo = t3.sombraModo;
+      p.telhado3d = t3.telhado3d; p.sombraModo = t3.sombraModo; doTelhado = true;
       if (C.calcular(p, ctx).nModulos !== t3.nModulos) { p.nModulos = t3.nModulos; desenhar('sistema'); }
       sujo = true;
       desenhar('telhado3d'); atualizar();
       const gravada = !kitNovo && !custosNovos && p.status !== 'aprovada' && salvar(false);   // proposta aprovada só muda com o Salvar
       UI.toast('Estudo do telhado na proposta: ' + U.fmt(r.geracaoMensal, 0) + ' kWh por mês, com ' + U.fmt(r.telhado3d ? r.telhado3d.perda * 100 : 0, 1) + '% de perda por sombra.' +
+        (r.telhado3d && r.telhado3d.pagina ? ' A página das sombras sai na proposta.' : ' Sem a página das sombras.') +
         (Math.abs(r.total - total) >= 0.01 ? ' Valor da proposta ' + U.brl(total) + ' → ' + U.brl(r.total) + '.' : '') + (gravada ? '' : ' Salve para manter.'), 'ok', 6000);
       setTimeout(function () { if (document.body.contains(secoes.telhado3d.el)) irPara(secoes.telhado3d.el, 'auto'); }, 80);
     }
